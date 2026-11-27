@@ -49,7 +49,7 @@ if(PES17_IOS_A13)
 endif()
 
 set(PES17_IOS_BUNDLE_ID "com.pes2017.recomp" CACHE STRING "The app's bundle identifier")
-set(PES17_IOS_VERSION "1.0.0" CACHE STRING "The app's marketing version")
+set(PES17_IOS_VERSION "1.3.1" CACHE STRING "The app's marketing version (developer patch baseline)")
 set(PES17_IOS_BUILD_NUMBER "1" CACHE STRING "The app's build number")
 set_target_properties(pes17 PROPERTIES
     OUTPUT_NAME "PES2017"
