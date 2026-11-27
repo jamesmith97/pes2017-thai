@@ -73,3 +73,5 @@
 "Balanced (recommended)" = "สมดุล (แนะนำ)";
 "Battery saver" = "ประหยัดแบตเตอรี่";
 "Performance and battery footer" = "โหมดสมดุลลดระดับความสำคัญการจัดตาราง CPU ในระดับพอเหมาะ โดยยังคงตอบสนองได้ดี ทั้งนี้ iOS เป็นผู้ควบคุมความถี่ CPU และอุณหภูมิ";
+
+"FPS position: top-right (off = top-left)" = "ตำแหน่ง FPS: มุมขวาบน (ปิด = มุมซ้ายบน)";
