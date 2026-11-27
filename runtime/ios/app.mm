@@ -536,6 +536,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _settingsButton.frame = CGRectMake(menuX, h * 0.25 + 60, menuW, buttonH);
     _chooseISO.frame = CGRectMake(menuX, h * 0.25 + 120, menuW, buttonH);
     _modsButton.frame = CGRectMake(34, h - 66, 120, 42);
+    _status.frame = CGRectMake(34, h - 112, w - 68, 34);
 }
 
 - (void)styleLauncherButton:(UIButton*)button primary:(BOOL)primary
@@ -672,6 +673,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
             _launcher.hidden = NO;
             _touch.hidden = YES;
             _chooseISO.hidden = NO;
+            [_waitForFiles invalidate]; _waitForFiles = nil;
             _status.text = @"เกมพร้อมเล่น • กด PLAY GAME เพื่อเริ่ม";
             return;
         }
