@@ -1,5 +1,5 @@
 # What the iOS build of the runtime needs on top of the common one, as
-# cmake/android.cmake is for Android. Included when CMAKE_SYSTEM_NAME is iOS.
+# cmake/andcmake/ios.cmakeroid.cmake is for Android. Included when CMAKE_SYSTEM_NAME is iOS.
 #
 # The iOS build compiles the Android layer's seam with PES17_IOS beside
 # PES17_ANDROID (runtime/ios/README.md): the shared runtime takes its mobile
@@ -49,12 +49,13 @@ if(PES17_IOS_A13)
 endif()
 
 set(PES17_IOS_BUNDLE_ID "com.pes2017.recomp" CACHE STRING "The app's bundle identifier")
-set(PES17_IOS_VERSION "0.1.0" CACHE STRING "The app's version")
+set(PES17_IOS_VERSION "1.0.0" CACHE STRING "The app's marketing version")
+set(PES17_IOS_BUILD_NUMBER "1" CACHE STRING "The app's build number")
 set_target_properties(pes17 PROPERTIES
     OUTPUT_NAME "PES2017"
     MACOSX_BUNDLE TRUE
     MACOSX_BUNDLE_INFO_PLIST "${CMAKE_SOURCE_DIR}/cmake/ios/Info.plist.in"
     MACOSX_BUNDLE_GUI_IDENTIFIER "${PES17_IOS_BUNDLE_ID}"
     MACOSX_BUNDLE_BUNDLE_NAME "PES 2017"
-    MACOSX_BUNDLE_BUNDLE_VERSION "${PES17_IOS_VERSION}"
+    MACOSX_BUNDLE_BUNDLE_VERSION "${PES17_IOS_BUILD_NUMBER}"
     MACOSX_BUNDLE_SHORT_VERSION_STRING "${PES17_IOS_VERSION}")
