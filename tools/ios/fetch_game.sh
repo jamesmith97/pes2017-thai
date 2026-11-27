@@ -2,6 +2,7 @@
 #!/bin/bash
 # Download and extract the game's default.xex for the iOS build.
 # Supports direct XEX, ISO/XISO, ZIP, 7Z, Google Drive and OneDrive.
+
 set -Eeuo pipefail
 
 OUT="${1:-"$(cd "$(dirname "$0")/../.." && pwd)/../GAME"}"
@@ -25,30 +26,52 @@ cd "$WORK"
 
 download_file() {
     if [[ "$GAME_URL" == *drive.google.com* ]]; then
-        python3 -m pip install --quiet --break-system-packages gdown \
-            || python3 -m pip install --quiet gdown
-        python3 -m gdown "$GAME_URL" -O download.bin \
-            || python3 -m gdown --fuzzy "$GAME_URL" -O download.bin
+        echo "Downloading from Google Drive..."
+
+        python3 -m venv "$WORK/gdown-venv"
+
+        GDOWN_PY="$WORK/gdown-venv/bin/python"
+
+        "$GDOWN_PY" -m pip install \
+            --disable-pip-version-check \
+            --quiet \
+            "gdown==5.2.0"
+
+        "$GDOWN_PY" -m gdown \
+            --fuzzy "$GAME_URL" \
+            -O download.bin
 
     elif [[ "$GAME_URL" == *sharepoint.com* ]]; then
+        echo "Downloading from SharePoint..."
+
         url="$GAME_URL"
+
         if [[ "$url" != *download=1* ]]; then
             [[ "$url" == *\?* ]] && url="${url}&download=1" \
                 || url="${url}?download=1"
         fi
-        curl -fL --retry 3 --retry-all-errors -o download.bin "$url"
+
+        curl -fL --retry 3 --retry-all-errors \
+            -o download.bin "$url"
 
     elif [[ "$GAME_URL" == *1drv.ms* || "$GAME_URL" == *onedrive.live.com* ]]; then
+        echo "Downloading from OneDrive..."
+
         encoded="$(printf '%s' "$GAME_URL" | base64 | tr -d '=\n' | tr '/+' '_-')"
+
         curl -fL --retry 3 --retry-all-errors \
             -o download.bin \
             "https://api.onedrive.com/v1.0/shares/u!${encoded}/root/content"
 
     else
-        curl -fL --retry 3 --retry-all-errors -o download.bin "$GAME_URL"
+        echo "Downloading from direct URL..."
+
+        curl -fL --retry 3 --retry-all-errors \
+            -o download.bin "$GAME_URL"
     fi
 }
 
+echo "Starting game file download..."
 download_file
 
 [ -s download.bin ] || {
@@ -57,8 +80,8 @@ download_file
 }
 
 if head -c 1024 download.bin | grep -Eiq '<html|<!doctype'; then
-    echo "::error::GAME_URL returned a web page, not a game file."
-    echo "Set sharing to Anyone with the link, or use a direct download link."
+    echo "::error::The URL returned a web page instead of a game file."
+    echo "Check Google Drive sharing permissions: Anyone with the link."
     exit 1
 fi
 
@@ -79,6 +102,7 @@ extract_iso() {
     }
 
     echo "Extracting Xbox 360 disc image..."
+
     python3 -I "$HERE/xiso_extract.py" \
         "$image" default.xex extracted/default.xex
 
@@ -93,11 +117,15 @@ case "$kind" in
         echo "Extracting ZIP archive..."
         unzip -q download.bin -d extracted
         ;;
+
     *7-zip*|*7-Zip*)
         echo "Extracting 7Z archive..."
+
         brew list p7zip >/dev/null 2>&1 || brew install p7zip
+
         7z x -y -oextracted download.bin >/dev/null
         ;;
+
     *)
         if [[ "$kind" == *"Xbox"* || "$kind" == *"ISO 9660"* ]] \
             || [ "$size" -gt 100000000 ]; then
@@ -109,13 +137,12 @@ case "$kind" in
         ;;
 esac
 
-# Search extracted archives for default.xex.
 XEX="$(find extracted -type f -iname default.xex -print -quit || true)"
 
-# If the archive contains an ISO/XISO instead, extract it.
 if [ -z "$XEX" ]; then
     IMAGE="$(find extracted -type f \
-        \( -iname '*.iso' -o -iname '*.xiso' \) -print -quit || true)"
+        \( -iname '*.iso' -o -iname '*.xiso' \) \
+        -print -quit || true)"
 
     if [ -n "$IMAGE" ]; then
         extract_iso "$IMAGE"
@@ -124,7 +151,7 @@ if [ -z "$XEX" ]; then
 fi
 
 [ -n "$XEX" ] && [ -s "$XEX" ] || {
-    echo "::error::default.xex was not found in the downloaded files"
+    echo "::error::default.xex was not found in downloaded files"
     echo "Files found:"
     find extracted -type f | head -40
     exit 1
@@ -143,7 +170,7 @@ echo "Output: $OUT/default.xex"
 echo "----------------------------------------"
 
 if [ "$FINAL_SIZE" -lt 1000000 ]; then
-    echo "::error::default.xex is too small. This may be a disc video-layer stub."
+    echo "::error::default.xex is too small to be a valid game executable"
     exit 1
 fi
 
