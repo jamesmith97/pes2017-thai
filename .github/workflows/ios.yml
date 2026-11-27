@@ -9,8 +9,7 @@ on:
         description: "Recompiler profile (safe, balanced, aggressive)"
         default: balanced
         required: false
-  push:
-    branches: [ios, feature/ios-launcher-ui]
+  # Feature branches must never build automatically. Ask the user for explicit approval, then run workflow_dispatch.
 
 concurrency:
   group: ios-${{ github.ref }}
