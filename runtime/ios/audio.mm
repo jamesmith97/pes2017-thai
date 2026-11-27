@@ -1,0 +1,223 @@
+// The audio sink on iOS: a RemoteIO audio unit in place of Android's AAudio
+// stream (runtime/android/audio.cpp has the same shape and the reasons).
+//
+// The mixer (apu/audio.cpp) hands over 256 samples of 5.1 float at 48 kHz on
+// its own cadence; the unit's render callback takes stereo from a lock-free
+// ring and plays silence when it is empty. The unit is given 48 kHz float on
+// its input side and converts to whatever the hardware runs at itself.
+#if defined(PES17_ANDROID) && defined(PES17_IOS)
+#include "../android/android.h"
+#include "../log.h"
+
+#import <AVFoundation/AVFoundation.h>
+#import <AudioToolbox/AudioToolbox.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cstring>
+#include <mutex>
+#include <vector>
+
+namespace
+{
+    constexpr uint32_t kGuestRate = 48000;
+    constexpr uint32_t kGuestChannels = 6;
+    constexpr uint32_t kFrameSamples = 256;
+    constexpr uint32_t kRingFrames = 32;
+    constexpr uint32_t kOutChannels = 2;
+
+    struct Ring
+    {
+        std::vector<float> samples;
+        std::atomic<uint32_t> write{ 0 };
+        std::atomic<uint32_t> read{ 0 };
+        uint32_t capacity = 0;
+
+        void Reset(uint32_t frames)
+        {
+            capacity = frames * kFrameSamples;
+            samples.assign(size_t(capacity) * kOutChannels, 0.0f);
+            write.store(0, std::memory_order_relaxed);
+            read.store(0, std::memory_order_relaxed);
+        }
+        uint32_t Held() const
+        {
+            return write.load(std::memory_order_acquire) - read.load(std::memory_order_acquire);
+        }
+        uint32_t Free() const { return capacity - std::min(Held(), capacity); }
+        void Push(const float* stereo, uint32_t count)
+        {
+            if (!capacity) return;
+            const uint32_t w = write.load(std::memory_order_relaxed);
+            for (uint32_t i = 0; i < count; i++)
+            {
+                const uint32_t at = ((w + i) % capacity) * kOutChannels;
+                samples[at] = stereo[i * 2];
+                samples[at + 1] = stereo[i * 2 + 1];
+            }
+            write.store(w + count, std::memory_order_release);
+        }
+        uint32_t Pop(float* out, uint32_t count)
+        {
+            if (!capacity) return 0;
+            const uint32_t take = std::min(std::min(Held(), capacity), count);
+            const uint32_t r = read.load(std::memory_order_relaxed);
+            for (uint32_t i = 0; i < take; i++)
+            {
+                const uint32_t at = ((r + i) % capacity) * kOutChannels;
+                out[i * 2] = samples[at];
+                out[i * 2 + 1] = samples[at + 1];
+            }
+            read.store(r + take, std::memory_order_release);
+            return take;
+        }
+    };
+
+    std::mutex g_unitLock;
+    AudioComponentInstance g_unit = nullptr;
+    Ring g_ring;
+    std::atomic<bool> g_open{ false };
+    std::atomic<bool> g_muted{ false };
+    std::atomic<uint64_t> g_underruns{ 0 };
+
+    OSStatus Render(void*, AudioUnitRenderActionFlags* flags, const AudioTimeStamp*, UInt32,
+                    UInt32 frames, AudioBufferList* buffers)
+    {
+        if (!buffers || buffers->mNumberBuffers < 1) return noErr;
+        float* out = static_cast<float*>(buffers->mBuffers[0].mData);
+        const uint32_t wanted = std::min<uint32_t>(frames, buffers->mBuffers[0].mDataByteSize /
+                                                               (kOutChannels * sizeof(float)));
+        if (g_muted.load(std::memory_order_relaxed))
+        {
+            std::memset(out, 0, size_t(wanted) * kOutChannels * sizeof(float));
+            float discard[64 * kOutChannels];
+            uint32_t remaining = wanted;
+            while (remaining > 0)
+            {
+                const uint32_t chunk = std::min(remaining, 64u);
+                if (g_ring.Pop(discard, chunk) == 0) break;
+                remaining -= chunk;
+            }
+            if (flags) *flags |= kAudioUnitRenderAction_OutputIsSilence;
+            return noErr;
+        }
+        const uint32_t got = g_ring.Pop(out, wanted);
+        if (got < wanted)
+        {
+            std::memset(out + size_t(got) * kOutChannels, 0, size_t(wanted - got) * kOutChannels * sizeof(float));
+            g_underruns.fetch_add(1, std::memory_order_relaxed);
+        }
+        return noErr;
+    }
+
+    bool OpenLocked()
+    {
+        @autoreleasepool
+        {
+            AVAudioSession* session = [AVAudioSession sharedInstance];
+            NSError* error = nil;
+            // Playback: the game is heard with the ring/silent switch on, as a
+            // game expected to be played with sound.
+            [session setCategory:AVAudioSessionCategoryPlayback error:&error];
+            [session setPreferredSampleRate:kGuestRate error:nil];
+            [session setPreferredIOBufferDuration:0.010 error:nil];
+            if (![session setActive:YES error:&error])
+                LOGW("audio: the audio session would not activate (%s)",
+                     error ? error.localizedDescription.UTF8String : "?");
+        }
+
+        AudioComponentDescription description{};
+        description.componentType = kAudioUnitType_Output;
+        description.componentSubType = kAudioUnitSubType_RemoteIO;
+        description.componentManufacturer = kAudioUnitManufacturer_Apple;
+        AudioComponent component = AudioComponentFindNext(nullptr, &description);
+        if (!component || AudioComponentInstanceNew(component, &g_unit) != noErr)
+        {
+            LOGW("audio: no RemoteIO unit");
+            g_unit = nullptr;
+            return false;
+        }
+
+        AudioStreamBasicDescription format{};
+        format.mSampleRate = kGuestRate;
+        format.mFormatID = kAudioFormatLinearPCM;
+        format.mFormatFlags = kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked;
+        format.mChannelsPerFrame = kOutChannels;
+        format.mBitsPerChannel = 32;
+        format.mFramesPerPacket = 1;
+        format.mBytesPerFrame = kOutChannels * sizeof(float);
+        format.mBytesPerPacket = format.mBytesPerFrame;
+        OSStatus status = AudioUnitSetProperty(g_unit, kAudioUnitProperty_StreamFormat,
+                                               kAudioUnitScope_Input, 0, &format, sizeof format);
+        AURenderCallbackStruct callback{ &Render, nullptr };
+        if (status == noErr)
+            status = AudioUnitSetProperty(g_unit, kAudioUnitProperty_SetRenderCallback,
+                                          kAudioUnitScope_Input, 0, &callback, sizeof callback);
+        if (status == noErr) status = AudioUnitInitialize(g_unit);
+        if (status == noErr) status = AudioOutputUnitStart(g_unit);
+        if (status != noErr)
+        {
+            LOGW("audio: the RemoteIO unit would not start (%d)", int(status));
+            AudioComponentInstanceDispose(g_unit);
+            g_unit = nullptr;
+            return false;
+        }
+        LOGI("audio: RemoteIO open; 48 kHz stereo float, downmixed from 5.1");
+        return true;
+    }
+
+    void CloseLocked()
+    {
+        if (!g_unit) return;
+        AudioOutputUnitStop(g_unit);
+        AudioUnitUninitialize(g_unit);
+        AudioComponentInstanceDispose(g_unit);
+        g_unit = nullptr;
+    }
+}
+
+bool android::audio::Open()
+{
+    std::lock_guard lock(g_unitLock);
+    if (g_unit) return true;
+    g_ring.Reset(kRingFrames);
+    const bool ok = OpenLocked();
+    g_open.store(ok, std::memory_order_release);
+    return ok;
+}
+
+void android::audio::Close()
+{
+    std::lock_guard lock(g_unitLock);
+    g_open.store(false, std::memory_order_release);
+    CloseLocked();
+    LOGI("audio: stopped after %llu underruns", (unsigned long long)g_underruns.load());
+}
+
+bool android::audio::IsOpen() { return g_open.load(std::memory_order_acquire); }
+void android::audio::SetMuted(bool muted) { g_muted.store(muted, std::memory_order_relaxed); }
+
+uint32_t android::audio::QueuedFrames()
+{
+    if (!IsOpen()) return 0;
+    return g_ring.Held() / kFrameSamples;
+}
+
+void android::audio::Write(const float* samples, uint32_t frames)
+{
+    if (!samples || !frames || !IsOpen()) return;
+    if (g_ring.Free() < frames) return;
+    constexpr float kCentre = 0.7071f, kSurround = 0.7071f, kLfe = 0.5f;
+    static thread_local std::vector<float> stereo;
+    stereo.resize(size_t(frames) * kOutChannels);
+    for (uint32_t i = 0; i < frames; i++)
+    {
+        const float* in = samples + size_t(i) * kGuestChannels;
+        const float left = in[0] + kCentre * in[2] + kLfe * in[3] + kSurround * in[4];
+        const float right = in[1] + kCentre * in[2] + kLfe * in[3] + kSurround * in[5];
+        stereo[i * 2] = std::clamp(left, -1.0f, 1.0f);
+        stereo[i * 2 + 1] = std::clamp(right, -1.0f, 1.0f);
+    }
+    g_ring.Push(stereo.data(), frames);
+}
+#endif  // PES17_ANDROID && PES17_IOS

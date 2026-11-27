@@ -1,0 +1,547 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>PreferenceSpecifiers</key>
+	<array>
+		<dict>
+			<key>FooterText</key>
+			<string>Close the game fully and reopen it after changing these. Sharp adds the FSR upscaler to 720p; its sharpness sets how strongly. Anti-aliasing smooths jagged edges (the game's own MSAA). Texture filtering keeps the far side of the pitch crisp. Colour and brightness bend the game's own colour curve.</string>
+			<key>Title</key>
+			<string>Picture</string>
+			<key>Type</key>
+			<string>PSGroupSpecifier</string>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<string>native</string>
+			<key>Key</key>
+			<string>resolution</string>
+			<key>Title</key>
+			<string>Resolution</string>
+			<key>Titles</key>
+			<array>
+				<string>Performance</string>
+				<string>Native (720p)</string>
+				<string>Sharp (720p + FSR)</string>
+			</array>
+			<key>Type</key>
+			<string>PSMultiValueSpecifier</string>
+			<key>Values</key>
+			<array>
+				<string>performance</string>
+				<string>native</string>
+				<string>sharp</string>
+			</array>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<string>0.2</string>
+			<key>Key</key>
+			<string>fsr_sharpness</string>
+			<key>Title</key>
+			<string>Sharpness (Sharp only)</string>
+			<key>Titles</key>
+			<array>
+				<string>Soft</string>
+				<string>Medium</string>
+				<string>Sharp</string>
+				<string>Maximum</string>
+			</array>
+			<key>Type</key>
+			<string>PSMultiValueSpecifier</string>
+			<key>Values</key>
+			<array>
+				<string>0.8</string>
+				<string>0.4</string>
+				<string>0.2</string>
+				<string>0</string>
+			</array>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<string>on</string>
+			<key>Key</key>
+			<string>aa_level</string>
+			<key>Title</key>
+			<string>Anti-aliasing</string>
+			<key>Titles</key>
+			<array>
+				<string>Off</string>
+				<string>On (2x, the console's)</string>
+				<string>4x (smoothest)</string>
+			</array>
+			<key>Type</key>
+			<string>PSMultiValueSpecifier</string>
+			<key>Values</key>
+			<array>
+				<string>off</string>
+				<string>on</string>
+				<string>4</string>
+			</array>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<false/>
+			<key>Key</key>
+			<string>dynamic_res</string>
+			<key>Title</key>
+			<string>Dynamic resolution</string>
+			<key>Type</key>
+			<string>PSToggleSwitchSpecifier</string>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<true/>
+			<key>Key</key>
+			<string>crowd</string>
+			<key>Title</key>
+			<string>Crowd</string>
+			<key>Type</key>
+			<string>PSToggleSwitchSpecifier</string>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<string>16</string>
+			<key>Key</key>
+			<string>aniso</string>
+			<key>Title</key>
+			<string>Texture filtering</string>
+			<key>Titles</key>
+			<array>
+				<string>4x</string>
+				<string>8x</string>
+				<string>16x</string>
+			</array>
+			<key>Type</key>
+			<string>PSMultiValueSpecifier</string>
+			<key>Values</key>
+			<array>
+				<string>4</string>
+				<string>8</string>
+				<string>16</string>
+			</array>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<string>natural</string>
+			<key>Key</key>
+			<string>colour</string>
+			<key>Title</key>
+			<string>Colour</string>
+			<key>Titles</key>
+			<array>
+				<string>Natural</string>
+				<string>Vivid</string>
+				<string>Extra vivid</string>
+			</array>
+			<key>Type</key>
+			<string>PSMultiValueSpecifier</string>
+			<key>Values</key>
+			<array>
+				<string>natural</string>
+				<string>vivid</string>
+				<string>extra</string>
+			</array>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<string>normal</string>
+			<key>Key</key>
+			<string>brightness</string>
+			<key>Title</key>
+			<string>Brightness</string>
+			<key>Titles</key>
+			<array>
+				<string>Darker</string>
+				<string>Normal</string>
+				<string>Brighter</string>
+			</array>
+			<key>Type</key>
+			<string>PSMultiValueSpecifier</string>
+			<key>Values</key>
+			<array>
+				<string>darker</string>
+				<string>normal</string>
+				<string>brighter</string>
+			</array>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<string>1</string>
+			<key>Key</key>
+			<string>ball_size</string>
+			<key>Title</key>
+			<string>Ball size</string>
+			<key>Titles</key>
+			<array>
+				<string>Normal</string>
+				<string>Large</string>
+				<string>Larger</string>
+				<string>Huge</string>
+			</array>
+			<key>Type</key>
+			<string>PSMultiValueSpecifier</string>
+			<key>Values</key>
+			<array>
+				<string>1</string>
+				<string>1.25</string>
+				<string>1.5</string>
+				<string>2</string>
+			</array>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<true/>
+			<key>Key</key>
+			<string>widescreen</string>
+			<key>Title</key>
+			<string>Widescreen</string>
+			<key>Type</key>
+			<string>PSToggleSwitchSpecifier</string>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<true/>
+			<key>Key</key>
+			<string>astc</string>
+			<key>Title</key>
+			<string>Compressed textures</string>
+			<key>Type</key>
+			<string>PSToggleSwitchSpecifier</string>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<string>60</string>
+			<key>Key</key>
+			<string>framerate</string>
+			<key>Title</key>
+			<string>Frame rate</string>
+			<key>Titles</key>
+			<array>
+				<string>60 fps</string>
+				<string>30 fps</string>
+				<string>30 fps + frame generation</string>
+			</array>
+			<key>Type</key>
+			<string>PSMultiValueSpecifier</string>
+			<key>Values</key>
+			<array>
+				<string>60</string>
+				<string>30</string>
+				<string>framegen</string>
+			</array>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<false/>
+			<key>Key</key>
+			<string>show_fps</string>
+			<key>Title</key>
+			<string>Show frame rate</string>
+			<key>Type</key>
+			<string>PSToggleSwitchSpecifier</string>
+		</dict>
+		<dict>
+			<key>Type</key>
+			<string>PSGroupSpecifier</string>
+			<key>Title</key>
+			<string>Performance and battery</string>
+			<key>FooterText</key>
+			<string>Balanced mode uses a less aggressive CPU scheduling priority to reduce unnecessary power use while keeping the game responsive. iOS still controls CPU frequency and thermal limits.</string>
+		</dict>
+		<dict>
+			<key>Type</key>
+			<string>PSMultiValueSpecifier</string>
+			<key>Title</key>
+			<string>CPU power mode</string>
+			<key>Key</key>
+			<string>power_mode</string>
+			<key>DefaultValue</key>
+			<string>balanced</string>
+			<key>Titles</key>
+			<array>
+				<string>Maximum performance</string>
+				<string>Balanced (recommended)</string>
+				<string>Battery saver</string>
+			</array>
+			<key>Values</key>
+			<array>
+				<string>performance</string>
+				<string>balanced</string>
+				<string>saver</string>
+			</array>
+		</dict>
+		<dict>
+			<key>FooterText</key>
+			<string>Button type must match the game's own Button Configuration (in-game Settings or Personal Data): the swipes stay where they are, and the buttons they press follow it. Swipe distance: how far the thumb must move on PASS, THROUGH or SHOOT to pick a swipe option rather than a plain press. Gesture window: how long the buttons wait for a swipe. Manual passing holds LT with every pass and shot (no aim assist). Full pad starts with the classic Xbox layout. Tap EDIT on screen to move, resize, hide or show any button. Automatic labels: the buttons show their attacking names while your team has the ball and their defending names (blue) while the other team has it; set My team to the side you play, and if the labels are the wrong way round, switch it.</string>
+			<key>Title</key>
+			<string>Touch controls</string>
+			<key>Type</key>
+			<string>PSGroupSpecifier</string>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<string>type1</string>
+			<key>Key</key>
+			<string>button_type</string>
+			<key>Title</key>
+			<string>Button type</string>
+			<key>Titles</key>
+			<array>
+				<string>Type 1 (PES default)</string>
+				<string>Type 2 (FIFA style)</string>
+				<string>Custom</string>
+			</array>
+			<key>Type</key>
+			<string>PSMultiValueSpecifier</string>
+			<key>Values</key>
+			<array>
+				<string>type1</string>
+				<string>type2</string>
+				<string>custom</string>
+			</array>
+		</dict>
+		<dict>
+			<key>File</key>
+			<string>Buttons</string>
+			<key>Title</key>
+			<string>Custom buttons</string>
+			<key>Type</key>
+			<string>PSChildPaneSpecifier</string>
+		</dict>
+		<dict>
+			<key>File</key>
+			<string>Controls</string>
+			<key>Title</key>
+			<string>What each swipe does</string>
+			<key>Type</key>
+			<string>PSChildPaneSpecifier</string>
+		</dict>
+		<dict>
+			<key>File</key>
+			<string>Swipes</string>
+			<key>Title</key>
+			<string>Swipe actions</string>
+			<key>Type</key>
+			<string>PSChildPaneSpecifier</string>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<string>medium</string>
+			<key>Key</key>
+			<string>swipe_distance</string>
+			<key>Title</key>
+			<string>Swipe distance</string>
+			<key>Titles</key>
+			<array>
+				<string>Short (about 2 mm)</string>
+				<string>Medium (about 3 mm)</string>
+				<string>Long (about 4 mm)</string>
+			</array>
+			<key>Type</key>
+			<string>PSMultiValueSpecifier</string>
+			<key>Values</key>
+			<array>
+				<string>short</string>
+				<string>medium</string>
+				<string>long</string>
+			</array>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<string>500</string>
+			<key>Key</key>
+			<string>gesture_ms</string>
+			<key>Title</key>
+			<string>Gesture window</string>
+			<key>Titles</key>
+			<array>
+				<string>200 ms</string>
+				<string>300 ms</string>
+				<string>400 ms</string>
+				<string>500 ms (default)</string>
+				<string>600 ms</string>
+				<string>700 ms</string>
+				<string>800 ms</string>
+			</array>
+			<key>Type</key>
+			<string>PSMultiValueSpecifier</string>
+			<key>Values</key>
+			<array>
+				<string>200</string>
+				<string>300</string>
+				<string>400</string>
+				<string>500</string>
+				<string>600</string>
+				<string>700</string>
+				<string>800</string>
+			</array>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<true/>
+			<key>Key</key>
+			<string>ring_always</string>
+			<key>Title</key>
+			<string>Always show swipe rings</string>
+			<key>Type</key>
+			<string>PSToggleSwitchSpecifier</string>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<false/>
+			<key>Key</key>
+			<string>stick_fixed</string>
+			<key>Title</key>
+			<string>Fixed joystick</string>
+			<key>Type</key>
+			<string>PSToggleSwitchSpecifier</string>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<string>0.8</string>
+			<key>Key</key>
+			<string>opacity</string>
+			<key>Title</key>
+			<string>Button opacity</string>
+			<key>Titles</key>
+			<array>
+				<string>40%</string>
+				<string>60%</string>
+				<string>80%</string>
+				<string>100%</string>
+			</array>
+			<key>Type</key>
+			<string>PSMultiValueSpecifier</string>
+			<key>Values</key>
+			<array>
+				<string>0.4</string>
+				<string>0.6</string>
+				<string>0.8</string>
+				<string>1</string>
+			</array>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<true/>
+			<key>Key</key>
+			<string>auto_labels</string>
+			<key>Title</key>
+			<string>Automatic labels</string>
+			<key>Type</key>
+			<string>PSToggleSwitchSpecifier</string>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<string>home</string>
+			<key>Key</key>
+			<string>my_team</string>
+			<key>Title</key>
+			<string>My team</string>
+			<key>Titles</key>
+			<array>
+				<string>Home</string>
+				<string>Away</string>
+			</array>
+			<key>Type</key>
+			<string>PSMultiValueSpecifier</string>
+			<key>Values</key>
+			<array>
+				<string>home</string>
+				<string>away</string>
+			</array>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<true/>
+			<key>Key</key>
+			<string>set_piece_button</string>
+			<key>Title</key>
+			<string>Set piece button</string>
+			<key>Type</key>
+			<string>PSToggleSwitchSpecifier</string>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<false/>
+			<key>Key</key>
+			<string>manual_pass</string>
+			<key>Title</key>
+			<string>Manual passing</string>
+			<key>Type</key>
+			<string>PSToggleSwitchSpecifier</string>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<false/>
+			<key>Key</key>
+			<string>full_pad</string>
+			<key>Title</key>
+			<string>Full pad</string>
+			<key>Type</key>
+			<string>PSToggleSwitchSpecifier</string>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<true/>
+			<key>Key</key>
+			<string>haptics</string>
+			<key>Title</key>
+			<string>Haptics</string>
+			<key>Type</key>
+			<string>PSToggleSwitchSpecifier</string>
+		</dict>
+		<dict>
+			<key>FooterText</key>
+			<string>Pause when leaving: a notification, Control Centre or the app switcher presses START first, so the match is paused when you come back.</string>
+			<key>Title</key>
+			<string>Behaviour</string>
+			<key>Type</key>
+			<string>PSGroupSpecifier</string>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<true/>
+			<key>Key</key>
+			<string>pause_on_leave</string>
+			<key>Title</key>
+			<string>Pause when leaving</string>
+			<key>Type</key>
+			<string>PSToggleSwitchSpecifier</string>
+		</dict>
+		<dict>
+			<key>FooterText</key>
+			<string>Each time the game starts, the saves folder is copied to backups/ (visible in Files). The newest ones are kept. To restore, copy a backup's folders back into saves/ with the game closed.</string>
+			<key>Title</key>
+			<string>Saves</string>
+			<key>Type</key>
+			<string>PSGroupSpecifier</string>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<string>5</string>
+			<key>Key</key>
+			<string>backups_kept</string>
+			<key>Title</key>
+			<string>Backups kept</string>
+			<key>Titles</key>
+			<array>
+				<string>Off</string>
+				<string>3</string>
+				<string>5</string>
+				<string>10</string>
+			</array>
+			<key>Type</key>
+			<string>PSMultiValueSpecifier</string>
+			<key>Values</key>
+			<array>
+				<string>0</string>
+				<string>3</string>
+				<string>5</string>
+				<string>10</string>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>

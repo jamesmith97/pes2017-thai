@@ -1,0 +1,468 @@
+// Patches dropped into an inbox folder after the app is built (patches.h).
+//
+// The one format worth explaining is the console's content package (STFS),
+// because an edit save -- the "option file" with the player names, team names
+// and kits -- comes as one: a CON package, signed by the console it was made
+// on. launcher/package.cpp reads the read-only kind a title update is (LIVE,
+// PIRS); a CON differs in where its blocks are. Every hash table is kept twice
+// (the console writes one copy while the other stays valid), so each level of
+// tables takes two blocks where a read-only package's takes one, and which copy
+// is the current one for a block is whichever holds that block's SHA-1. The
+// layout follows Xenia's StfsContainerDevice (BlockToOffsetSTFS).
+#include "patches.h"
+#include "../log.h"
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <cstdio>
+#include <cstring>
+#include <ctime>
+#include <fstream>
+#include <set>
+
+namespace fs = std::filesystem;
+
+namespace
+{
+    // ---- SHA-1, for telling the live hash-table copy from the stale one -------
+    std::array<uint8_t, 20> Sha1(const uint8_t* data, size_t size)
+    {
+        uint32_t h[5] = { 0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0 };
+        auto rol = [](uint32_t v, int n) { return (v << n) | (v >> (32 - n)); };
+        std::vector<uint8_t> m(data, data + size);
+        m.push_back(0x80);
+        while (m.size() % 64 != 56) m.push_back(0);
+        const uint64_t bits = uint64_t(size) * 8;
+        for (int i = 7; i >= 0; i--) m.push_back(uint8_t(bits >> (i * 8)));
+        for (size_t chunk = 0; chunk < m.size(); chunk += 64)
+        {
+            uint32_t w[80];
+            for (int i = 0; i < 16; i++)
+                w[i] = uint32_t(m[chunk + i * 4]) << 24 | uint32_t(m[chunk + i * 4 + 1]) << 16 |
+                       uint32_t(m[chunk + i * 4 + 2]) << 8 | m[chunk + i * 4 + 3];
+            for (int i = 16; i < 80; i++) w[i] = rol(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
+            uint32_t a = h[0], b = h[1], c = h[2], d = h[3], e = h[4];
+            for (int i = 0; i < 80; i++)
+            {
+                uint32_t f, k;
+                if (i < 20)      { f = (b & c) | (~b & d);          k = 0x5A827999; }
+                else if (i < 40) { f = b ^ c ^ d;                   k = 0x6ED9EBA1; }
+                else if (i < 60) { f = (b & c) | (b & d) | (c & d); k = 0x8F1BBCDC; }
+                else             { f = b ^ c ^ d;                   k = 0xCA62C1D6; }
+                const uint32_t t = rol(a, 5) + f + e + k + w[i];
+                e = d; d = c; c = rol(b, 30); b = a; a = t;
+            }
+            h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e;
+        }
+        std::array<uint8_t, 20> out{};
+        for (int i = 0; i < 5; i++)
+            for (int j = 0; j < 4; j++) out[i * 4 + j] = uint8_t(h[i] >> (24 - j * 8));
+        return out;
+    }
+
+    constexpr uint64_t kBlock = 0x1000;
+    constexpr uint64_t kPerTable = 0xAA;    // blocks one hash table covers
+
+    struct Stfs
+    {
+        const std::vector<uint8_t>& d;
+        uint64_t headerBase = 0;            // the header, rounded up to a block
+        uint32_t shift = 0;                 // 0: tables once (read-only); 1: twice (CON)
+
+        uint32_t Be32(size_t at) const { return uint32_t(d[at]) << 24 | uint32_t(d[at + 1]) << 16 | uint32_t(d[at + 2]) << 8 | d[at + 3]; }
+        uint32_t Be24(size_t at) const { return uint32_t(d[at]) << 16 | uint32_t(d[at + 1]) << 8 | d[at + 2]; }
+        uint32_t Le24(size_t at) const { return uint32_t(d[at]) | uint32_t(d[at + 1]) << 8 | uint32_t(d[at + 2]) << 16; }
+
+        // Where data block `index` is: every hash table before it, at every level,
+        // sits in front of it (Xenia's BlockToOffsetSTFS).
+        uint64_t Offset(uint32_t index) const
+        {
+            uint64_t block = index;
+            uint64_t base = kPerTable;
+            for (int level = 0; level < 3; level++)
+            {
+                block += ((uint64_t(index) + base) / base) << shift;
+                if (index < base) break;
+                base *= kPerTable;
+            }
+            return headerBase + block * kBlock;
+        }
+
+        bool Have(uint64_t at, uint64_t size) const { return at + size <= d.size(); }
+
+        // The block after `index` in its file. The level-0 table (each copy of
+        // it) is the block or two right before its group's first data block;
+        // the copy whose entry holds this block's hash is the live one.
+        uint32_t Next(uint32_t index) const
+        {
+            const uint64_t first = Offset(uint32_t(index - index % kPerTable));
+            const uint64_t copies = uint64_t(1) << shift;
+            const uint64_t data = Offset(index);
+            std::array<uint8_t, 20> hash{};
+            const bool hashed = Have(data, kBlock);
+            if (hashed) hash = Sha1(d.data() + data, kBlock);
+            uint32_t fallback = index + 1;
+            bool haveFallback = false;
+            for (uint64_t copy = 0; copy < copies; copy++)
+            {
+                const uint64_t entry = first - (copies - copy) * kBlock + (index % kPerTable) * 0x18;
+                if (!Have(entry, 0x18)) continue;
+                const uint32_t next = Be24(entry + 0x15);
+                if (hashed && std::memcmp(d.data() + entry, hash.data(), 20) == 0) return next;
+                if (!haveFallback) { fallback = next; haveFallback = true; }
+            }
+            return fallback;
+        }
+
+        bool Read(uint32_t start, uint32_t blocks, bool consecutive, std::vector<uint8_t>& out) const
+        {
+            out.clear();
+            out.reserve(size_t(blocks) * kBlock);
+            uint32_t block = start;
+            for (uint32_t i = 0; i < blocks; i++)
+            {
+                const uint64_t at = Offset(block);
+                if (!Have(at, kBlock)) return false;
+                out.insert(out.end(), d.begin() + at, d.begin() + at + kBlock);
+                if (i + 1 < blocks) block = consecutive ? block + 1 : Next(block);
+            }
+            return true;
+        }
+    };
+
+    std::string SafeName(const std::string& in)
+    {
+        // The rules kernel/content.cpp gives a package's folder, so the game
+        // finds it under the same name.
+        std::string out;
+        for (char c : in)
+            out += (std::isalnum(uint8_t(c)) || c == '_' || c == '-') ? c : '_';
+        if (out.size() > 41) out.resize(41);
+        return out;
+    }
+
+    std::string Narrow(const std::u16string& text)
+    {
+        std::string out;
+        for (char16_t c : text) out += (c >= 0x20 && c < 0x7F) ? char(c) : '?';
+        return out;
+    }
+
+    bool ReadFile(const fs::path& path, std::vector<uint8_t>& bytes)
+    {
+        std::ifstream in(path, std::ios::binary);
+        if (!in) return false;
+        in.seekg(0, std::ios::end);
+        bytes.resize(size_t(in.tellg()));
+        in.seekg(0);
+        return bool(in.read(reinterpret_cast<char*>(bytes.data()), std::streamsize(bytes.size())));
+    }
+
+    bool LooksLikePackage(const fs::path& path)
+    {
+        char magic[4] = {};
+        std::ifstream in(path, std::ios::binary);
+        if (!in.read(magic, 4)) return false;
+        return std::memcmp(magic, "CON ", 4) == 0 || std::memcmp(magic, "LIVE", 4) == 0 ||
+               std::memcmp(magic, "PIRS", 4) == 0;
+    }
+
+    // Moving is a rename inside Documents, so a 2 GB .cpk costs nothing; across
+    // volumes it falls back to copying.
+    bool MoveInto(const fs::path& from, const fs::path& to, std::string& error)
+    {
+        std::error_code ec;
+        fs::create_directories(to.parent_path(), ec);
+        if (fs::exists(to, ec)) fs::remove_all(to, ec);
+        fs::rename(from, to, ec);
+        if (!ec) return true;
+        ec.clear();
+        fs::copy(from, to, fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
+        if (ec) { error = ec.message(); return false; }
+        fs::remove_all(from, ec);
+        return true;
+    }
+
+    // A folder's files into game/mods, keeping their paths; existing ones are replaced.
+    int MergeFolder(const fs::path& from, const fs::path& mods, std::string& report)
+    {
+        int moved = 0;
+        std::error_code ec;
+        std::vector<fs::path> files;
+        for (auto it = fs::recursive_directory_iterator(from, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
+            if (it->is_regular_file(ec) && it->path().filename().string()[0] != '.') files.push_back(it->path());
+        for (const fs::path& file : files)
+        {
+            const fs::path relative = fs::relative(file, from, ec);
+            std::string error;
+            if (MoveInto(file, mods / relative, error))
+            {
+                report += "  mods/" + relative.generic_string() + "\n";
+                moved++;
+            }
+            else report += "  could not move " + relative.generic_string() + ": " + error + "\n";
+        }
+        return moved;
+    }
+
+    // Files that belong beside the disc's archives, not in a save: a .cpk, and
+    // the list of extra archives (DpFileList.bin, read from GAME:\). Xbox 360
+    // patches ship both inside CON packages made for a modded console's USB
+    // stick; the game here reads them from game/mods/.
+    bool BelongsInMods(const std::string& path)
+    {
+        std::string lower = path;
+        for (char& c : lower) c = char(std::tolower(uint8_t(c)));
+        const std::string leaf = fs::path(lower).filename().string();
+        return leaf == "dpfilelist.bin" || (leaf.size() > 4 && leaf.compare(leaf.size() - 4, 4, ".cpk") == 0);
+    }
+
+    bool UnpackPackage(const fs::path& file, const fs::path& saves, const fs::path& mods, std::string& report,
+                       bool& intoMods)
+    {
+        intoMods = false;
+        std::vector<uint8_t> bytes;
+        if (!ReadFile(file, bytes)) { report += "  could not read it\n"; return false; }
+        install::ContentPackage package;
+        std::string error;
+        if (!install::ReadContentPackage(bytes, package, error))
+        {
+            report += "  not a readable content package: " + error + "\n";
+            return false;
+        }
+        // The package's own file name is the name the game saved it under; an
+        // extension added on the way (".bin", ".con") is not part of it.
+        std::string name = file.filename().string();
+        if (const size_t dot = name.find('.'); dot != std::string::npos && dot > 0) name.resize(dot);
+        name = SafeName(name);
+        std::error_code ec;
+
+        // A package of archives (a patch's kits, stadiums, data packs) or of the
+        // archive list is unpacked into mods, not saves.
+        bool archives = !package.files.empty();
+        for (const auto& [path, data] : package.files)
+            if (!BelongsInMods(path)) archives = false;
+        if (archives)
+        {
+            for (auto& [path, data] : package.files)
+            {
+                const fs::path out = mods / fs::path(path).filename();
+                fs::create_directories(out.parent_path(), ec);
+                std::ofstream o(out, std::ios::binary);
+                o.write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()));
+                report += "  mods/" + fs::path(path).filename().string() + " (" + std::to_string(data.size()) + " bytes)\n";
+                std::vector<uint8_t>().swap(data);
+            }
+            report += "  " + package.magic + " package of archives -> mods/\n";
+            intoMods = true;
+            return true;
+        }
+        const fs::path target = saves / name;
+        if (fs::exists(target, ec))
+        {
+            fs::path backup = target;
+            backup += ".bak";
+            fs::remove_all(backup, ec);
+            fs::rename(target, backup, ec);
+            report += "  the save already there is kept as saves/" + name + ".bak\n";
+        }
+        fs::create_directories(target, ec);
+        for (const auto& [path, data] : package.files)
+        {
+            const fs::path out = target / fs::path(path);
+            fs::create_directories(out.parent_path(), ec);
+            std::ofstream o(out, std::ios::binary);
+            o.write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()));
+            report += "  saves/" + name + "/" + path + " (" + std::to_string(data.size()) + " bytes)\n";
+        }
+        // The record the game lists saves by (kernel/content.cpp, ListContent):
+        // XCONTENT_DATA -- device, type, display name (UTF-16BE), file name.
+        std::array<uint8_t, 0x134> record{};
+        auto be32 = [&](size_t at, uint32_t v) {
+            for (int i = 0; i < 4; i++) record[at + i] = uint8_t(v >> (24 - i * 8));
+        };
+        be32(0, 1);                                         // the save device (kernel.h, kSaveDeviceId)
+        be32(4, package.contentType ? package.contentType : 1);
+        for (size_t i = 0; i < package.displayName.size() && i < 127; i++)
+        {
+            record[8 + i * 2] = uint8_t(package.displayName[i] >> 8);
+            record[8 + i * 2 + 1] = uint8_t(package.displayName[i]);
+        }
+        std::memcpy(record.data() + 264, name.data(), std::min<size_t>(name.size(), 41));
+        std::ofstream(target / ".xcontent", std::ios::binary)
+            .write(reinterpret_cast<const char*>(record.data()), std::streamsize(record.size()));
+        char line[160];
+        std::snprintf(line, sizeof line, "  %s package, type %u, title %08X, \"%s\" -> saves/%s\n",
+                      package.magic.c_str(), package.contentType, package.titleId,
+                      Narrow(package.displayName).c_str(), name.c_str());
+        report += line;
+        return true;
+    }
+}
+
+bool install::ReadContentPackage(const std::vector<uint8_t>& bytes, ContentPackage& out, std::string& error)
+{
+    if (bytes.size() < 0xA000)
+    {
+        error = "too small to be a content package";
+        return false;
+    }
+    out.magic.assign(reinterpret_cast<const char*>(bytes.data()), 4);
+    if (out.magic != "CON " && out.magic != "LIVE" && out.magic != "PIRS")
+    {
+        error = "not an Xbox 360 content package";
+        return false;
+    }
+    Stfs s{ bytes };
+    const uint32_t headerSize = s.Be32(0x340);
+    s.headerBase = (uint64_t(headerSize) + 0xFFF) & ~uint64_t(0xFFF);
+    const bool readOnly = (bytes[0x37B] & 1) != 0 || (s.headerBase & 0xF000) == 0xB000;
+    s.shift = readOnly ? 0 : 1;
+    out.contentType = s.Be32(0x344);
+    out.titleId = s.Be32(0x360);
+    out.displayName.clear();
+    for (size_t at = 0x411; at + 1 < 0x411 + 0x80; at += 2)
+    {
+        const char16_t c = char16_t(bytes[at] << 8 | bytes[at + 1]);
+        if (!c) break;
+        out.displayName += c;
+    }
+
+    const uint32_t tableBlocks = uint32_t(bytes[0x37C]) | uint32_t(bytes[0x37D]) << 8;
+    std::vector<uint8_t> table;
+    if (!tableBlocks || !s.Read(s.Le24(0x37E), tableBlocks, false, table))
+    {
+        error = "its file table is cut short";
+        return false;
+    }
+
+    // Entries: 0x40 bytes each, a name, flags (0x80 a folder, 0x40 its blocks in
+    // a row, the low six bits the name's length), and the folder it is in.
+    struct Entry { std::string name; bool folder; bool consecutive; uint32_t blocks, start, size; uint16_t parent; };
+    std::vector<Entry> entries;
+    for (size_t at = 0; at + 0x40 <= table.size() && table[at]; at += 0x40)
+    {
+        const uint8_t flags = table[at + 0x28];
+        Entry e;
+        e.name.assign(reinterpret_cast<const char*>(&table[at]), std::min<size_t>(flags & 0x3F, 0x28));
+        e.folder = (flags & 0x80) != 0;
+        e.consecutive = (flags & 0x40) != 0;
+        e.blocks = uint32_t(table[at + 0x29]) | uint32_t(table[at + 0x2A]) << 8 | uint32_t(table[at + 0x2B]) << 16;
+        e.start = uint32_t(table[at + 0x2F]) | uint32_t(table[at + 0x30]) << 8 | uint32_t(table[at + 0x31]) << 16;
+        e.parent = uint16_t(table[at + 0x32] << 8 | table[at + 0x33]);
+        e.size = uint32_t(table[at + 0x34]) << 24 | uint32_t(table[at + 0x35]) << 16 |
+                 uint32_t(table[at + 0x36]) << 8 | table[at + 0x37];
+        entries.push_back(e);
+    }
+    auto pathOf = [&](size_t index) {
+        std::string path = entries[index].name;
+        std::set<size_t> seen{ index };
+        for (uint16_t p = entries[index].parent; p != 0xFFFF && p < entries.size() && !seen.count(p); p = entries[p].parent)
+        {
+            seen.insert(p);
+            path = entries[p].name + "/" + path;
+        }
+        return path;
+    };
+    out.files.clear();
+    for (size_t i = 0; i < entries.size(); i++)
+    {
+        const Entry& e = entries[i];
+        if (e.folder) continue;
+        const std::string path = pathOf(i);
+        if (path.find("..") != std::string::npos) { error = "a file in it has an unsafe name"; return false; }
+        std::vector<uint8_t> data;
+        if (e.size && (!s.Read(e.start, e.blocks, e.consecutive, data) || data.size() < e.size))
+        {
+            error = path + " in it is cut short";
+            return false;
+        }
+        data.resize(e.size);
+        out.files[path] = std::move(data);
+    }
+    if (out.files.empty())
+    {
+        error = "it holds no files";
+        return false;
+    }
+    return true;
+}
+
+int install::ImportPatches(const PatchFolders& folders, std::string& report)
+{
+    report.clear();
+    std::error_code ec;
+    fs::create_directories(folders.inbox, ec);
+    std::vector<fs::path> items;
+    for (const auto& entry : fs::directory_iterator(folders.inbox, ec))
+    {
+        const std::string name = entry.path().filename().string();
+        if (name.empty() || name[0] == '.' || name == "done" || name == "imported.txt" || name == "README.txt") continue;
+        items.push_back(entry.path());
+    }
+    std::sort(items.begin(), items.end());
+
+    int imported = 0;
+    const fs::path done = folders.inbox / "done";
+    for (const fs::path& item : items)
+    {
+        const std::string name = item.filename().string();
+        report += name + "\n";
+        bool ok = false;
+        if (fs::is_directory(item, ec))
+        {
+            const int moved = MergeFolder(item, folders.mods, report);
+            ok = moved > 0;
+            if (ok) fs::remove_all(item, ec);
+            else report += "  nothing in it to use\n";
+        }
+        else if (LooksLikePackage(item))
+        {
+            bool intoMods = false;
+            ok = UnpackPackage(item, folders.saves, folders.mods, report, intoMods);
+            std::string error;
+            // A package of archives is as big as what came out of it (hundreds
+            // of MB): not kept twice. A save package is kept in done/.
+            if (ok && intoMods) fs::remove(item, ec);
+            else if (ok && !MoveInto(item, done / name, error)) report += "  (could not move it to done/: " + error + ")\n";
+        }
+        else
+        {
+            // A CPK archive that lost its extension on the way (download sites
+            // and Files show "Version Kits", not "Version Kits.cpk") gets it back:
+            // the game asks for it by its full name.
+            std::string target = name;
+            bool cpk = false;
+            if (std::FILE* in = std::fopen(item.string().c_str(), "rb"))
+            {
+                char magic[4] = {};
+                cpk = std::fread(magic, 1, 4, in) == 4 && std::memcmp(magic, "CPK ", 4) == 0;
+                std::fclose(in);
+            }
+            // Konami's data packs as patches name them ("DLC 1.0" .. "DLC 3.0")
+            // are the archives the game lists as dt80_100U_x36.cpk .. 300U.
+            if (cpk && name.size() == 7 && name.compare(0, 4, "DLC ") == 0 && name.compare(5, 2, ".0") == 0 &&
+                name[4] >= '1' && name[4] <= '9')
+                target = std::string("dt80_") + name[4] + "00U_x36.cpk";
+            else if (cpk && item.extension() != ".cpk" && item.extension() != ".CPK")
+                target += ".cpk";
+            std::string error;
+            ok = MoveInto(item, folders.mods / target, error);
+            report += ok ? "  mods/" + target + " (read in place of, or beside, the disc's files)\n"
+                         : "  could not move it: " + error + "\n";
+        }
+        if (ok) imported++;
+    }
+
+    if (!items.empty())
+    {
+        const std::time_t now = std::time(nullptr);
+        char stamp[64];
+        std::strftime(stamp, sizeof stamp, "%Y-%m-%d %H:%M:%S", std::localtime(&now));
+        std::ofstream out(folders.inbox / "imported.txt", std::ios::app);
+        out << "==== " << stamp << " ====\n" << report << "\n";
+        LOGI("patches: %d of %zu item(s) imported from %s", imported, items.size(), folders.inbox.string().c_str());
+    }
+    return imported;
+}

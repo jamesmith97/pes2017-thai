@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- More memory before iOS ends the app; kept by AltStore 2.2+, Impactor
+         and Xcode, dropped by Sideloadly (as on the nxnative builds). -->
+    <key>com.apple.developer.kernel.increased-memory-limit</key><true/>
+    <!-- Room for the guest's 4 GB address space beside Metal's. -->
+    <key>com.apple.developer.kernel.extended-virtual-addressing</key><true/>
+</dict>
+</plist>

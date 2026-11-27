@@ -1,0 +1,355 @@
+# Builds an unsigned iOS app (PES2017.ipa) on a GitHub macOS runner.
+#
+# Needs one repository secret, GAME_URL: a direct or Google Drive link to the
+# Europe Xbox 360 release's default.xex (or a .zip of it, or of the whole
+# extracted disc). Only default.xex is downloaded into the build; the .cpk
+# archives are copied to the phone with the Files app.
+#
+# Public or private:
+#   private  the IPA is an artifact of the run, and the recompiled code and
+#            compiled objects are cached between runs.
+#   public   (free macOS minutes) nothing made from the game is left in this
+#            repository: no caches, no artifact. The IPA goes to a release in a
+#            PRIVATE repository instead, named by the secret RELEASE_REPO
+#            ("owner/name") and written with the secret RELEASE_TOKEN (a
+#            fine-grained token with Contents: read and write on that repository
+#            only). In Settings > Actions > General, set "Approval for running
+#            fork pull request workflows" to "Require approval for all external
+#            contributors".
+#
+# Sign the IPA with AltStore Classic, Impactor or Xcode (they keep the
+# increased-memory entitlement it asks for; Sideloadly drops it).
+name: iOS build
+
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: "Recompiler profile (safe, balanced, aggressive)"
+        default: balanced
+        required: false
+  push:
+    branches: [ios]
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ipa:
+    runs-on: macos-15-intel   # the Apple Silicon labels (macos-26, macos-latest, macos-15) went unallocated three times in a row (Nov 2026); the build cross-compiles for iOS either way
+    timeout-minutes: 340
+    # Never for someone else's pull request: the secrets and the game stay out of it.
+    if: github.event_name != 'pull_request'
+    env:
+      PRIVATE_REPO: ${{ github.event.repository.private }}
+      PROFILE: ${{ inputs.profile || 'balanced' }}
+      GH_TOKEN: ${{ github.token }}
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 6G
+      CCACHE_COMPRESS: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Where the IPA will go
+        env:
+          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          RELEASE_REPO: ${{ secrets.RELEASE_REPO }}
+        run: |
+          if [ "$PRIVATE_REPO" = "true" ]; then
+            echo "private repository: the IPA will be this run's artifact"
+          elif [ -z "$RELEASE_TOKEN" ] || [ -z "$RELEASE_REPO" ]; then
+            echo "::error::This repository is public, so the IPA cannot be an artifact here. Add the secrets RELEASE_REPO (a private owner/name) and RELEASE_TOKEN (Contents: read and write on it)."
+            exit 1
+          else
+            GH_TOKEN="$RELEASE_TOKEN" gh repo view "$RELEASE_REPO" --json visibility --jq .visibility | grep -qx PRIVATE \
+              || { echo "::error::RELEASE_REPO must be a private repository the token can reach"; exit 1; }
+            # Can the token make a release there? Found out now, not after the compile:
+            # a draft release is made and deleted (a draft makes no tag).
+            id=$(GH_TOKEN="$RELEASE_TOKEN" gh api -X POST "repos/$RELEASE_REPO/releases" \
+                   -f tag_name="preflight-$GITHUB_RUN_ID" -f name="preflight" -F draft=true --jq .id) \
+              || { echo "::error::RELEASE_TOKEN cannot create releases in RELEASE_REPO: give it Contents: Read and write on that repository"; exit 1; }
+            GH_TOKEN="$RELEASE_TOKEN" gh api -X DELETE "repos/$RELEASE_REPO/releases/$id" >/dev/null
+            echo "public repository: the IPA will be a release in the private RELEASE_REPO (write access checked)"
+          fi
+
+      - name: Room and tools
+        run: |
+          df -h / | tail -1
+          # The disc image (~8 GB, while default.xex is read out of it) and the
+          # build both need room: what this job does not use goes first.
+          free_gb=$(df -g / | awk 'NR==2 {print $4}')
+          if [ "${free_gb:-0}" -lt 40 ]; then
+          current=$(xcode-select -p | sed 's|/Contents/Developer||')
+          for x in /Applications/Xcode*.app; do
+            [ "$x" = "$current" ] || [ -L "$x" ] || sudo rm -rf "$x" &
+          done
+          sudo rm -rf "$HOME/Library/Android" /usr/local/share/dotnet /usr/local/lib/node_modules \
+                      "$HOME/.dotnet" "$HOME/hostedtoolcache" /Users/runner/hostedtoolcache/CodeQL &
+          wait
+          fi
+          df -h / | tail -1
+          brew install ninja ccache zstd >/dev/null
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      # default.xex is kept as an asset of a release named game-files in the
+      # PRIVATE RELEASE_REPO once it has been fetched: later builds take those
+      # 32 MB from there instead of downloading the whole disc image again
+      # (Google Drive throttles an 8 GB file fetched several times a day).
+      - name: The game's executable
+        env:
+          GAME_URL: ${{ secrets.GAME_URL }}
+          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          RELEASE_REPO: ${{ secrets.RELEASE_REPO }}
+        timeout-minutes: 45
+        run: |
+          mkdir -p ../GAME
+          kept=""
+          if [ -n "$RELEASE_TOKEN" ] && [ -n "$RELEASE_REPO" ]; then
+            asset=$(GH_TOKEN="$RELEASE_TOKEN" gh api "repos/$RELEASE_REPO/releases/tags/game-files" \
+                      --jq '.assets[] | select(.name=="default.xex") | .id' 2>/dev/null || true)
+            if [ -n "$asset" ]; then
+              curl -fsSL -H "Authorization: Bearer $RELEASE_TOKEN" -H "Accept: application/octet-stream" \
+                   -o ../GAME/default.xex "https://api.github.com/repos/$RELEASE_REPO/releases/assets/$asset" \
+                && kept=yes && echo "default.xex from the private game-files release"
+            fi
+          fi
+          if [ -z "$kept" ]; then
+            tools/ios/fetch_game.sh "$GITHUB_WORKSPACE/../GAME"
+            if [ -n "$RELEASE_TOKEN" ] && [ -n "$RELEASE_REPO" ]; then
+              export GH_TOKEN="$RELEASE_TOKEN"
+              gh api "repos/$RELEASE_REPO/releases/tags/game-files" >/dev/null 2>&1 ||
+                gh api -X POST "repos/$RELEASE_REPO/releases" -f tag_name=game-files -f name="Game files for the build" \
+                   -f body="default.xex from your disc, kept so builds need not download the disc image again." >/dev/null
+              rid=$(gh api "repos/$RELEASE_REPO/releases/tags/game-files" --jq .id)
+              curl -fsSL -X POST -H "Authorization: Bearer $RELEASE_TOKEN" -H "Content-Type: application/octet-stream" \
+                   --data-binary @../GAME/default.xex \
+                   "https://uploads.github.com/repos/$RELEASE_REPO/releases/$rid/assets?name=default.xex" >/dev/null \
+                && echo "default.xex kept in the private game-files release" \
+                || echo "::warning::could not keep default.xex in the private repository"
+            fi
+          fi
+          size=$(stat -f%z ../GAME/default.xex)
+          [ "$size" -gt 20000000 ] || { echo "::error::default.xex is $size bytes, not the game's"; exit 1; }
+          echo "XEX_SHA=$(shasum -a 256 ../GAME/default.xex | cut -d' ' -f1)" >> "$GITHUB_ENV"
+
+      - name: MoltenVK
+        run: |
+          tools/ios/fetch_moltenvk.sh "$GITHUB_WORKSPACE/build-ios-deps" > moltenvk.env
+          cat moltenvk.env
+          grep '^MOLTENVK_' moltenvk.env >> "$GITHUB_ENV"
+
+      # The compiled game code (libppc_recomp.a, with the ppc/ headers beside
+      # it) depends only on the executable, the recompiler and the flags it is
+      # compiled with -- not on the runtime. It is kept as an asset of a
+      # release named build-cache in the PRIVATE RELEASE_REPO (it is derived
+      # from the game, so never here), and a build that finds one for its key
+      # compiles only the runtime: minutes instead of two hours.
+      - name: Reuse the compiled game code
+        env:
+          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          RELEASE_REPO: ${{ secrets.RELEASE_REPO }}
+          KEY_FILES: ${{ hashFiles('config/PES.toml', 'tools/*.py', 'third_party/XenonRecomp/XenonRecomp/**', 'third_party/XenonRecomp/XenonUtils/**', 'build.sh', 'CMakeLists.txt', 'cmake/ios.cmake', 'runtime/mmio_hook.h', 'runtime/guest_memory.h') }}
+        run: |
+          xcode=$(xcodebuild -version | tr -d ' \n')
+          key=$(printf '%s' "v1|$XEX_SHA|$PROFILE|$KEY_FILES|$xcode|O2-NDEBUG-diagOFF" | shasum -a 256 | cut -c1-20)
+          echo "PPC_KEY=$key" >> "$GITHUB_ENV"
+          echo "key $key"
+          [ -n "$RELEASE_TOKEN" ] && [ -n "$RELEASE_REPO" ] || { echo "no private repository to keep it in"; exit 0; }
+          asset=$(GH_TOKEN="$RELEASE_TOKEN" gh api "repos/$RELEASE_REPO/releases/tags/build-cache" \
+                    --jq ".assets[] | select(.name==\"ppc-$key.tar.zst\") | .id" 2>/dev/null || true)
+          if [ -z "$asset" ]; then echo "none kept for this key: this build compiles the game code and keeps it"; exit 0; fi
+          if curl -fsSL -H "Authorization: Bearer $RELEASE_TOKEN" -H "Accept: application/octet-stream" \
+                  -o ../ppc-cache.tar.zst "https://api.github.com/repos/$RELEASE_REPO/releases/assets/$asset" \
+             && zstd -dc ../ppc-cache.tar.zst | tar -xf - \
+             && [ -f libppc_recomp.a ] && [ -f ppc/ppc_recomp_shared.h ]; then
+            mkdir -p ../prebuilt && mv libppc_recomp.a ../prebuilt/libppc_recomp.a
+            rm -f ../ppc-cache.tar.zst
+            echo "PPC_PREBUILT=$GITHUB_WORKSPACE/../prebuilt/libppc_recomp.a" >> "$GITHUB_ENV"
+            ls -la ../prebuilt
+            echo "reusing the compiled game code: only the runtime is compiled"
+          else
+            echo "::warning::the kept game code would not unpack; compiling it instead"
+            rm -rf ../ppc-cache.tar.zst libppc_recomp.a
+          fi
+
+      # The recompiled C++ depends only on the executable, the configuration
+      # and the recompiler; it is kept between runs.
+      - name: Cache the recompiled code
+        if: env.PRIVATE_REPO == 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ppc
+            pes
+            config/pes_switch_tables.toml
+          key: ppc-${{ env.XEX_SHA }}-${{ env.PROFILE }}-${{ hashFiles('config/PES.toml', 'tools/*.py', 'third_party/XenonRecomp/XenonRecomp/**', 'third_party/XenonRecomp/XenonUtils/**', 'build.sh') }}
+
+      - name: Cache compiled objects
+        if: env.PRIVATE_REPO == 'true'
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-ios-${{ env.XEX_SHA }}-${{ github.sha }}
+          restore-keys: |
+            ccache-ios-${{ env.XEX_SHA }}-
+            ccache-ios-
+
+      - name: Recompile PowerPC to C++
+        run: |
+          if [ -n "$PPC_PREBUILT" ]; then
+            echo "the compiled game code is reused: no recompile"
+          elif [ -f ppc/PROFILE ] && [ "$(cat ppc/PROFILE)" = "$PROFILE" ] && ls ppc/ppc_recomp.*.cpp >/dev/null 2>&1; then
+            echo "ppc/ restored from the cache ($(ls ppc | wc -l) files)"
+          else
+            # Xcode's clang (LLVM 19 underneath) builds the recompiler.
+            GAME="$GITHUB_WORKSPACE/../GAME" RECOMPILE_ONLY=1 ./build.sh
+          fi
+          tail -3 logs-recomp.txt 2>/dev/null || true
+
+      # The XMA decoder's FFmpeg branch, fetched here with retries (and git as
+      # a fallback) rather than by CMake: github.com's archive endpoint has
+      # answered 504 for minutes at a time, which failed whole builds.
+      - name: Fetch FFmpeg (XMA)
+        run: |
+          sha=d980192e175e6ff95bcd287af77e16fcb6597974
+          dir="$GITHUB_WORKSPACE/../ffmpeg_xma"
+          rm -rf "$dir" && mkdir -p "$dir"
+          ok=
+          for i in 1 2 3 4 5; do
+            if curl -fsSL --retry 2 -o ../ffmpeg_xma.tar.gz "https://github.com/has207/FFmpeg/archive/$sha.tar.gz" \
+               && echo "9237b42a9d27579127ffdba6e952b8a9c0826495d0bcdbfa19e4a71e39fe8974  ../ffmpeg_xma.tar.gz" | shasum -a 256 -c - >/dev/null \
+               && tar -xzf ../ffmpeg_xma.tar.gz -C "$dir" --strip-components=1; then ok=1; break; fi
+            echo "archive attempt $i failed; waiting"; sleep $((i * 20))
+          done
+          if [ -z "$ok" ]; then
+            echo "the archive would not come; fetching the commit with git"
+            rm -rf "$dir" && mkdir -p "$dir"
+            git -C "$dir" init -q
+            git -C "$dir" remote add origin https://github.com/has207/FFmpeg.git
+            git -C "$dir" fetch -q --depth 1 origin "$sha"
+            git -C "$dir" checkout -q FETCH_HEAD
+          fi
+          rm -f ../ffmpeg_xma.tar.gz
+          [ -f "$dir/libavcodec/avcodec.c" ] || { echo "::error::FFmpeg (XMA) could not be fetched"; exit 1; }
+          echo "FETCHCONTENT_SOURCE_DIR_FFMPEG_XMA=$dir" >> "$GITHUB_ENV"
+
+      - name: Configure for iOS
+        run: |
+          cmake -S . -B build-ios -G Ninja \
+            -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 -DCMAKE_OSX_SYSROOT=iphoneos \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG" \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_OBJCXX_COMPILER_LAUNCHER=ccache \
+            -DPES17_DIAGNOSTICS=OFF -DPES17_VULKAN_INCLUDE="$MOLTENVK_INCLUDE" \
+            ${PPC_PREBUILT:+-DPES17_PREBUILT_PPC="$PPC_PREBUILT"} \
+            -DFETCHCONTENT_SOURCE_DIR_FFMPEG_XMA="$FETCHCONTENT_SOURCE_DIR_FFMPEG_XMA"
+
+      # The runtime first, every error at once: these are the files the port
+      # changes, and they fail in seconds where the generated code takes most
+      # of an hour.
+      - name: Build the runtime
+        run: |
+          objects=$(ninja -C build-ios -t targets all | grep -o '^CMakeFiles/pes17\.dir/[^:]*\.o' | sort -u)
+          ninja -C build-ios -k 0 $objects
+
+      - name: Build the recompiled code and link
+        run: |
+          ninja -C build-ios -j3 pes17
+          ccache -s | tail -5
+
+      - name: Keep the compiled game code
+        if: env.PPC_PREBUILT == ''
+        continue-on-error: true
+        timeout-minutes: 30
+        env:
+          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          RELEASE_REPO: ${{ secrets.RELEASE_REPO }}
+        run: |
+          [ -n "$RELEASE_TOKEN" ] && [ -n "$RELEASE_REPO" ] || { echo "no private repository to keep it in"; exit 0; }
+          export GH_TOKEN="$RELEASE_TOKEN"
+          name="ppc-$PPC_KEY.tar.zst"
+          # The headers and small files of ppc/ (the runtime includes them; the
+          # generated sources are inside the archive already), pes/ and the
+          # switch tables, and the archive itself.
+          tar -cf - --exclude 'ppc/ppc_recomp.*.cpp' ppc pes config/pes_switch_tables.toml \
+              -C build-ios libppc_recomp.a | zstd -T0 -12 -q -o "../$name"
+          ls -la "../$name"
+          size=$(stat -f%z "../$name")
+          [ "$size" -lt 2000000000 ] || { echo "::warning::$name is $size bytes, over a release asset's limit; not kept"; exit 0; }
+          gh api "repos/$RELEASE_REPO/releases/tags/build-cache" >/dev/null 2>&1 ||
+            gh api -X POST "repos/$RELEASE_REPO/releases" -f tag_name=build-cache -f name="Build cache" \
+               -f body="The compiled game code, kept so iOS builds only compile the runtime. Safe to delete: the next build makes it again." >/dev/null
+          rid=$(gh api "repos/$RELEASE_REPO/releases/tags/build-cache" --jq .id)
+          # One kept at a time: older keys are of no further use.
+          for old in $(gh api "repos/$RELEASE_REPO/releases/$rid/assets" --jq '.[] | select(.name|startswith("ppc-")) | .id'); do
+            gh api -X DELETE "repos/$RELEASE_REPO/releases/assets/$old" >/dev/null || true
+          done
+          curl -fsS -X POST -H "Authorization: Bearer $RELEASE_TOKEN" -H "Content-Type: application/octet-stream" \
+               --data-binary @"../$name" "https://uploads.github.com/repos/$RELEASE_REPO/releases/$rid/assets?name=$name" >/dev/null \
+            && echo "kept as $name in the private build-cache release" \
+            || echo "::warning::could not keep the compiled game code"
+          rm -f "../$name"
+
+      - name: Package the IPA
+        run: |
+          app=build-ios/PES2017.app
+          ls -la "$app"
+          mkdir -p "$app/Frameworks"
+          rm -rf "$app/Frameworks/MoltenVK.framework"
+          cp -R "$MOLTENVK_FRAMEWORK" "$app/Frameworks/"
+          # The icon: PNGs named by CFBundleIconFiles, and an asset catalog
+          # (Assets.car) for CFBundleIconName. Neither is fatal.
+          cp cmake/ios/icon/*.png "$app/"
+          xcrun actool cmake/ios/Assets.xcassets --compile "$app" --platform iphoneos \
+              --minimum-deployment-target 16.0 --target-device iphone --target-device ipad \
+              --app-icon AppIcon --output-partial-info-plist ../icon-partial.plist >/dev/null \
+            && echo "icon: $(ls "$app" | grep -E '^(Assets.car|AppIcon)' | tr '\n' ' ')" \
+            || echo "::warning::actool could not build the icon catalog; the PNG icons are still there"
+          # The app's page in the Settings app (resolution, widescreen, frame rate, touch).
+          rm -rf "$app/Settings.bundle"
+          cp -R cmake/ios/Settings.bundle "$app/"
+          plutil -lint "$app"/Settings.bundle/*.plist || echo "::warning::a Settings.bundle plist does not parse"
+          # Ad-hoc signatures, so a sideloading tool can re-sign the bundle and
+          # sees the entitlements the app asks for.
+          # Not fatal: AltStore / Impactor re-sign the app anyway; only the
+          # entitlements it asks for would be missing, and a warning says so.
+          codesign --force --sign - "$app/Frameworks/MoltenVK.framework" \
+            || echo "::warning::could not sign MoltenVK.framework"
+          codesign --force --sign - --entitlements cmake/ios/entitlements.plist "$app" \
+            || echo "::warning::could not sign the app with its entitlements (increased memory limit)"
+          codesign -d --entitlements - "$app" || true
+          plutil -p "$app/Info.plist" | head -20 || echo "::warning::the app has no readable Info.plist"
+          lipo -info "$app/PES2017" || true
+          otool -l "$app/PES2017" | grep -A4 LC_BUILD_VERSION | head -6 || true
+          rm -rf Payload && mkdir Payload && cp -R "$app" Payload/
+          zip -qry PES2017.ipa Payload
+          ls -la PES2017.ipa
+
+      - name: Release to the private repository
+        if: env.PRIVATE_REPO != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          RELEASE_REPO: ${{ secrets.RELEASE_REPO }}
+        run: |
+          tag="ios-build-${{ github.run_number }}"
+          gh release create "$tag" PES2017.ipa --repo "$RELEASE_REPO" \
+            --title "PES 2017 iOS build ${{ github.run_number }}" \
+            --notes "Built from ${{ github.repository }}@${{ github.sha }} (run ${{ github.run_id }})."
+          rm -f PES2017.ipa
+          echo "released as $tag in the private repository"
+
+      - uses: actions/upload-artifact@v4
+        if: env.PRIVATE_REPO == 'true'
+        with:
+          name: PES2017-ipa
+          path: PES2017.ipa
+          retention-days: 7
+
+      - name: Logs on failure
+        if: failure()
+        run: |
+          tail -40 logs-recomp.txt 2>/dev/null || true
+          tail -40 logs-cmake.txt 2>/dev/null || true

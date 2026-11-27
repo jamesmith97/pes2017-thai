@@ -1,0 +1,61 @@
+format_version: "13"
+default_step_lib_source: https://github.com/bitrise-io/bitrise-steplib.git
+project_type: other
+
+# PES 2017 for iPhone on Bitrise. The GitLab repository only holds this file:
+# the source comes from SOURCE_URL (a Google Drive link to the source zip), the
+# game from GAME_URL (your default.xex). Set both as Secrets in Bitrise.
+#
+# The first build compiles the whole game (the long part, once); its compiled
+# code is kept in Bitrise's cache under a key of the game and the recompiler,
+# so later builds compile only the port and take minutes.
+#
+# Keep the Bitrise app PRIVATE: the IPA and the cache contain the game's code.
+
+workflows:
+  ipa:
+    steps:
+    - script@1:
+        title: Source and the game's executable
+        inputs:
+        - content: |-
+            #!/bin/bash
+            set -euo pipefail
+            [ -n "${SOURCE_URL:-}" ] || { echo "Add the Secret SOURCE_URL (the Google Drive link to the source zip)"; exit 1; }
+            [ -n "${GAME_URL:-}" ] || { echo "Add the Secret GAME_URL (the link to default.xex)"; exit 1; }
+            cd "$BITRISE_SOURCE_DIR"
+            rm -rf src src.zip
+            python3 -m pip install --quiet --break-system-packages gdown >/dev/null 2>&1 || python3 -m pip install --quiet gdown
+            if [[ "$SOURCE_URL" == *drive.google.com* ]]; then
+              python3 -m gdown "$SOURCE_URL" -O src.zip || python3 -m gdown --fuzzy "$SOURCE_URL" -O src.zip
+            else
+              curl -fL --retry 3 -o src.zip "$SOURCE_URL"
+            fi
+            head -c 2 src.zip | grep -q PK || { echo "SOURCE_URL did not give a zip: set its sharing to 'Anyone with the link'"; exit 1; }
+            mkdir src && (cd src && unzip -q ../src.zip) && rm -f src.zip
+            # The zip may hold the folder itself, or its contents.
+            [ -f src/build.sh ] || { inner=$(dirname "$(find src -maxdepth 3 -name build.sh | head -1)"); mv "$inner" src2 && rm -rf src && mv src2 src; }
+            echo "source: $(cat src/VERSION 2>/dev/null || echo unversioned), $(find src -type f | wc -l | tr -d ' ') files"
+            envman add --key PES17_SRC --value "$BITRISE_SOURCE_DIR/src"
+            src/tools/ci/build_ios.sh prepare
+    - restore-cache@2:
+        title: The compiled game code, if a build has kept it
+        inputs:
+        - key: 'pes17-ppc-{{ getenv "PPC_KEY" }}'
+    - script@1:
+        title: Build PES2017.ipa
+        inputs:
+        - content: |-
+            #!/bin/bash
+            set -euo pipefail
+            OUT_DIR="$BITRISE_DEPLOY_DIR" "$PES17_SRC/tools/ci/build_ios.sh" build
+    - save-cache@1:
+        title: Keep the compiled game code for the next build
+        inputs:
+        - key: 'pes17-ppc-{{ getenv "PPC_KEY" }}'
+        - paths: src/ppc-cache
+    - deploy-to-bitrise-io@2:
+        title: PES2017.ipa, zipped (the build's Artifacts)
+        inputs:
+        - deploy_path: $BITRISE_DEPLOY_DIR
+        - is_compress: "true"

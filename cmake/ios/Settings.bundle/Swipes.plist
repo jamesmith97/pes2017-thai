@@ -1,0 +1,541 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>PreferenceSpecifiers</key>
+	<array>
+		<dict>
+			<key>FooterText</key>
+			<string>What each swipe does. Taps stay fixed: PASS passes, THROUGH plays a through ball, SHOOT shoots. Close the game fully and reopen it after changing these.</string>
+			<key>Title</key>
+			<string>Swipe actions</string>
+			<key>Type</key>
+			<string>PSGroupSpecifier</string>
+		</dict>
+		<dict>
+			<key>Title</key>
+			<string>PASS</string>
+			<key>Type</key>
+			<string>PSGroupSpecifier</string>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<string>lofted</string>
+			<key>Key</key>
+			<string>map_pass_up</string>
+			<key>Title</key>
+			<string>PASS ↑ up</string>
+			<key>Titles</key>
+			<array>
+				<string>None</string>
+				<string>Pass</string>
+				<string>Lofted pass / cross</string>
+				<string>Low cross</string>
+				<string>Ground cross</string>
+				<string>One-two</string>
+				<string>Through ball</string>
+				<string>Lofted through ball</string>
+				<string>Shot</string>
+				<string>Placed shot</string>
+				<string>Chip</string>
+				<string>Fake shot</string>
+				<string>Low shot</string>
+			</array>
+			<key>Type</key>
+			<string>PSMultiValueSpecifier</string>
+			<key>Values</key>
+			<array>
+				<string>none</string>
+				<string>pass</string>
+				<string>lofted</string>
+				<string>lowcross</string>
+				<string>groundcross</string>
+				<string>onetwo</string>
+				<string>through</string>
+				<string>loftedthrough</string>
+				<string>shot</string>
+				<string>placed</string>
+				<string>chip</string>
+				<string>fake</string>
+				<string>lowshot</string>
+			</array>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<string>lowcross</string>
+			<key>Key</key>
+			<string>map_pass_right</string>
+			<key>Title</key>
+			<string>PASS → right</string>
+			<key>Titles</key>
+			<array>
+				<string>None</string>
+				<string>Pass</string>
+				<string>Lofted pass / cross</string>
+				<string>Low cross</string>
+				<string>Ground cross</string>
+				<string>One-two</string>
+				<string>Through ball</string>
+				<string>Lofted through ball</string>
+				<string>Shot</string>
+				<string>Placed shot</string>
+				<string>Chip</string>
+				<string>Fake shot</string>
+				<string>Low shot</string>
+			</array>
+			<key>Type</key>
+			<string>PSMultiValueSpecifier</string>
+			<key>Values</key>
+			<array>
+				<string>none</string>
+				<string>pass</string>
+				<string>lofted</string>
+				<string>lowcross</string>
+				<string>groundcross</string>
+				<string>onetwo</string>
+				<string>through</string>
+				<string>loftedthrough</string>
+				<string>shot</string>
+				<string>placed</string>
+				<string>chip</string>
+				<string>fake</string>
+				<string>lowshot</string>
+			</array>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<string>onetwo</string>
+			<key>Key</key>
+			<string>map_pass_down</string>
+			<key>Title</key>
+			<string>PASS ↓ down</string>
+			<key>Titles</key>
+			<array>
+				<string>None</string>
+				<string>Pass</string>
+				<string>Lofted pass / cross</string>
+				<string>Low cross</string>
+				<string>Ground cross</string>
+				<string>One-two</string>
+				<string>Through ball</string>
+				<string>Lofted through ball</string>
+				<string>Shot</string>
+				<string>Placed shot</string>
+				<string>Chip</string>
+				<string>Fake shot</string>
+				<string>Low shot</string>
+			</array>
+			<key>Type</key>
+			<string>PSMultiValueSpecifier</string>
+			<key>Values</key>
+			<array>
+				<string>none</string>
+				<string>pass</string>
+				<string>lofted</string>
+				<string>lowcross</string>
+				<string>groundcross</string>
+				<string>onetwo</string>
+				<string>through</string>
+				<string>loftedthrough</string>
+				<string>shot</string>
+				<string>placed</string>
+				<string>chip</string>
+				<string>fake</string>
+				<string>lowshot</string>
+			</array>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<string>groundcross</string>
+			<key>Key</key>
+			<string>map_pass_left</string>
+			<key>Title</key>
+			<string>PASS ← left</string>
+			<key>Titles</key>
+			<array>
+				<string>None</string>
+				<string>Pass</string>
+				<string>Lofted pass / cross</string>
+				<string>Low cross</string>
+				<string>Ground cross</string>
+				<string>One-two</string>
+				<string>Through ball</string>
+				<string>Lofted through ball</string>
+				<string>Shot</string>
+				<string>Placed shot</string>
+				<string>Chip</string>
+				<string>Fake shot</string>
+				<string>Low shot</string>
+			</array>
+			<key>Type</key>
+			<string>PSMultiValueSpecifier</string>
+			<key>Values</key>
+			<array>
+				<string>none</string>
+				<string>pass</string>
+				<string>lofted</string>
+				<string>lowcross</string>
+				<string>groundcross</string>
+				<string>onetwo</string>
+				<string>through</string>
+				<string>loftedthrough</string>
+				<string>shot</string>
+				<string>placed</string>
+				<string>chip</string>
+				<string>fake</string>
+				<string>lowshot</string>
+			</array>
+		</dict>
+		<dict>
+			<key>Title</key>
+			<string>THROUGH</string>
+			<key>Type</key>
+			<string>PSGroupSpecifier</string>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<string>loftedthrough</string>
+			<key>Key</key>
+			<string>map_through_up</string>
+			<key>Title</key>
+			<string>THROUGH ↑ up</string>
+			<key>Titles</key>
+			<array>
+				<string>None</string>
+				<string>Pass</string>
+				<string>Lofted pass / cross</string>
+				<string>Low cross</string>
+				<string>Ground cross</string>
+				<string>One-two</string>
+				<string>Through ball</string>
+				<string>Lofted through ball</string>
+				<string>Shot</string>
+				<string>Placed shot</string>
+				<string>Chip</string>
+				<string>Fake shot</string>
+				<string>Low shot</string>
+			</array>
+			<key>Type</key>
+			<string>PSMultiValueSpecifier</string>
+			<key>Values</key>
+			<array>
+				<string>none</string>
+				<string>pass</string>
+				<string>lofted</string>
+				<string>lowcross</string>
+				<string>groundcross</string>
+				<string>onetwo</string>
+				<string>through</string>
+				<string>loftedthrough</string>
+				<string>shot</string>
+				<string>placed</string>
+				<string>chip</string>
+				<string>fake</string>
+				<string>lowshot</string>
+			</array>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<string>none</string>
+			<key>Key</key>
+			<string>map_through_right</string>
+			<key>Title</key>
+			<string>THROUGH → right</string>
+			<key>Titles</key>
+			<array>
+				<string>None</string>
+				<string>Pass</string>
+				<string>Lofted pass / cross</string>
+				<string>Low cross</string>
+				<string>Ground cross</string>
+				<string>One-two</string>
+				<string>Through ball</string>
+				<string>Lofted through ball</string>
+				<string>Shot</string>
+				<string>Placed shot</string>
+				<string>Chip</string>
+				<string>Fake shot</string>
+				<string>Low shot</string>
+			</array>
+			<key>Type</key>
+			<string>PSMultiValueSpecifier</string>
+			<key>Values</key>
+			<array>
+				<string>none</string>
+				<string>pass</string>
+				<string>lofted</string>
+				<string>lowcross</string>
+				<string>groundcross</string>
+				<string>onetwo</string>
+				<string>through</string>
+				<string>loftedthrough</string>
+				<string>shot</string>
+				<string>placed</string>
+				<string>chip</string>
+				<string>fake</string>
+				<string>lowshot</string>
+			</array>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<string>none</string>
+			<key>Key</key>
+			<string>map_through_down</string>
+			<key>Title</key>
+			<string>THROUGH ↓ down</string>
+			<key>Titles</key>
+			<array>
+				<string>None</string>
+				<string>Pass</string>
+				<string>Lofted pass / cross</string>
+				<string>Low cross</string>
+				<string>Ground cross</string>
+				<string>One-two</string>
+				<string>Through ball</string>
+				<string>Lofted through ball</string>
+				<string>Shot</string>
+				<string>Placed shot</string>
+				<string>Chip</string>
+				<string>Fake shot</string>
+				<string>Low shot</string>
+			</array>
+			<key>Type</key>
+			<string>PSMultiValueSpecifier</string>
+			<key>Values</key>
+			<array>
+				<string>none</string>
+				<string>pass</string>
+				<string>lofted</string>
+				<string>lowcross</string>
+				<string>groundcross</string>
+				<string>onetwo</string>
+				<string>through</string>
+				<string>loftedthrough</string>
+				<string>shot</string>
+				<string>placed</string>
+				<string>chip</string>
+				<string>fake</string>
+				<string>lowshot</string>
+			</array>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<string>none</string>
+			<key>Key</key>
+			<string>map_through_left</string>
+			<key>Title</key>
+			<string>THROUGH ← left</string>
+			<key>Titles</key>
+			<array>
+				<string>None</string>
+				<string>Pass</string>
+				<string>Lofted pass / cross</string>
+				<string>Low cross</string>
+				<string>Ground cross</string>
+				<string>One-two</string>
+				<string>Through ball</string>
+				<string>Lofted through ball</string>
+				<string>Shot</string>
+				<string>Placed shot</string>
+				<string>Chip</string>
+				<string>Fake shot</string>
+				<string>Low shot</string>
+			</array>
+			<key>Type</key>
+			<string>PSMultiValueSpecifier</string>
+			<key>Values</key>
+			<array>
+				<string>none</string>
+				<string>pass</string>
+				<string>lofted</string>
+				<string>lowcross</string>
+				<string>groundcross</string>
+				<string>onetwo</string>
+				<string>through</string>
+				<string>loftedthrough</string>
+				<string>shot</string>
+				<string>placed</string>
+				<string>chip</string>
+				<string>fake</string>
+				<string>lowshot</string>
+			</array>
+		</dict>
+		<dict>
+			<key>Title</key>
+			<string>SHOOT</string>
+			<key>Type</key>
+			<string>PSGroupSpecifier</string>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<string>chip</string>
+			<key>Key</key>
+			<string>map_shoot_up</string>
+			<key>Title</key>
+			<string>SHOOT ↑ up</string>
+			<key>Titles</key>
+			<array>
+				<string>None</string>
+				<string>Pass</string>
+				<string>Lofted pass / cross</string>
+				<string>Low cross</string>
+				<string>Ground cross</string>
+				<string>One-two</string>
+				<string>Through ball</string>
+				<string>Lofted through ball</string>
+				<string>Shot</string>
+				<string>Placed shot</string>
+				<string>Chip</string>
+				<string>Fake shot</string>
+				<string>Low shot</string>
+			</array>
+			<key>Type</key>
+			<string>PSMultiValueSpecifier</string>
+			<key>Values</key>
+			<array>
+				<string>none</string>
+				<string>pass</string>
+				<string>lofted</string>
+				<string>lowcross</string>
+				<string>groundcross</string>
+				<string>onetwo</string>
+				<string>through</string>
+				<string>loftedthrough</string>
+				<string>shot</string>
+				<string>placed</string>
+				<string>chip</string>
+				<string>fake</string>
+				<string>lowshot</string>
+			</array>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<string>lowshot</string>
+			<key>Key</key>
+			<string>map_shoot_right</string>
+			<key>Title</key>
+			<string>SHOOT → right</string>
+			<key>Titles</key>
+			<array>
+				<string>None</string>
+				<string>Pass</string>
+				<string>Lofted pass / cross</string>
+				<string>Low cross</string>
+				<string>Ground cross</string>
+				<string>One-two</string>
+				<string>Through ball</string>
+				<string>Lofted through ball</string>
+				<string>Shot</string>
+				<string>Placed shot</string>
+				<string>Chip</string>
+				<string>Fake shot</string>
+				<string>Low shot</string>
+			</array>
+			<key>Type</key>
+			<string>PSMultiValueSpecifier</string>
+			<key>Values</key>
+			<array>
+				<string>none</string>
+				<string>pass</string>
+				<string>lofted</string>
+				<string>lowcross</string>
+				<string>groundcross</string>
+				<string>onetwo</string>
+				<string>through</string>
+				<string>loftedthrough</string>
+				<string>shot</string>
+				<string>placed</string>
+				<string>chip</string>
+				<string>fake</string>
+				<string>lowshot</string>
+			</array>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<string>placed</string>
+			<key>Key</key>
+			<string>map_shoot_down</string>
+			<key>Title</key>
+			<string>SHOOT ↓ down</string>
+			<key>Titles</key>
+			<array>
+				<string>None</string>
+				<string>Pass</string>
+				<string>Lofted pass / cross</string>
+				<string>Low cross</string>
+				<string>Ground cross</string>
+				<string>One-two</string>
+				<string>Through ball</string>
+				<string>Lofted through ball</string>
+				<string>Shot</string>
+				<string>Placed shot</string>
+				<string>Chip</string>
+				<string>Fake shot</string>
+				<string>Low shot</string>
+			</array>
+			<key>Type</key>
+			<string>PSMultiValueSpecifier</string>
+			<key>Values</key>
+			<array>
+				<string>none</string>
+				<string>pass</string>
+				<string>lofted</string>
+				<string>lowcross</string>
+				<string>groundcross</string>
+				<string>onetwo</string>
+				<string>through</string>
+				<string>loftedthrough</string>
+				<string>shot</string>
+				<string>placed</string>
+				<string>chip</string>
+				<string>fake</string>
+				<string>lowshot</string>
+			</array>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<string>fake</string>
+			<key>Key</key>
+			<string>map_shoot_left</string>
+			<key>Title</key>
+			<string>SHOOT ← left</string>
+			<key>Titles</key>
+			<array>
+				<string>None</string>
+				<string>Pass</string>
+				<string>Lofted pass / cross</string>
+				<string>Low cross</string>
+				<string>Ground cross</string>
+				<string>One-two</string>
+				<string>Through ball</string>
+				<string>Lofted through ball</string>
+				<string>Shot</string>
+				<string>Placed shot</string>
+				<string>Chip</string>
+				<string>Fake shot</string>
+				<string>Low shot</string>
+			</array>
+			<key>Type</key>
+			<string>PSMultiValueSpecifier</string>
+			<key>Values</key>
+			<array>
+				<string>none</string>
+				<string>pass</string>
+				<string>lofted</string>
+				<string>lowcross</string>
+				<string>groundcross</string>
+				<string>onetwo</string>
+				<string>through</string>
+				<string>loftedthrough</string>
+				<string>shot</string>
+				<string>placed</string>
+				<string>chip</string>
+				<string>fake</string>
+				<string>lowshot</string>
+			</array>
+		</dict>
+	</array>
+	<key>Title</key>
+	<string>Swipe actions</string>
+</dict>
+</plist>

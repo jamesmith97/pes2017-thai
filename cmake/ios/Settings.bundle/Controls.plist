@@ -1,0 +1,407 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>PreferenceSpecifiers</key>
+	<array>
+		<dict>
+			<key>FooterText</key>
+			<string>These are the defaults; Swipe actions changes them. Hold for power. Swipe up, down, left or right as your thumb lands to pick the option; the options open around the button and the chosen one turns red. White: with the ball. Blue: without it. A double tap of PASS is two presses (a lunge when defending).</string>
+			<key>Title</key>
+			<string>PASS</string>
+			<key>Type</key>
+			<string>PSGroupSpecifier</string>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<string>Pass (A) · Press</string>
+			<key>Key</key>
+			<string>guide_1</string>
+			<key>Title</key>
+			<string>Tap / hold</string>
+			<key>Titles</key>
+			<array>
+				<string>Pass (A) · Press</string>
+			</array>
+			<key>Type</key>
+			<string>PSTitleValueSpecifier</string>
+			<key>Values</key>
+			<array>
+				<string>Pass (A) · Press</string>
+			</array>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<string>Lofted pass or cross · Sliding tackle</string>
+			<key>Key</key>
+			<string>guide_2</string>
+			<key>Title</key>
+			<string>Swipe up</string>
+			<key>Titles</key>
+			<array>
+				<string>Lofted pass or cross · Sliding tackle</string>
+			</array>
+			<key>Type</key>
+			<string>PSTitleValueSpecifier</string>
+			<key>Values</key>
+			<array>
+				<string>Lofted pass or cross · Sliding tackle</string>
+			</array>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<string>Low lofted pass / low cross (B, B)</string>
+			<key>Key</key>
+			<string>guide_3</string>
+			<key>Title</key>
+			<string>Swipe right</string>
+			<key>Titles</key>
+			<array>
+				<string>Low lofted pass / low cross (B, B)</string>
+			</array>
+			<key>Type</key>
+			<string>PSTitleValueSpecifier</string>
+			<key>Values</key>
+			<array>
+				<string>Low lofted pass / low cross (B, B)</string>
+			</array>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<string>Ground cross (B, B, B)</string>
+			<key>Key</key>
+			<string>guide_4</string>
+			<key>Title</key>
+			<string>Swipe left</string>
+			<key>Titles</key>
+			<array>
+				<string>Ground cross (B, B, B)</string>
+			</array>
+			<key>Type</key>
+			<string>PSTitleValueSpecifier</string>
+			<key>Values</key>
+			<array>
+				<string>Ground cross (B, B, B)</string>
+			</array>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<string>One-two, pass and go (LB+A)</string>
+			<key>Key</key>
+			<string>guide_5</string>
+			<key>Title</key>
+			<string>Swipe down</string>
+			<key>Titles</key>
+			<array>
+				<string>One-two, pass and go (LB+A)</string>
+			</array>
+			<key>Type</key>
+			<string>PSTitleValueSpecifier</string>
+			<key>Values</key>
+			<array>
+				<string>One-two, pass and go (LB+A)</string>
+			</array>
+		</dict>
+		<dict>
+			<key>Title</key>
+			<string>THROUGH</string>
+			<key>Type</key>
+			<string>PSGroupSpecifier</string>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<string>Through ball (Y) · Keeper comes out</string>
+			<key>Key</key>
+			<string>guide_6</string>
+			<key>Title</key>
+			<string>Tap / hold</string>
+			<key>Titles</key>
+			<array>
+				<string>Through ball (Y) · Keeper comes out</string>
+			</array>
+			<key>Type</key>
+			<string>PSTitleValueSpecifier</string>
+			<key>Values</key>
+			<array>
+				<string>Through ball (Y) · Keeper comes out</string>
+			</array>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<string>Lofted through ball (LB+Y)</string>
+			<key>Key</key>
+			<string>guide_7</string>
+			<key>Title</key>
+			<string>Swipe up</string>
+			<key>Titles</key>
+			<array>
+				<string>Lofted through ball (LB+Y)</string>
+			</array>
+			<key>Type</key>
+			<string>PSTitleValueSpecifier</string>
+			<key>Values</key>
+			<array>
+				<string>Lofted through ball (LB+Y)</string>
+			</array>
+		</dict>
+		<dict>
+			<key>Title</key>
+			<string>SHOOT</string>
+			<key>Type</key>
+			<string>PSGroupSpecifier</string>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<string>Shot · Teammates press</string>
+			<key>Key</key>
+			<string>guide_8</string>
+			<key>Title</key>
+			<string>Tap / hold</string>
+			<key>Titles</key>
+			<array>
+				<string>Shot · Teammates press</string>
+			</array>
+			<key>Type</key>
+			<string>PSTitleValueSpecifier</string>
+			<key>Values</key>
+			<array>
+				<string>Shot · Teammates press</string>
+			</array>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<string>Placed / controlled shot (RT+X)</string>
+			<key>Key</key>
+			<string>guide_9</string>
+			<key>Title</key>
+			<string>Swipe down</string>
+			<key>Titles</key>
+			<array>
+				<string>Placed / controlled shot (RT+X)</string>
+			</array>
+			<key>Type</key>
+			<string>PSTitleValueSpecifier</string>
+			<key>Values</key>
+			<array>
+				<string>Placed / controlled shot (RT+X)</string>
+			</array>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<string>Chip (LB+X)</string>
+			<key>Key</key>
+			<string>guide_10</string>
+			<key>Title</key>
+			<string>Swipe up</string>
+			<key>Titles</key>
+			<array>
+				<string>Chip (LB+X)</string>
+			</array>
+			<key>Type</key>
+			<string>PSTitleValueSpecifier</string>
+			<key>Values</key>
+			<array>
+				<string>Chip (LB+X)</string>
+			</array>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<string>Fake shot (X, A)</string>
+			<key>Key</key>
+			<string>guide_11</string>
+			<key>Title</key>
+			<string>Swipe left</string>
+			<key>Titles</key>
+			<array>
+				<string>Fake shot (X, A)</string>
+			</array>
+			<key>Type</key>
+			<string>PSTitleValueSpecifier</string>
+			<key>Values</key>
+			<array>
+				<string>Fake shot (X, A)</string>
+			</array>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<string>Low shot (X, X)</string>
+			<key>Key</key>
+			<string>guide_12</string>
+			<key>Title</key>
+			<string>Swipe right</string>
+			<key>Titles</key>
+			<array>
+				<string>Low shot (X, X)</string>
+			</array>
+			<key>Type</key>
+			<string>PSTitleValueSpecifier</string>
+			<key>Values</key>
+			<array>
+				<string>Low shot (X, X)</string>
+			</array>
+		</dict>
+		<dict>
+			<key>FooterText</key>
+			<string>Buttons are PES 2017's default Xbox 360 layout; the game decides what each does from the situation, as on a pad.</string>
+			<key>Title</key>
+			<string>Everything else</string>
+			<key>Type</key>
+			<string>PSGroupSpecifier</string>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<string>Move; push past the rim to sprint (RB)</string>
+			<key>Key</key>
+			<string>guide_13</string>
+			<key>Title</key>
+			<string>Left half</string>
+			<key>Titles</key>
+			<array>
+				<string>Move; push past the rim to sprint (RB)</string>
+			</array>
+			<key>Type</key>
+			<string>PSTitleValueSpecifier</string>
+			<key>Values</key>
+			<array>
+				<string>Move; push past the rim to sprint (RB)</string>
+			</array>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<string>Swipe for skills (right stick)</string>
+			<key>Key</key>
+			<string>guide_14</string>
+			<key>Title</key>
+			<string>Skill area (upper right)</string>
+			<key>Titles</key>
+			<array>
+				<string>Swipe for skills (right stick)</string>
+			</array>
+			<key>Type</key>
+			<string>PSTitleValueSpecifier</string>
+			<key>Values</key>
+			<array>
+				<string>Swipe for skills (right stick)</string>
+			</array>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<string>Teammate run (LB + right stick)</string>
+			<key>Key</key>
+			<string>guide_15</string>
+			<key>Title</key>
+			<string>Double tap + swipe there</string>
+			<key>Titles</key>
+			<array>
+				<string>Teammate run (LB + right stick)</string>
+			</array>
+			<key>Type</key>
+			<string>PSTitleValueSpecifier</string>
+			<key>Values</key>
+			<array>
+				<string>Teammate run (LB + right stick)</string>
+			</array>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<string>Change player (LB)</string>
+			<key>Key</key>
+			<string>guide_16</string>
+			<key>Title</key>
+			<string>SWITCH</string>
+			<key>Titles</key>
+			<array>
+				<string>Change player (LB)</string>
+			</array>
+			<key>Type</key>
+			<string>PSTitleValueSpecifier</string>
+			<key>Values</key>
+			<array>
+				<string>Change player (LB)</string>
+			</array>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<string>Super cancel (RB+RT)</string>
+			<key>Key</key>
+			<string>guide_17</string>
+			<key>Title</key>
+			<string>CANCEL</string>
+			<key>Titles</key>
+			<array>
+				<string>Super cancel (RB+RT)</string>
+			</array>
+			<key>Type</key>
+			<string>PSTitleValueSpecifier</string>
+			<key>Values</key>
+			<array>
+				<string>Super cancel (RB+RT)</string>
+			</array>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<string>Shows the d-pad (tactics)</string>
+			<key>Key</key>
+			<string>guide_18</string>
+			<key>Title</key>
+			<string>TACTICS</string>
+			<key>Titles</key>
+			<array>
+				<string>Shows the d-pad (tactics)</string>
+			</array>
+			<key>Type</key>
+			<string>PSTitleValueSpecifier</string>
+			<key>Values</key>
+			<array>
+				<string>Shows the d-pad (tactics)</string>
+			</array>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<string>Classic Xbox layout, for menus</string>
+			<key>Key</key>
+			<string>guide_19</string>
+			<key>Title</key>
+			<string>PAD</string>
+			<key>Titles</key>
+			<array>
+				<string>Classic Xbox layout, for menus</string>
+			</array>
+			<key>Type</key>
+			<string>PSTitleValueSpecifier</string>
+			<key>Values</key>
+			<array>
+				<string>Classic Xbox layout, for menus</string>
+			</array>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<string>Move and resize buttons</string>
+			<key>Key</key>
+			<string>guide_20</string>
+			<key>Title</key>
+			<string>EDIT</string>
+			<key>Titles</key>
+			<array>
+				<string>Move and resize buttons</string>
+			</array>
+			<key>Type</key>
+			<string>PSTitleValueSpecifier</string>
+			<key>Values</key>
+			<array>
+				<string>Move and resize buttons</string>
+			</array>
+		</dict>
+		<dict>
+			<key>FooterText</key>
+			<string>Tap SET at a dead ball. With your ball the big buttons work as normal (pass, lofted, through, shoot, swipes too) and TAKER, GUIDE, FIX, MOD, CAM and the d-pad appear (◀ then a direction picks a corner strategy; hold MOD and tap ▲/▼ to change a free kick's setup). With theirs the big buttons become STAY DOWN, NEAR POST and JUMP, with CHARGE and the marking (MIXED, MAN, ZONAL). The side follows possession; tap ATTACK/DEFEND to turn it over. After the kick the normal controls come back; tap PLAY to leave early.</string>
+			<key>Title</key>
+			<string>SET (set pieces, experimental)</string>
+			<key>Type</key>
+			<string>PSGroupSpecifier</string>
+		</dict>
+	</array>
+	<key>Title</key>
+	<string>What each swipe does</string>
+</dict>
+</plist>

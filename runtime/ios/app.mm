@@ -1,0 +1,809 @@
+// The iOS app: what the Kotlin app and jni.cpp are on Android.
+//
+// UIKit owns the main thread, so -- as on Android -- the game runs on a thread
+// of its own with a large stack (the recompiled PowerPC nests deeply on the host
+// stack), and talks to the app only through the android:: seam:
+//
+//   the view      a CAMetalLayer, handed to the presenter (window.cpp)
+//   the pads      GCController, polled every display frame into input.cpp
+//   the touches   the on-screen controls (touch.mm)
+//   the files     Documents/game, filled from the Files app
+//
+// There is no installer screen: the extracted disc (default.xex, every .cpk,
+// nxeart) is copied into Documents/game with the Files app, and the app starts
+// the game once default.xex is there.
+#if defined(PES17_ANDROID) && defined(PES17_IOS)
+#import <UIKit/UIKit.h>
+#import <QuartzCore/QuartzCore.h>
+#import <GameController/GameController.h>
+
+#include "../android/android.h"
+#include "../gpu/gpu.h"
+#include "../install/install.h"
+#include "../install/patches.h"
+#include "../log.h"
+#include "../run.h"
+#include "ios.h"
+#include "finder.h"
+#include "l10n.h"
+#import "touch.h"
+
+#include <pthread.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstdio>
+#include <functional>
+#include <mutex>
+#include <string>
+#include <thread>
+
+namespace android::detail { std::string LogTail(); }
+
+// ---- what jni.cpp holds on Android ------------------------------------------
+namespace
+{
+    android::Paths g_paths;
+    std::mutex g_statsLock;
+    android::Stats g_stats;
+    std::atomic<bool> g_started{ false };
+    std::string g_gameFolder;
+
+    // ---- installing from a disc image on the phone ---------------------------
+    // The port's own installer (install::InstallFrom, the Android app's) reads
+    // an Xbox 360 .iso directly and copies only what the game uses -- default.xex,
+    // the .cpk archives and nxeart -- checking default.xex against the one this
+    // build was made from. The image is kept afterwards.
+    std::atomic<bool> g_installing{ false };
+    std::mutex g_installLock;
+    std::string g_installText;
+
+    void InstallReport(const char* file, uint64_t done, uint64_t total, void*)
+    {
+        char text[512];
+        if (total)
+            std::snprintf(text, sizeof text, ios::l10n::T(ios::l10n::msg::kInstallingPercent),
+                          100.0 * double(done) / double(total), file ? file : "");
+        else
+            std::snprintf(text, sizeof text, ios::l10n::T(ios::l10n::msg::kInstallingFile), file ? file : "");
+        std::lock_guard lock(g_installLock);
+        g_installText = text;
+    }
+
+    // A disc image the player copied in: Documents or Documents/game, any name.
+    std::string FindDiscImage()
+    {
+        for (const std::string& folder : { g_paths.external, g_gameFolder })
+        {
+            NSArray<NSString*>* names = [[NSFileManager defaultManager]
+                contentsOfDirectoryAtPath:[NSString stringWithUTF8String:folder.c_str()] error:nil];
+            for (NSString* name in names)
+            {
+                NSString* lower = name.lowercaseString;
+                if ([lower hasSuffix:@".iso"] || [lower hasSuffix:@".xiso"])
+                    return folder + "/" + name.UTF8String;
+            }
+        }
+        return {};
+    }
+
+    void* GameThread(void*)
+    {
+        android::perf::PinToBigCores();
+        const std::string image = g_gameFolder + "/default.xex";
+        char imageArg[1024], rootArg[1024], program[] = "pes17";
+        std::snprintf(imageArg, sizeof imageArg, "%s", image.c_str());
+        std::snprintf(rootArg, sizeof rootArg, "%s", g_gameFolder.c_str());
+        char* argv[] = { program, imageArg, rootArg, nullptr };
+        LOGI("ios: starting the game from %s", imageArg);
+        const int result = pes17::Run(3, argv);
+        LOGI("ios: the run ended with %d", result);
+        ios::detail::SetRunning(false);
+        g_started.store(false);
+        return nullptr;
+    }
+
+    bool StartGameThread()
+    {
+        pthread_attr_t attributes;
+        pthread_attr_init(&attributes);
+        // 64 MB of address space, backed only as the stack grows (jni.cpp).
+        pthread_attr_setstacksize(&attributes, 64u << 20);
+        pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);
+        pthread_t thread{};
+        const int error = pthread_create(&thread, &attributes, &GameThread, nullptr);
+        pthread_attr_destroy(&attributes);
+        if (error != 0) LOGE("ios: the game thread would not start (%d)", error);
+        return error == 0;
+    }
+
+    std::string Folder(NSSearchPathDirectory which)
+    {
+        NSArray<NSString*>* found = NSSearchPathForDirectoriesInDomains(which, NSUserDomainMask, YES);
+        return found.count ? std::string(found.firstObject.UTF8String) : std::string();
+    }
+
+    void MakeFolder(const std::string& path)
+    {
+        [[NSFileManager defaultManager] createDirectoryAtPath:[NSString stringWithUTF8String:path.c_str()]
+                                  withIntermediateDirectories:YES attributes:nil error:nil];
+    }
+
+    // What the inbox is for, where a player looking at it in Files will see it.
+    void WriteInboxReadme(const std::string& inbox)
+    {
+        MakeFolder(inbox);
+        const std::string path = inbox + "/README.txt";
+        if (access(path.c_str(), F_OK) == 0) return;
+        if (FILE* f = std::fopen(path.c_str(), "w"))
+        {
+            std::fputs(
+                "Drop patches here, then close the game fully and open it again.\n\n"
+                "* An Xbox 360 save package (CON/LIVE/PIRS file), e.g. an edit / option file with\n"
+                "  player names, teams and kits: unpacked into saves/<its name>/.\n"
+                "  Keep the package's original file name - it is the name the game looks for.\n"
+                "  A save already there under that name is kept as saves/<name>.bak.\n"
+                "* Any other file, e.g. dt80_x36.cpk: moved to game/mods/ and read instead of the\n"
+                "  disc's file with the same name. It must be made for the Xbox 360 version.\n"
+                "* A folder: its contents are merged into game/mods/, keeping their paths.\n\n"
+                "What was imported is listed in imported.txt; the originals go to done/.\n"
+                "To undo a mod, delete it from game/mods/.\n", f);
+            std::fclose(f);
+        }
+    }
+
+    // ---- the Settings app page (cmake/ios/Settings.bundle) -------------------
+    // Read once as the app starts, into the PES17_ switches the runtime reads.
+    // Set without overwriting, before perf.cpp's defaults (which also do not
+    // overwrite) -- and Documents/env_override, which does overwrite, still
+    // has the last word for testing.
+    void ApplyUserSettings()
+    {
+        NSUserDefaults* d = NSUserDefaults.standardUserDefaults;
+        // Settings.bundle's DefaultValues only reach NSUserDefaults once the
+        // page has been opened, so the same defaults are registered here.
+        [d registerDefaults:@{ @"resolution": @"native", @"widescreen": @YES, @"framerate": @"60",
+                               @"manual_pass": @NO, @"full_pad": @NO, @"haptics": @YES,
+                               @"backups_kept": @"5", @"astc": @YES, @"gesture_ms": @"500", @"swipe_distance": @"medium",
+                               @"msaa": @YES, @"aniso": @"16", @"fsr_sharpness": @"0.2", @"colour": @"natural",
+                               @"brightness": @"normal", @"ball_size": @"1", @"show_fps": @NO,
+                               @"opacity": @"0.8", @"set_piece_button": @YES, @"pause_on_leave": @YES,
+                               @"finder": @NO, @"auto_labels": @YES, @"dynamic_res": @NO, @"crowd": @YES,
+                               @"ring_always": @YES, @"stick_fixed": @NO, @"my_team": @"home", @"button_type": @"type1" }];
+
+        NSString* resolution = [d stringForKey:@"resolution"] ?: @"native";
+        // HD (PES17_SCALE=2) left the Settings page: on the A16 it ran at about
+        // 45 fps and drew the players and crowd black. A phone set to it gets
+        // Sharp, and the page shows that.
+        if ([resolution isEqualToString:@"hd"])
+        {
+            resolution = @"sharp";
+            [d setObject:resolution forKey:@"resolution"];
+        }
+        if ([resolution isEqualToString:@"performance"])
+            setenv("PES17_SCENE_SCALE", "0.75", 0);
+        else if ([resolution isEqualToString:@"sharp"])
+        {
+            setenv("PES17_SCENE_SCALE", "1", 0);
+            setenv("PES17_UPSCALER", "fsr", 0);
+        }
+        else if ([resolution isEqualToString:@"hd"])
+        {
+            setenv("PES17_SCENE_SCALE", "1", 0);
+            setenv("PES17_SCALE", "2", 0);
+        }
+        else
+            setenv("PES17_SCENE_SCALE", "1", 0);
+
+        // Widescreen: the cameras see as wide as the screen is (main.cpp, Widen).
+        // The whole panel, not the safe area: the picture runs under the
+        // corners and the island, as the system's own games do.
+        if ([d boolForKey:@"widescreen"])
+        {
+            const CGRect bounds = UIScreen.mainScreen.nativeBounds;
+            const double longSide = std::max(bounds.size.width, bounds.size.height);
+            const double shortSide = std::min(bounds.size.width, bounds.size.height);
+            if (shortSide > 0)
+            {
+                char text[32];
+                std::snprintf(text, sizeof text, "%.4f", std::min(longSide / shortSide, 3.0));
+                setenv("PES17_ASPECT", text, 0);
+            }
+        }
+
+        // Compressed textures: the disc's BC1-3 textures, which the A16 cannot
+        // sample, converted to ASTC 4x4 (which it can) instead of decoded to
+        // RGBA8 -- a quarter of the memory -- and the conversions kept on disk
+        // so the next session reads them back instead of doing them again
+        // (docs/textures.md). The store is capped at 512 MB of the phone.
+        if ([d boolForKey:@"astc"])
+        {
+            setenv("PES17_BC_ASTC", "1", 0);
+            const std::string files = android::GetPaths().files;
+            if (!files.empty())
+            {
+                setenv("PES17_TEXTURE_STORE", (files + "/texture_store.bin").c_str(), 0);
+                setenv("PES17_TEXTURE_STORE_MB", "512", 0);
+            }
+        }
+
+        // Picture: anti-aliasing (the title's own MSAA, which perf.cpp turns
+        // off unless told), texture filtering, FSR's sharpness, colour,
+        // brightness and the ball's size.
+        // Anti-aliasing: off, the title's own (2x), or 4x. The old on/off switch
+        // is read until the new one has been set.
+        NSString* aa = [d stringForKey:@"aa_level"] ?: ([d boolForKey:@"msaa"] ? @"on" : @"off");
+        setenv("PES17_NO_MSAA", [aa isEqualToString:@"off"] ? "1" : "0", 0);
+        if ([aa isEqualToString:@"4"]) setenv("PES17_MSAA", "4", 0);
+        // Dynamic resolution: below the chosen resolution for a moment when the
+        // phone runs hot or a frame takes too long (never under half of 720p).
+        if ([d boolForKey:@"dynamic_res"]) setenv("PES17_DYNAMIC_SCALE", "1", 0);
+        // Crowd: off saves the GPU (the stands stay, empty).
+        if (![d boolForKey:@"crowd"]) setenv("PES17_NO_CROWD", "1", 0);
+        setenv("PES17_MAX_ANISO", ([d stringForKey:@"aniso"] ?: @"16").UTF8String, 0);
+        setenv("PES17_FSR_SHARPNESS", ([d stringForKey:@"fsr_sharpness"] ?: @"0.2").UTF8String, 0);
+        NSString* colour = [d stringForKey:@"colour"] ?: @"natural";
+        setenv("PES17_VIVID", [colour isEqualToString:@"extra"] ? "0.7" : [colour isEqualToString:@"vivid"] ? "0.35" : "0", 0);
+        NSString* brightness = [d stringForKey:@"brightness"] ?: @"normal";
+        setenv("PES17_GAMMA", [brightness isEqualToString:@"darker"] ? "1.12" : [brightness isEqualToString:@"brighter"] ? "0.88" : "1", 0);
+        setenv("PES17_BALL_SCALE", ([d stringForKey:@"ball_size"] ?: @"1").UTF8String, 0);
+
+        // CPU scheduling policy: iOS controls actual CPU frequency. These modes
+        // only select an appropriate QoS class; balanced is the default.
+        NSString* powerMode = [d stringForKey:@"power_mode"] ?: @"balanced";
+        setenv("PES17_POWER_MODE", powerMode.UTF8String, 1);
+
+        NSString* rate = [d stringForKey:@"framerate"] ?: @"60";
+        if ([rate isEqualToString:@"30"])
+            setenv("PES17_FPS_LIMIT", "30", 0);
+        else if ([rate isEqualToString:@"framegen"])
+        {
+            setenv("PES17_FPS_LIMIT", "30", 0);
+            setenv("PES17_FRAMEGEN", "1", 0);
+        }
+
+        LOGI("ios: settings: resolution %s, widescreen %s (aspect %s), frame rate %s, compressed textures %d, "
+             "anti-aliasing %s, dynamic resolution %d, crowd %d, filtering %sx, sharpness %s, colour %s, brightness %s, ball %s, "
+             "manual pass %d, full pad %d",
+             resolution.UTF8String, [d boolForKey:@"widescreen"] ? "on" : "off",
+             std::getenv("PES17_ASPECT") ?: "-", rate.UTF8String, int([d boolForKey:@"astc"]),
+             aa.UTF8String, int([d boolForKey:@"dynamic_res"]), int([d boolForKey:@"crowd"]),
+             std::getenv("PES17_MAX_ANISO") ?: "-",
+             std::getenv("PES17_FSR_SHARPNESS") ?: "-", colour.UTF8String, brightness.UTF8String,
+             std::getenv("PES17_BALL_SCALE") ?: "-",
+             int([d boolForKey:@"manual_pass"]), int([d boolForKey:@"full_pad"]));
+    }
+
+    // ---- save backups ------------------------------------------------------------
+    // Documents/saves copied to Documents/backups/<date time>/ as the app
+    // starts, the newest `backups_kept` kept. Skipped when nothing in saves/
+    // changed since the last copy, so opening the app five times does not push
+    // a real backup out.
+    void BackupSaves(const std::string& saves, const std::string& backups)
+    {
+        NSFileManager* fm = NSFileManager.defaultManager;
+        NSUserDefaults* d = NSUserDefaults.standardUserDefaults;
+        const NSInteger keep = [[d stringForKey:@"backups_kept"] integerValue];
+        if (keep <= 0) return;
+        NSString* from = [NSString stringWithUTF8String:saves.c_str()];
+        NSString* root = [NSString stringWithUTF8String:backups.c_str()];
+
+        // What saves/ holds now: every file's path, size and time.
+        unsigned long long bytes = 0;
+        double newest = 0;
+        NSUInteger files = 0;
+        NSDirectoryEnumerator* walk = [fm enumeratorAtPath:from];
+        for (NSString* name in walk)
+        {
+            NSDictionary* a = walk.fileAttributes;
+            if (![a[NSFileType] isEqual:NSFileTypeRegular]) continue;
+            files++;
+            bytes += [a[NSFileSize] unsignedLongLongValue];
+            newest = std::max(newest, [a[NSFileModificationDate] timeIntervalSince1970]);
+        }
+        if (!files) return;
+        NSString* print = [NSString stringWithFormat:@"%lu:%llu:%.0f", (unsigned long)files, bytes, newest];
+        if ([[d stringForKey:@"last_backup_print"] isEqualToString:print]) return;
+
+        [fm createDirectoryAtPath:root withIntermediateDirectories:YES attributes:nil error:nil];
+        NSDateFormatter* f = [NSDateFormatter new];
+        f.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+        f.dateFormat = @"yyyy-MM-dd HH.mm.ss";
+        NSString* to = [root stringByAppendingPathComponent:[f stringFromDate:NSDate.date]];
+        NSError* error = nil;
+        // copyItemAtPath makes the copy, not the folders above it.
+        if (![fm createDirectoryAtPath:to withIntermediateDirectories:YES attributes:nil error:&error] ||
+            ![fm copyItemAtPath:from toPath:[to stringByAppendingPathComponent:@"saves"] error:&error])
+        {
+            LOGW("ios: the save backup failed: %s", error.localizedDescription.UTF8String);
+            return;
+        }
+        [d setObject:print forKey:@"last_backup_print"];
+        LOGI("ios: saves backed up to %s (%lu files, %llu bytes)", to.UTF8String, (unsigned long)files, bytes);
+
+        // The names sort by date; the oldest beyond `keep` go.
+        NSArray<NSString*>* all = [[fm contentsOfDirectoryAtPath:root error:nil]
+            sortedArrayUsingSelector:@selector(compare:)];
+        NSMutableArray<NSString*>* dated = [NSMutableArray array];
+        for (NSString* name in all)
+            if (name.length == 19 && [name characterAtIndex:4] == '-') [dated addObject:name];
+        for (NSInteger i = 0; i + keep < NSInteger(dated.count); i++)
+            [fm removeItemAtPath:[root stringByAppendingPathComponent:dated[i]] error:nil];
+    }
+}
+
+void android::SetPaths(const Paths& paths) { g_paths = paths; }
+bool android::Started() { return g_started.load(); }
+const android::Paths& android::GetPaths() { return g_paths; }
+void android::PublishStats(const Stats& stats)
+{
+    std::lock_guard lock(g_statsLock);
+    g_stats = stats;
+}
+android::Stats android::GetStats()
+{
+    std::lock_guard lock(g_statsLock);
+    return g_stats;
+}
+
+// XamShowKeyboardUI: the system keyboard in an alert, answered on the main thread.
+void android::ui::ShowKeyboard(const std::string& title, const std::string& description, const std::string& initial,
+                               uint32_t maxChars, std::function<void(bool, const std::string&)> done)
+{
+    auto callback = std::make_shared<std::function<void(bool, const std::string&)>>(std::move(done));
+    NSString* titleText = [NSString stringWithUTF8String:title.c_str()];
+    NSString* message = [NSString stringWithUTF8String:description.c_str()];
+    NSString* start = [NSString stringWithUTF8String:initial.c_str()];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIAlertController* alert = [UIAlertController alertControllerWithTitle:titleText
+                                                                       message:message
+                                                                preferredStyle:UIAlertControllerStyleAlert];
+        [alert addTextFieldWithConfigurationHandler:^(UITextField* field) { field.text = start; }];
+        [alert addAction:[UIAlertAction actionWithTitle:ios::l10n::Tr(ios::l10n::msg::kCancel) style:UIAlertActionStyleCancel
+                                                handler:^(UIAlertAction*) { (*callback)(false, ""); }]];
+        [alert addAction:[UIAlertAction actionWithTitle:ios::l10n::Tr(ios::l10n::msg::kOK) style:UIAlertActionStyleDefault
+                                                handler:^(UIAlertAction*) {
+            std::string text = alert.textFields.firstObject.text.UTF8String ?: "";
+            if (maxChars && text.size() > maxChars) text.resize(maxChars);
+            (*callback)(true, text);
+        }]];
+        UIViewController* top = UIApplication.sharedApplication.delegate.window.rootViewController;
+        while (top.presentedViewController) top = top.presentedViewController;
+        if (top) [top presentViewController:alert animated:YES completion:nil];
+        else (*callback)(false, "");
+    });
+}
+
+// ---- the view the game draws into ---------------------------------------------
+@interface PESGameView : UIView
+@end
+
+@implementation PESGameView
++ (Class)layerClass { return CAMetalLayer.class; }
+
+- (void)layoutSubviews
+{
+    [super layoutSubviews];
+    const CGFloat scale = self.window ? self.window.screen.nativeScale : UIScreen.mainScreen.nativeScale;
+    self.contentScaleFactor = scale;
+    CAMetalLayer* layer = (CAMetalLayer*)self.layer;
+    const CGSize size = CGSizeMake(self.bounds.size.width * scale, self.bounds.size.height * scale);
+    if (size.width < 1 || size.height < 1) return;
+    layer.drawableSize = size;
+    // 60 Hz: the title's pacing is the console's, a frame a 60 Hz blank. The
+    // Info.plist no longer opts in to ProMotion's 120 Hz, so the panel runs at
+    // 60 for this app; the presenter is told so even where the screen could go
+    // higher, and frame generation's half rate is then a clean 30.
+    const double most = double(UIScreen.mainScreen.maximumFramesPerSecond);
+    const double hz = most > 0 ? std::min(most, 60.0) : 60.0;
+    ios::detail::SetLayer((__bridge void*)layer, uint32_t(size.width), uint32_t(size.height), hz);
+}
+@end
+
+// ---- the screen -----------------------------------------------------------------
+@interface PESViewController : UIViewController <UIDocumentPickerDelegate>
+@end
+
+@implementation PESViewController
+{
+    PESGameView* _game;
+    PESTouchControls* _touch;
+    UILabel* _status;
+    UILabel* _fps;          // Settings > Show frame rate
+    double _fpsShown;
+    CADisplayLink* _tick;
+    NSTimer* _waitForFiles;
+    bool _statusGone;
+    bool _padConnected[4];
+    UIButton* _chooseISO;
+}
+
+- (void)loadView
+{
+    _game = [[PESGameView alloc] initWithFrame:UIScreen.mainScreen.bounds];
+    _game.backgroundColor = UIColor.blackColor;
+    self.view = _game;
+
+    _touch = [[PESTouchControls alloc] initWithFrame:_game.bounds];
+    _touch.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [_game addSubview:_touch];
+
+    _status = [[UILabel alloc] initWithFrame:CGRectInset(_game.bounds, 40, 40)];
+    _status.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    _status.numberOfLines = 0;
+    _status.textAlignment = NSTextAlignmentCenter;
+    _status.textColor = UIColor.whiteColor;
+    _status.font = [UIFont systemFontOfSize:17];
+    _status.userInteractionEnabled = NO;
+    [_game addSubview:_status];
+
+    // Let the player import an Xbox 360 disc image directly from iOS Files.
+    _chooseISO = [UIButton buttonWithType:UIButtonTypeSystem];
+    _chooseISO.frame = CGRectMake(0, 0, 220, 48);
+    _chooseISO.center = CGPointMake(CGRectGetMidX(_game.bounds), CGRectGetMidY(_game.bounds) + 105);
+    _chooseISO.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin |
+                                 UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
+    [_chooseISO setTitle:@"เลือกไฟล์เกม PES 2017 (.ISO)" forState:UIControlStateNormal];
+    [_chooseISO setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+    _chooseISO.backgroundColor = [UIColor colorWithRed:0.05 green:0.35 blue:0.75 alpha:0.95];
+    _chooseISO.layer.cornerRadius = 10;
+    _chooseISO.titleLabel.font = [UIFont boldSystemFontOfSize:15];
+    [_chooseISO addTarget:self action:@selector(chooseGameImage) forControlEvents:UIControlEventTouchUpInside];
+    [_game addSubview:_chooseISO];
+
+    if ([NSUserDefaults.standardUserDefaults boolForKey:@"show_fps"])
+    {
+        _fps = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, 74, 22)];
+        _fps.font = [UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightBold];
+        _fps.textColor = UIColor.whiteColor;
+        _fps.textAlignment = NSTextAlignmentCenter;
+        _fps.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.45];
+        _fps.layer.cornerRadius = 6;
+        _fps.layer.masksToBounds = YES;
+        _fps.userInteractionEnabled = NO;
+        [_game addSubview:_fps];
+    }
+}
+
+- (void)viewDidLayoutSubviews
+{
+    [super viewDidLayoutSubviews];
+    const UIEdgeInsets safe = self.view.safeAreaInsets;
+    _fps.frame = CGRectMake(safe.left + 8, safe.top + 6, 74, 22);
+}
+
+- (BOOL)prefersStatusBarHidden { return YES; }
+- (BOOL)prefersHomeIndicatorAutoHidden { return YES; }
+- (UIRectEdge)preferredScreenEdgesDeferringSystemGestures { return UIRectEdgeAll; }
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations { return UIInterfaceOrientationMaskLandscape; }
+
+- (void)viewDidAppear:(BOOL)animated
+{
+    [super viewDidAppear:animated];
+    _tick = [CADisplayLink displayLinkWithTarget:self selector:@selector(tick)];
+    if (@available(iOS 15.0, *)) _tick.preferredFrameRateRange = CAFrameRateRangeMake(60, 60, 60);
+    [_tick addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+    [self startWhenFilesAreThere];
+}
+
+- (void)chooseGameImage
+{
+    if (g_installing.load() || g_started.load()) return;
+    UIDocumentPickerViewController* picker = [[UIDocumentPickerViewController alloc]
+        initWithDocumentTypes:@[@"public.iso-image", @"public.data"]
+        inMode:UIDocumentPickerModeImport];
+    picker.delegate = self;
+    picker.allowsMultipleSelection = NO;
+    [self presentViewController:picker animated:YES completion:nil];
+}
+
+- (void)documentPicker:(UIDocumentPickerViewController*)controller didPickDocumentsAtURLs:(NSArray<NSURL*>*)urls
+{
+    NSURL* source = urls.firstObject;
+    if (!source) return;
+    BOOL access = [source startAccessingSecurityScopedResource];
+    NSError* error = nil;
+    NSString* destinationFolder = [NSString stringWithUTF8String:g_paths.external.c_str()];
+    NSString* destination = [destinationFolder stringByAppendingPathComponent:source.lastPathComponent];
+    NSFileManager* fm = NSFileManager.defaultManager;
+    if ([fm fileExistsAtPath:destination]) [fm removeItemAtPath:destination error:nil];
+    BOOL copied = [fm copyItemAtURL:source toURL:[NSURL fileURLWithPath:destination] error:&error];
+    if (access) [source stopAccessingSecurityScopedResource];
+    if (!copied)
+    {
+        _status.text = [NSString stringWithFormat:@"นำเข้าไฟล์ไม่สำเร็จ: %@", error.localizedDescription ?: @"unknown error"];
+        return;
+    }
+    _status.text = [NSString stringWithFormat:@"เลือกไฟล์แล้ว: %@\nกำลังเตรียมติดตั้งเกม…", source.lastPathComponent];
+    [self startWhenFilesAreThere];
+}
+
+- (void)startWhenFilesAreThere
+{
+    NSString* xex = [NSString stringWithUTF8String:(g_gameFolder + "/default.xex").c_str()];
+    if ([[NSFileManager defaultManager] fileExistsAtPath:xex])
+    {
+        _chooseISO.hidden = YES;
+        [_waitForFiles invalidate];
+        _waitForFiles = nil;
+        _status.text = ios::l10n::Tr(ios::l10n::msg::kLoading);
+        if (!g_started.exchange(true) && !StartGameThread())
+        {
+            g_started.store(false);
+            _status.text = ios::l10n::Tr(ios::l10n::msg::kThreadFail);
+        }
+        return;
+    }
+    if (g_installing.load())
+    {
+        std::lock_guard lock(g_installLock);
+        _status.text = [NSString stringWithUTF8String:g_installText.c_str()];
+        return;
+    }
+    const std::string image = FindDiscImage();
+    if (!image.empty())
+    {
+        g_installing.store(true);
+        {
+            std::lock_guard lock(g_installLock);
+            g_installText = ios::l10n::T(ios::l10n::msg::kInstalling);
+        }
+        if (!_waitForFiles)
+            _waitForFiles = [NSTimer scheduledTimerWithTimeInterval:0.5 target:self
+                                                           selector:@selector(startWhenFilesAreThere)
+                                                           userInfo:nil repeats:YES];
+        [UIApplication.sharedApplication setIdleTimerDisabled:YES];
+        std::thread([image] {
+            std::string error;
+            LOGI("ios: installing from %s", image.c_str());
+            const bool ok = install::InstallFrom(image, error, &InstallReport, nullptr);
+            // The image is kept: a test build installed over the app keeps the
+            // installed files anyway, and a fresh install can use the image again
+            // without downloading it. It is only read when game/default.xex is
+            // missing, so keeping it costs space and nothing else.
+            if (ok) LOGI("ios: installed; the disc image is left where it is (delete it in Files to free its space)");
+            else
+            {
+                std::lock_guard lock(g_installLock);
+                g_installText = std::string(ios::l10n::T(ios::l10n::msg::kInstallFailed)) + error +
+                                ios::l10n::T(ios::l10n::msg::kInstallFailedTail);
+            }
+            // Success: the next check finds default.xex and starts the game.
+            // Failure: the message stays, and the image is not tried again until the app restarts.
+            if (ok) g_installing.store(false);
+        }).detach();
+        _status.text = ios::l10n::Tr(ios::l10n::msg::kInstalling);
+        return;
+    }
+    _chooseISO.hidden = NO;
+    _status.text = ios::l10n::Tr(ios::l10n::msg::kNeedFiles);
+    if (!_waitForFiles)
+        _waitForFiles = [NSTimer scheduledTimerWithTimeInterval:2.0 target:self
+                                                       selector:@selector(startWhenFilesAreThere)
+                                                       userInfo:nil repeats:YES];
+}
+
+// Once a display frame: the pads, and the status line until the game draws.
+- (void)tick
+{
+    [self pollControllers];
+    if (_fps && CACurrentMediaTime() - _fpsShown > 0.5)
+    {
+        _fpsShown = CACurrentMediaTime();
+        const android::Stats stats = android::GetStats();
+        _fps.text = [NSString stringWithFormat:@"%.0f fps", stats.fps];
+        [_game bringSubviewToFront:_fps];
+    }
+    if (_statusGone || !g_started.load()) return;
+    const std::string status = android::Status();
+    if (status.rfind("Running on", 0) == 0)
+    {
+        _status.hidden = YES;
+        _statusGone = true;
+    }
+    else if (!status.empty())
+        _status.text = [NSString stringWithUTF8String:status.c_str()];
+}
+
+- (void)pollControllers
+{
+    NSArray<GCController*>* controllers = GCController.controllers;
+    uint32_t user = 0;
+    for (GCController* controller in controllers)
+    {
+        GCExtendedGamepad* g = controller.extendedGamepad;
+        if (!g || user >= 4) continue;
+        android::input::Pad pad;
+        namespace b = android::input;
+        auto set = [&](bool on, uint16_t bit) { if (on) pad.buttons |= bit; };
+        set(g.buttonA.pressed, b::kA);
+        set(g.buttonB.pressed, b::kB);
+        set(g.buttonX.pressed, b::kX);
+        set(g.buttonY.pressed, b::kY);
+        set(g.leftShoulder.pressed, b::kLeftShoulder);
+        set(g.rightShoulder.pressed, b::kRightShoulder);
+        set(g.dpad.up.pressed, b::kDpadUp);
+        set(g.dpad.down.pressed, b::kDpadDown);
+        set(g.dpad.left.pressed, b::kDpadLeft);
+        set(g.dpad.right.pressed, b::kDpadRight);
+        set(g.buttonMenu.pressed, b::kStart);
+        set(g.buttonOptions && g.buttonOptions.pressed, b::kBack);
+        set(g.leftThumbstickButton && g.leftThumbstickButton.pressed, b::kLeftThumb);
+        set(g.rightThumbstickButton && g.rightThumbstickButton.pressed, b::kRightThumb);
+        auto axis = [](float v) { return int16_t(std::lround(std::max(-1.0f, std::min(1.0f, v)) * 32767.0f)); };
+        pad.leftX = axis(g.leftThumbstick.xAxis.value);
+        pad.leftY = axis(g.leftThumbstick.yAxis.value);
+        pad.rightX = axis(g.rightThumbstick.xAxis.value);
+        pad.rightY = axis(g.rightThumbstick.yAxis.value);
+        pad.leftTrigger = uint8_t(std::lround(g.leftTrigger.value * 255.0f));
+        pad.rightTrigger = uint8_t(std::lround(g.rightTrigger.value * 255.0f));
+        android::input::SetHardwarePad(user, pad);
+        user++;
+    }
+    // Connected or not is only told on a change: input.cpp logs every call,
+    // and once a display frame filled the log with "pad gone" lines.
+    for (uint32_t u = 0; u < 4; u++)
+    {
+        const bool connected = u < user;
+        if (connected != _padConnected[u])
+        {
+            _padConnected[u] = connected;
+            android::input::SetHardwarePadConnected(u, connected);
+        }
+    }
+    // The on-screen controls give way to a real pad.
+    const BOOL hide = user > 0;
+    if (_touch.hidden != hide) _touch.hidden = hide;
+}
+@end
+
+// ---- the application ------------------------------------------------------------
+@interface PESAppDelegate : UIResponder <UIApplicationDelegate>
+@property (nonatomic, strong) UIWindow* window;
+@end
+
+@implementation PESAppDelegate
+- (BOOL)application:(UIApplication*)application didFinishLaunchingWithOptions:(NSDictionary*)options
+{
+    // Documents is what the Files app shows: the game, the log, the switches.
+    // Application Support holds the caches; Caches is scratch.
+    android::Paths paths;
+    paths.external = Folder(NSDocumentDirectory);
+    paths.files = Folder(NSApplicationSupportDirectory) + "/pes17";
+    paths.cache = Folder(NSCachesDirectory);
+    MakeFolder(paths.files);
+    MakeFolder(paths.external + "/game");
+    android::SetPaths(paths);
+    g_gameFolder = paths.external + "/game";
+
+    android::OpenLogFile((paths.external + "/pes17.log").c_str());
+    android::CaptureStandardStreams();
+    LOGI("ios: documents %s", paths.external.c_str());
+
+    // Saves are written relative to the working directory (jni.cpp does the same).
+    if (chdir(paths.external.c_str()) != 0) LOGW("ios: could not change directory to the documents");
+    install::SetGameFolder(g_gameFolder);
+
+    // Patches dropped into Documents/patches since the last start: content
+    // packages (an edit save) become saves, anything else goes to game/mods
+    // in place of the disc's file (runtime/install/patches.h).
+    {
+        install::PatchFolders folders{ paths.external + "/patches", g_gameFolder + "/mods",
+                                       paths.external + "/saves" };
+        MakeFolder(paths.external + "/saves");
+        MakeFolder(g_gameFolder + "/mods");
+        WriteInboxReadme(paths.external + "/patches");
+        std::string report;
+        const int imported = install::ImportPatches(folders, report);
+        if (imported) LOGI("ios: %d patch item(s) imported:\n%s", imported, report.c_str());
+    }
+    ApplyUserSettings();   // first: it registers the defaults BackupSaves reads
+    BackupSaves(paths.external + "/saves", paths.external + "/backups");
+    android::perf::ApplyMemoryDefaults();
+    ios::detail::SetRunning(true);
+
+    // The window is made by the scene (PESSceneDelegate): iOS 27 stops an app
+    // built with its SDK at launch if it has no scene, before any of this runs.
+    application.idleTimerDisabled = YES;
+    return YES;
+}
+
+- (UISceneConfiguration*)application:(UIApplication*)application
+    configurationForConnectingSceneSession:(UISceneSession*)session
+                                   options:(UISceneConnectionOptions*)options
+{
+    UISceneConfiguration* config = [[UISceneConfiguration alloc] initWithName:@"Default"
+                                                                  sessionRole:session.role];
+    config.delegateClass = NSClassFromString(@"PESSceneDelegate");
+    return config;
+}
+
+- (void)applicationWillResignActive:(UIApplication*)application
+{
+    // Pause on leave (Settings): START first, so a notification or Control
+    // Centre does not cost a goal, then hold the frames once the game has
+    // had a few to see it. Only while the ball is in play (the possession
+    // tracker knows who has it): START during a match's walk-out skips the
+    // intro, and a skip in the middle of its loading left the pitch empty with
+    // the spinner turning for good. Anywhere else the frames are just held.
+    if ([NSUserDefaults.standardUserDefaults boolForKey:@"pause_on_leave"] && android::Started() &&
+        ios::possession::Mine(true) >= 0)
+    {
+        LOGI("ios: leaving during play: START, then pause");
+        [PESTouchControls tapStart];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, int64_t(0.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            if (UIApplication.sharedApplication.applicationState != UIApplicationStateActive)
+            {
+                ios::detail::SetPaused(true);
+                android::audio::SetMuted(true);
+            }
+        });
+        return;
+    }
+    ios::detail::SetPaused(true);
+    android::audio::SetMuted(true);
+}
+
+// Into the background: pause at once whatever the leave path above chose,
+// and let the batch the GPU thread is in finish, so nothing is sent to the GPU
+// once the app is in the background (iOS takes the device away for that).
+- (void)applicationDidEnterBackground:(UIApplication*)application
+{
+    ios::detail::SetPaused(true);
+    android::audio::SetMuted(true);
+    for (int i = 0; i < 40 && !gpu::Quiet(); i++) usleep(5000);
+}
+
+- (void)applicationDidBecomeActive:(UIApplication*)application
+{
+    ios::detail::SetPaused(false);
+    android::audio::SetMuted(false);
+    android::perf::RestoreMemory();
+}
+
+- (void)applicationDidReceiveMemoryWarning:(UIApplication*)application
+{
+    android::perf::TrimMemory(15);
+}
+@end
+
+// ---- the scene: the window, and the leave/return events ---------------------------
+// With a scene iOS sends these here instead of to the application delegate, so
+// they are passed on to the handlers above.
+@interface PESSceneDelegate : UIResponder <UIWindowSceneDelegate>
+@property (nonatomic, strong) UIWindow* window;
+@end
+
+@implementation PESSceneDelegate
+- (PESAppDelegate*)app { return (PESAppDelegate*)UIApplication.sharedApplication.delegate; }
+
+- (void)scene:(UIScene*)scene willConnectToSession:(UISceneSession*)session
+      options:(UISceneConnectionOptions*)options
+{
+    if (![scene isKindOfClass:UIWindowScene.class]) return;
+    if (self.app.window)   // one game: a second scene (iPad) just shows the first
+    {
+        self.window = self.app.window;
+        return;
+    }
+    self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene*)scene];
+    self.window.rootViewController = [PESViewController new];
+    self.app.window = self.window;
+    [self.window makeKeyAndVisible];
+}
+
+- (void)sceneWillResignActive:(UIScene*)scene { [self.app applicationWillResignActive:UIApplication.sharedApplication]; }
+- (void)sceneDidEnterBackground:(UIScene*)scene { [self.app applicationDidEnterBackground:UIApplication.sharedApplication]; }
+- (void)sceneDidBecomeActive:(UIScene*)scene { [self.app applicationDidBecomeActive:UIApplication.sharedApplication]; }
+@end
+
+int main(int argc, char* argv[])
+{
+    @autoreleasepool
+    {
+        return UIApplicationMain(argc, argv, nil, NSStringFromClass(PESAppDelegate.class));
+    }
+}
+#endif  // PES17_ANDROID && PES17_IOS
