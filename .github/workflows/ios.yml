@@ -10,7 +10,7 @@ on:
         default: balanced
         required: false
   push:
-    branches: [ios]
+    branches: [ios, feature/ios-launcher-ui]
 
 concurrency:
   group: ios-${{ github.ref }}
