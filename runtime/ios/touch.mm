@@ -778,6 +778,8 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
         NSString* action = ios::l10n::Tr(defending && hasDefence ? g.defence : g.name);
         const char* glyph = FaceGlyph(g.face);
         Put(main, glyph ? [NSString stringWithFormat:@"%s · %@", glyph, action] : action);
+        if (glyph) FitText(main, CGPointMake(CGRectGetMidX(main.frame), CGRectGetMidY(main.frame)),
+                           CGRectGetWidth(main.frame), main.fontSize);
         main.opacity = defending && !hasDefence ? 0.4f : 1.0f;
         Put(second, ios::l10n::Tr(who < 0 ? g.defence : ""));
         main.foregroundColor = (defending && hasDefence ? [UIColor colorWithRed:0.55 green:0.8 blue:1.0 alpha:full]
