@@ -359,7 +359,13 @@ jobs:
           mkdir Payload
           cp -R "$app" Payload/
           zip -qry PES2017.ipa Payload
-          ls -lh PES2017.ipa
+          version=$(sed -n 's/^set(PES17_IOS_VERSION "\([^"]*\)".*/\1/p' cmake/ios.cmake | head -1)
+          [ -n "$version" ] || { echo "::error::Could not read PES17_IOS_VERSION from cmake/ios.cmake"; exit 1; }
+          ipa_name="PES2017v${version}.ipa"
+          mv PES2017.ipa "$ipa_name"
+          echo "IPA_NAME=$ipa_name" >> "$GITHUB_ENV"
+          echo "IPA_VERSION=$version" >> "$GITHUB_ENV"
+          ls -lh "$ipa_name"
 
       - name: Release to the private repository
         if: env.PRIVATE_REPO != 'true'
@@ -368,19 +374,19 @@ jobs:
           RELEASE_REPO: ${{ secrets.RELEASE_REPO }}
         run: |
           tag="ios-build-${{ github.run_number }}"
-          gh release create "$tag" PES2017.ipa \
+          gh release create "$tag" "$IPA_NAME" \
             --repo "$RELEASE_REPO" \
-            --title "PES 2017 iOS build ${{ github.run_number }}" \
+            --title "PES 2017 v$IPA_VERSION" \
             --notes "Built from ${{ github.repository }}@${{ github.sha }} (run ${{ github.run_id }})."
 
-          rm -f PES2017.ipa
-          echo "IPA released as $tag"
+          rm -f "$IPA_NAME"
+          echo "IPA released as $tag with asset $IPA_NAME"
 
       - uses: actions/upload-artifact@v4
         if: env.PRIVATE_REPO == 'true'
         with:
-          name: PES2017-ipa
-          path: PES2017.ipa
+          name: PES2017v${{ env.IPA_VERSION }}-ipa
+          path: ${{ env.IPA_NAME }}
           retention-days: 7
 
       - name: Logs on failure
