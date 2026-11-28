@@ -538,8 +538,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     subtitle.hidden = (_poster != nil);
     [_launcher addSubview:subtitle];
 
-    // The supplied poster already contains the three finished button graphics.
-    // Keep only transparent hit areas over those exact artwork positions.
+    // The supplied poster contains four finished button graphics.
+    // Keep transparent hit areas over those exact artwork positions.
     _playButton = [UIButton buttonWithType:UIButtonTypeCustom];
     [_playButton addTarget:self action:@selector(playGame) forControlEvents:UIControlEventTouchUpInside];
     _playButton.backgroundColor = UIColor.clearColor;
@@ -553,7 +553,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _modsButton = [UIButton buttonWithType:UIButtonTypeCustom];
     [_modsButton addTarget:self action:@selector(chooseMods) forControlEvents:UIControlEventTouchUpInside];
     _modsButton.backgroundColor = UIColor.clearColor;
-    _modsButton.hidden = (_poster != nil);
+    _modsButton.hidden = NO;
     [_launcher addSubview:_modsButton];
 
     _status = [[UILabel alloc] initWithFrame:CGRectInset(_game.bounds, 40, 40)];
@@ -603,7 +603,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     subtitle.frame = CGRectMake(w * 0.60, h * 0.13 + 62, w * 0.35, 24);
 
     if (_poster && _poster.image) {
-        // Match the original 1536x864 poster coordinate space after aspect-fit.
+        // Match the approved ball artwork (1672x941) after aspect-fit.
         const CGSize imageSize = _poster.image.size;
         const CGFloat scale = MIN(w / imageSize.width, h / imageSize.height);
         const CGFloat imageW = imageSize.width * scale;
@@ -613,16 +613,19 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         _poster.frame = CGRectMake(imageX, imageY, imageW, imageH);
         _posterShade.frame = _launcher.bounds;
 
-        // Hit rectangles align with the three buttons already drawn in the supplied image.
-        _playButton.frame = CGRectMake(imageX + imageW * 0.565, imageY + imageH * 0.445,
-                                       imageW * 0.385, imageH * 0.125);
-        _settingsButton.frame = CGRectMake(imageX + imageW * 0.565, imageY + imageH * 0.585,
-                                           imageW * 0.385, imageH * 0.125);
-        _chooseISO.frame = CGRectMake(imageX + imageW * 0.565, imageY + imageH * 0.720,
-                                      imageW * 0.385, imageH * 0.125);
-        _modsButton.frame = CGRectZero;
-        _status.frame = CGRectMake(imageX + imageW * 0.56, imageY + imageH * 0.86,
-                                   imageW * 0.39, imageH * 0.07);
+        // Transparent hit areas align with all four buttons in the approved artwork.
+        const CGFloat buttonX = imageX + imageW * 0.452;
+        const CGFloat buttonW = imageW * 0.458;
+        const CGFloat buttonH = imageH * 0.130;
+        _playButton.frame = CGRectMake(buttonX, imageY + imageH * 0.304, buttonW, buttonH);
+        _settingsButton.frame = CGRectMake(buttonX, imageY + imageH * 0.454, buttonW, buttonH);
+        _chooseISO.frame = CGRectMake(buttonX, imageY + imageH * 0.605, buttonW, buttonH);
+        _modsButton.frame = CGRectMake(buttonX, imageY + imageH * 0.758, buttonW, buttonH);
+        _modsButton.hidden = NO;
+
+        // Keep progress/readiness messages away from the four menu buttons.
+        _status.frame = CGRectMake(imageX + imageW * 0.035, imageY + imageH * 0.895,
+                                   imageW * 0.40, imageH * 0.075);
     } else {
         const CGFloat menuX = w * 0.57, menuW = MIN(430, w * 0.37);
         const CGFloat buttonH = MIN(54, MAX(42, (h - 150) / 5.0));
