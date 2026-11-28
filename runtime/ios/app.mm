@@ -19,6 +19,7 @@
 
 #include "../android/android.h"
 #include "../gpu/gpu.h"
+#include "../gpu/vulkan/renderer.h"
 #include "../install/install.h"
 #include "../install/patches.h"
 #include "../log.h"
@@ -50,6 +51,36 @@ namespace
     android::Stats g_stats;
     std::atomic<bool> g_started{ false };
     std::string g_gameFolder;
+
+    // iOS thermal state is forwarded to the renderer's existing live dynamic-scale
+    // controller. Values follow Android's 0..6 thermal-status scale:
+    // nominal=0, fair=1, serious=3, critical=4.
+    id g_thermalObserver = nil;
+
+    void UpdateThermalStatus()
+    {
+        const NSProcessInfoThermalState state = NSProcessInfo.processInfo.thermalState;
+        int status = 0;
+        switch (state)
+        {
+            case NSProcessInfoThermalStateFair:     status = 1; break;
+            case NSProcessInfoThermalStateSerious:  status = 3; break;
+            case NSProcessInfoThermalStateCritical: status = 4; break;
+            case NSProcessInfoThermalStateNominal:
+            default:                                status = 0; break;
+        }
+        vk::renderer::SetThermalStatus(status);
+    }
+
+    void ObserveThermalState()
+    {
+        UpdateThermalStatus();
+        if (g_thermalObserver) return;
+        g_thermalObserver = [NSNotificationCenter.defaultCenter
+            addObserverForName:NSProcessInfoThermalStateDidChangeNotification
+                        object:nil queue:NSOperationQueue.mainQueue
+                    usingBlock:^(NSNotification*) { UpdateThermalStatus(); }];
+    }
 
     // ---- installing from a disc image on the phone ---------------------------
     // The port's own installer (install::InstallFrom, the Android app's) reads
@@ -905,6 +936,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         if (imported) LOGI("ios: %d patch item(s) imported:\n%s", imported, report.c_str());
     }
     ApplyUserSettings();   // first: it registers the defaults BackupSaves reads
+    ObserveThermalState(); // live iOS thermal updates feed dynamic resolution during play
     BackupSaves(paths.external + "/saves", paths.external + "/backups");
     android::perf::ApplyMemoryDefaults();
     ios::detail::SetRunning(true);
@@ -966,6 +998,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     ios::detail::SetPaused(false);
     android::audio::SetMuted(false);
     android::perf::RestoreMemory();
+    UpdateThermalStatus(); // refresh after returning from background
 }
 
 - (void)applicationDidReceiveMemoryWarning:(UIApplication*)application
