@@ -51,6 +51,17 @@ endif()
 set(PES17_IOS_BUNDLE_ID "com.pes2017.recomp" CACHE STRING "The app's bundle identifier")
 set(PES17_IOS_VERSION "1.3.1" CACHE STRING "The app's marketing version (developer patch baseline)")
 set(PES17_IOS_BUILD_NUMBER "1" CACHE STRING "The app's build number")
+# Include the uploaded launcher poster in the iOS app bundle's Resources.
+set(PES17_IOS_LAUNCHER_POSTER
+    "${CMAKE_SOURCE_DIR}/runtime/ios/21923050-BFD1-418F-9D89-1C07A63062E0.png")
+if(EXISTS "${PES17_IOS_LAUNCHER_POSTER}")
+    set_source_files_properties("${PES17_IOS_LAUNCHER_POSTER}"
+        PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+    target_sources(pes17 PRIVATE "${PES17_IOS_LAUNCHER_POSTER}")
+else()
+    message(FATAL_ERROR "iOS launcher poster is missing: ${PES17_IOS_LAUNCHER_POSTER}")
+endif()
+
 set_target_properties(pes17 PROPERTIES
     OUTPUT_NAME "PES2017"
     MACOSX_BUNDLE TRUE
