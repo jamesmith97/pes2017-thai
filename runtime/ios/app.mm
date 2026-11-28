@@ -459,7 +459,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 
     _posterShade = [[UIView alloc] initWithFrame:_launcher.bounds];
     _posterShade.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    _posterShade.backgroundColor = [UIColor colorWithRed:0.015 green:0.008 blue:0.018 alpha:0.38];
+    _posterShade.backgroundColor = [UIColor colorWithRed:0.045 green:0.008 blue:0.025 alpha:0.98];
     [_launcher addSubview:_posterShade];
 
     UIView* accent = [[UIView alloc] initWithFrame:CGRectZero];
@@ -552,18 +552,17 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     const CGFloat w = CGRectGetWidth(_launcher.bounds), h = CGRectGetHeight(_launcher.bounds);
     UIView* accent = [_launcher viewWithTag:1701];
     accent.frame = CGRectMake(0, 0, w, 7);
-    _brand.frame = CGRectMake(34, h * 0.16, w * 0.55, 58);
+    _brand.frame = CGRectMake(w * 0.59, h * 0.13, w * 0.36, 62);
     UILabel* subtitle = (UILabel*)[_launcher viewWithTag:1702];
-    subtitle.frame = CGRectMake(38, h * 0.16 + 58, w * 0.55, 22);
-    const CGFloat menuX = w * 0.62, menuW = MIN(300, w * 0.32), buttonH = 48;
+    subtitle.frame = CGRectMake(w * 0.60, h * 0.13 + 62, w * 0.35, 24);
     const CGFloat menuX = w * 0.57, menuW = MIN(430, w * 0.37), buttonH = 62;
     _playButton.frame = CGRectMake(menuX, h * 0.43, menuW, buttonH);
     _settingsButton.frame = CGRectMake(menuX, h * 0.43 + 78, menuW, buttonH);
     _chooseISO.frame = CGRectMake(menuX, h * 0.43 + 156, menuW, buttonH);
     _modsButton.frame = CGRectMake(34, h - 66, 150, 46);
     _status.frame = CGRectMake(menuX, h * 0.43 + 230, menuW, 46);
-    _poster.frame = _launcher.bounds;
-    _posterShade.frame = _launcher.bounds;
+    _poster.frame = CGRectMake(0, 0, w * 0.59, h);
+    _posterShade.frame = CGRectMake(w * 0.53, 0, w * 0.47, h);
 }
 
 - (void)styleLauncherButton:(UIButton*)button primary:(BOOL)primary
