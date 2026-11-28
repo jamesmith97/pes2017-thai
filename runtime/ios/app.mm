@@ -544,7 +544,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     [_launcher addSubview:_settingsButton];
 
     _modsButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    [_modsButton setTitle:@"MOD" forState:UIControlStateNormal];
+    [_modsButton setTitle:@"มอด / แพทช์  •  MOD / PATCH" forState:UIControlStateNormal];
     [_modsButton addTarget:self action:@selector(chooseMods) forControlEvents:UIControlEventTouchUpInside];
     [self styleLauncherButton:_modsButton primary:NO];
     [_launcher addSubview:_modsButton];
@@ -563,7 +563,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _chooseISO.frame = CGRectZero;
     _chooseISO.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin |
                                  UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
-    [_chooseISO setTitle:@"เลือกไฟล์เกม PES 2017 (.ISO)" forState:UIControlStateNormal];
+    [_chooseISO setTitle:@"จัดการไฟล์เกม  •  GAME FILES" forState:UIControlStateNormal];
     [_chooseISO setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
     _chooseISO.backgroundColor = [UIColor colorWithRed:0.035 green:0.025 blue:0.035 alpha:0.96];
     _chooseISO.layer.cornerRadius = 13;
@@ -608,8 +608,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _playButton.frame = CGRectMake(menuX, h * 0.43, menuW, buttonH);
     _settingsButton.frame = CGRectMake(menuX, h * 0.43 + 78, menuW, buttonH);
     _chooseISO.frame = CGRectMake(menuX, h * 0.43 + 156, menuW, buttonH);
-    _modsButton.frame = CGRectMake(34, h - 66, 150, 46);
-    _status.frame = CGRectMake(menuX, h * 0.43 + 230, menuW, 46);
+    _modsButton.frame = CGRectMake(menuX, h * 0.43 + 234, menuW, buttonH);
+    _status.frame = CGRectMake(menuX, h * 0.43 + 310, menuW, 46);
     _poster.frame = CGRectMake(0, 0, w * 0.59, h);
     _posterShade.frame = CGRectMake(w * 0.53, 0, w * 0.47, h);
 }
