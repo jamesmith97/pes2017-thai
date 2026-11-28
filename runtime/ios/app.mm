@@ -419,6 +419,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     bool _padConnected[4];
     UIButton* _chooseISO;
     UIView* _launcher;
+    UIImageView* _poster;
+    UIView* _posterShade;
     UILabel* _brand;
     UIButton* _playButton;
     UIButton* _settingsButton;
@@ -438,21 +440,37 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _touch.hidden = YES;
     [_game addSubview:_touch];
 
-    // A lightweight, native launcher sits above the Metal surface until Play is pressed.
+    // Full-bleed poster launcher. Add launcher-poster.jpg to the app bundle;
+    // the dark/red fallback remains usable if the optional artwork is absent.
     _launcher = [[UIView alloc] initWithFrame:_game.bounds];
     _launcher.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    _launcher.backgroundColor = [UIColor colorWithRed:0.025 green:0.045 blue:0.085 alpha:1.0];
+    _launcher.backgroundColor = [UIColor colorWithRed:0.035 green:0.015 blue:0.025 alpha:1.0];
     [_game addSubview:_launcher];
 
+    NSString* posterPath = [[NSBundle mainBundle] pathForResource:@"launcher-poster" ofType:@"jpg"];
+    if (posterPath) {
+        _poster = [[UIImageView alloc] initWithImage:[UIImage imageWithContentsOfFile:posterPath]];
+        _poster.frame = _launcher.bounds;
+        _poster.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        _poster.contentMode = UIViewContentModeScaleAspectFill;
+        _poster.clipsToBounds = YES;
+        [_launcher addSubview:_poster];
+    }
+
+    _posterShade = [[UIView alloc] initWithFrame:_launcher.bounds];
+    _posterShade.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    _posterShade.backgroundColor = [UIColor colorWithRed:0.015 green:0.008 blue:0.018 alpha:0.38];
+    [_launcher addSubview:_posterShade];
+
     UIView* accent = [[UIView alloc] initWithFrame:CGRectZero];
-    accent.backgroundColor = [UIColor colorWithRed:0.02 green:0.38 blue:0.78 alpha:1.0];
+    accent.backgroundColor = [UIColor colorWithRed:0.88 green:0.025 blue:0.075 alpha:1.0];
     accent.tag = 1701;
     [_launcher addSubview:accent];
 
     _brand = [[UILabel alloc] initWithFrame:CGRectZero];
     _brand.text = @"PES 2017";
     _brand.textColor = UIColor.whiteColor;
-    _brand.font = [UIFont systemFontOfSize:44 weight:UIFontWeightBlack];
+    _brand.font = [UIFont systemFontOfSize:48 weight:UIFontWeightBlack];
     _brand.adjustsFontSizeToFitWidth = YES;
     _brand.minimumScaleFactor = 0.7;
     [_launcher addSubview:_brand];
@@ -498,9 +516,15 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
                                  UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
     [_chooseISO setTitle:@"เลือกไฟล์เกม PES 2017 (.ISO)" forState:UIControlStateNormal];
     [_chooseISO setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-    _chooseISO.backgroundColor = [UIColor colorWithRed:0.05 green:0.35 blue:0.75 alpha:0.95];
-    _chooseISO.layer.cornerRadius = 10;
-    _chooseISO.titleLabel.font = [UIFont boldSystemFontOfSize:15];
+    _chooseISO.backgroundColor = [UIColor colorWithRed:0.035 green:0.025 blue:0.035 alpha:0.96];
+    _chooseISO.layer.cornerRadius = 13;
+    _chooseISO.layer.borderWidth = 1.5;
+    _chooseISO.layer.borderColor = [UIColor colorWithRed:0.95 green:0.10 blue:0.16 alpha:0.95].CGColor;
+    _chooseISO.layer.shadowColor = UIColor.blackColor.CGColor;
+    _chooseISO.layer.shadowOpacity = 0.42;
+    _chooseISO.layer.shadowRadius = 9;
+    _chooseISO.layer.shadowOffset = CGSizeMake(0, 5);
+    _chooseISO.titleLabel.font = [UIFont boldSystemFontOfSize:19];
     [_chooseISO addTarget:self action:@selector(chooseGameImage) forControlEvents:UIControlEventTouchUpInside];
     [_launcher addSubview:_chooseISO];
 
@@ -532,22 +556,29 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     UILabel* subtitle = (UILabel*)[_launcher viewWithTag:1702];
     subtitle.frame = CGRectMake(38, h * 0.16 + 58, w * 0.55, 22);
     const CGFloat menuX = w * 0.62, menuW = MIN(300, w * 0.32), buttonH = 48;
-    _playButton.frame = CGRectMake(menuX, h * 0.25, menuW, buttonH);
-    _settingsButton.frame = CGRectMake(menuX, h * 0.25 + 60, menuW, buttonH);
-    _chooseISO.frame = CGRectMake(menuX, h * 0.25 + 120, menuW, buttonH);
-    _modsButton.frame = CGRectMake(34, h - 66, 120, 42);
-    _status.frame = CGRectMake(34, h - 112, w - 68, 34);
+    const CGFloat menuX = w * 0.57, menuW = MIN(430, w * 0.37), buttonH = 62;
+    _playButton.frame = CGRectMake(menuX, h * 0.43, menuW, buttonH);
+    _settingsButton.frame = CGRectMake(menuX, h * 0.43 + 78, menuW, buttonH);
+    _chooseISO.frame = CGRectMake(menuX, h * 0.43 + 156, menuW, buttonH);
+    _modsButton.frame = CGRectMake(34, h - 66, 150, 46);
+    _status.frame = CGRectMake(menuX, h * 0.43 + 230, menuW, 46);
+    _poster.frame = _launcher.bounds;
+    _posterShade.frame = _launcher.bounds;
 }
 
 - (void)styleLauncherButton:(UIButton*)button primary:(BOOL)primary
 {
     [button setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-    button.backgroundColor = primary ? [UIColor colorWithRed:0.02 green:0.38 blue:0.78 alpha:1.0]
-                                      : [UIColor colorWithWhite:1.0 alpha:0.10];
-    button.layer.cornerRadius = 9;
-    button.layer.borderWidth = primary ? 0 : 1;
-    button.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.22].CGColor;
-    button.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightBold];
+    button.backgroundColor = primary ? [UIColor colorWithRed:0.72 green:0.015 blue:0.045 alpha:0.96]
+                                      : [UIColor colorWithRed:0.035 green:0.025 blue:0.035 alpha:0.94];
+    button.layer.cornerRadius = 13;
+    button.layer.borderWidth = 1.5;
+    button.layer.borderColor = [UIColor colorWithRed:0.95 green:0.10 blue:0.16 alpha:0.95].CGColor;
+    button.layer.shadowColor = UIColor.blackColor.CGColor;
+    button.layer.shadowOpacity = 0.42;
+    button.layer.shadowRadius = 9;
+    button.layer.shadowOffset = CGSizeMake(0, 5);
+    button.titleLabel.font = [UIFont systemFontOfSize:20 weight:UIFontWeightHeavy];
 }
 
 - (void)playGame
