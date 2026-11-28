@@ -497,6 +497,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     [_game addSubview:_launcher];
 
     NSString* posterPath = [[NSBundle mainBundle] pathForResource:@"21923050-BFD1-418F-9D89-1C07A63062E0" ofType:@"png"];
+    if (!posterPath) posterPath = [[NSBundle mainBundle] pathForResource:@"21923050-BFD1-418F-9D89-1C07A63062E0" ofType:@"jpg"];
     if (posterPath) {
         _poster = [[UIImageView alloc] initWithImage:[UIImage imageWithContentsOfFile:posterPath]];
         _poster.frame = _launcher.bounds;
