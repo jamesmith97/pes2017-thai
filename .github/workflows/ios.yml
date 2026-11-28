@@ -1,5 +1,5 @@
 
-# Builds an unsigned iOS app (PES2017.ipa) on a GitHub macOS runner.
+# Builds an unsigned iOS app (PES2017v1.3.1.ipa) on a GitHub macOS runner.
 name: iOS build
 
 on:
@@ -359,8 +359,8 @@ jobs:
           rm -rf Payload
           mkdir Payload
           cp -R "$app" Payload/
-          zip -qry PES2017.ipa Payload
-          ls -lh PES2017.ipa
+          zip -qry PES2017v1.3.1.ipa Payload
+          ls -lh PES2017v1.3.1.ipa
 
       - name: Release to the private repository
         if: env.PRIVATE_REPO != 'true'
@@ -369,19 +369,19 @@ jobs:
           RELEASE_REPO: ${{ secrets.RELEASE_REPO }}
         run: |
           tag="ios-build-${{ github.run_number }}"
-          gh release create "$tag" PES2017.ipa \
+          gh release create "$tag" PES2017v1.3.1.ipa \
             --repo "$RELEASE_REPO" \
             --title "PES 2017 iOS build ${{ github.run_number }}" \
             --notes "Built from ${{ github.repository }}@${{ github.sha }} (run ${{ github.run_id }})."
 
-          rm -f PES2017.ipa
+          rm -f PES2017v1.3.1.ipa
           echo "IPA released as $tag"
 
       - uses: actions/upload-artifact@v4
         if: env.PRIVATE_REPO == 'true'
         with:
           name: PES2017-ipa
-          path: PES2017.ipa
+          path: PES2017v1.3.1.ipa
           retention-days: 7
 
       - name: Logs on failure
