@@ -412,6 +412,12 @@ namespace
         return ios::l10n::Tr(label);
     }
 
+    const char* FaceGlyph(uint16_t button)
+    {
+        return button == bits::kA ? "A" : button == bits::kB ? "B" :
+               button == bits::kX ? "X" : button == bits::kY ? "Y" : nullptr;
+    }
+
     // `string` is English; it is shown in Thai when the phone is set to Thai.
     CATextLayer* Text(CALayer* parent, const char* string, CGFloat alpha)
     {
@@ -769,7 +775,9 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
         }
         const bool defending = who == 0;
         const bool hasDefence = g.defence[0] != 0;
-        Put(main, ios::l10n::Tr(defending && hasDefence ? g.defence : g.name));
+        NSString* action = ios::l10n::Tr(defending && hasDefence ? g.defence : g.name);
+        const char* glyph = FaceGlyph(g.face);
+        Put(main, glyph ? [NSString stringWithFormat:@"%s · %@", glyph, action] : action);
         main.opacity = defending && !hasDefence ? 0.4f : 1.0f;
         Put(second, ios::l10n::Tr(who < 0 ? g.defence : ""));
         main.foregroundColor = (defending && hasDefence ? [UIColor colorWithRed:0.55 green:0.8 blue:1.0 alpha:full]
@@ -785,7 +793,9 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
             Pill& p = r->pills[i];
             const bool defending = !dead && who == 0;
             const bool hasDefence = g.defence[0] != 0;
-            Put(p.attack, ios::l10n::Tr(Short(defending && hasDefence ? g.defence : g.name)));
+            NSString* action = ios::l10n::Tr(Short(defending && hasDefence ? g.defence : g.name));
+            const char* glyph = FaceGlyph(g.face);
+            Put(p.attack, glyph ? [NSString stringWithFormat:@"%s · %@", glyph, action] : action);
             p.attack.opacity = defending && !hasDefence ? 0.4f : 1.0f;
             p.attack.foregroundColor = (defending && hasDefence ? [UIColor colorWithRed:0.55 green:0.8 blue:1.0 alpha:1.0]
                                                                 : [UIColor colorWithWhite:1.0 alpha:1.0]).CGColor;
