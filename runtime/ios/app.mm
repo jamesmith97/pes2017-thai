@@ -508,7 +508,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 
     _posterShade = [[UIView alloc] initWithFrame:_launcher.bounds];
     _posterShade.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    _posterShade.backgroundColor = [UIColor colorWithRed:0.045 green:0.008 blue:0.025 alpha:0.98];
+    _posterShade.backgroundColor = [UIColor colorWithRed:0.045 green:0.008 blue:0.025 alpha:0.38];
     [_launcher addSubview:_posterShade];
 
     UIView* accent = [[UIView alloc] initWithFrame:CGRectZero];
@@ -565,15 +565,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
                                  UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
     [_chooseISO setTitle:@"จัดการไฟล์เกม  •  GAME FILES" forState:UIControlStateNormal];
     [_chooseISO setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-    _chooseISO.backgroundColor = [UIColor colorWithRed:0.035 green:0.025 blue:0.035 alpha:0.96];
-    _chooseISO.layer.cornerRadius = 13;
-    _chooseISO.layer.borderWidth = 1.5;
-    _chooseISO.layer.borderColor = [UIColor colorWithRed:0.95 green:0.10 blue:0.16 alpha:0.95].CGColor;
-    _chooseISO.layer.shadowColor = UIColor.blackColor.CGColor;
-    _chooseISO.layer.shadowOpacity = 0.42;
-    _chooseISO.layer.shadowRadius = 9;
-    _chooseISO.layer.shadowOffset = CGSizeMake(0, 5);
-    _chooseISO.titleLabel.font = [UIFont boldSystemFontOfSize:19];
+     [self styleLauncherButton:_chooseISO primary:NO];
     [_chooseISO addTarget:self action:@selector(chooseGameImage) forControlEvents:UIControlEventTouchUpInside];
     [_launcher addSubview:_chooseISO];
 
@@ -604,12 +596,14 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _brand.frame = CGRectMake(w * 0.59, h * 0.13, w * 0.36, 62);
     UILabel* subtitle = (UILabel*)[_launcher viewWithTag:1702];
     subtitle.frame = CGRectMake(w * 0.60, h * 0.13 + 62, w * 0.35, 24);
-    const CGFloat menuX = w * 0.57, menuW = MIN(430, w * 0.37), buttonH = 62;
-    _playButton.frame = CGRectMake(menuX, h * 0.43, menuW, buttonH);
-    _settingsButton.frame = CGRectMake(menuX, h * 0.43 + 78, menuW, buttonH);
-    _chooseISO.frame = CGRectMake(menuX, h * 0.43 + 156, menuW, buttonH);
-    _modsButton.frame = CGRectMake(menuX, h * 0.43 + 234, menuW, buttonH);
-    _status.frame = CGRectMake(menuX, h * 0.43 + 310, menuW, 46);
+    const CGFloat menuX = w * 0.57, menuW = MIN(430, w * 0.37);
+    const CGFloat buttonH = MIN(54, MAX(42, (h - 150) / 5.0));
+    const CGFloat gap = 10, menuTop = MAX(104, h * 0.28);
+    _playButton.frame = CGRectMake(menuX, menuTop, menuW, buttonH);
+    _settingsButton.frame = CGRectMake(menuX, menuTop + buttonH + gap, menuW, buttonH);
+    _chooseISO.frame = CGRectMake(menuX, menuTop + 2 * (buttonH + gap), menuW, buttonH);
+    _modsButton.frame = CGRectMake(menuX, menuTop + 3 * (buttonH + gap), menuW, buttonH);
+    _status.frame = CGRectMake(menuX, CGRectGetMaxY(_modsButton.frame) + 8, menuW, 32);
     _poster.frame = CGRectMake(0, 0, w * 0.59, h);
     _posterShade.frame = CGRectMake(w * 0.53, 0, w * 0.47, h);
 }
@@ -619,7 +613,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     [button setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
     button.backgroundColor = primary ? [UIColor colorWithRed:0.72 green:0.015 blue:0.045 alpha:0.96]
                                       : [UIColor colorWithRed:0.035 green:0.025 blue:0.035 alpha:0.94];
-    button.layer.cornerRadius = 13;
+    button.layer.cornerRadius = 16;
     button.layer.borderWidth = 1.5;
     button.layer.borderColor = [UIColor colorWithRed:0.95 green:0.10 blue:0.16 alpha:0.95].CGColor;
     button.layer.shadowColor = UIColor.blackColor.CGColor;
