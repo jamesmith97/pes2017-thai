@@ -83,11 +83,11 @@ namespace
 
     double Now() { return CACurrentMediaTime(); }
 
-    // The pziOS look.
-    CGColorRef Idle() { return [UIColor colorWithWhite:0.1 alpha:0.45].CGColor; }
-    CGColorRef Held() { return [UIColor colorWithRed:0.9 green:0.3 blue:0.2 alpha:0.75].CGColor; }
-    CGColorRef Rim() { return [UIColor colorWithWhite:1.0 alpha:0.6].CGColor; }
-    CGColorRef Picked() { return [UIColor colorWithRed:1.0 green:0.85 blue:0.3 alpha:1.0].CGColor; }
+    // PES 2017 black-and-red glass controls: keep the pitch visible beneath them.
+    CGColorRef Idle() { return [UIColor colorWithRed:0.015 green:0.012 blue:0.018 alpha:0.18].CGColor; }
+    CGColorRef Held() { return [UIColor colorWithRed:0.92 green:0.025 blue:0.075 alpha:0.62].CGColor; }
+    CGColorRef Rim() { return [UIColor colorWithRed:1.0 green:0.16 blue:0.20 alpha:0.72].CGColor; }
+    CGColorRef Picked() { return [UIColor colorWithRed:1.0 green:0.32 blue:0.35 alpha:0.96].CGColor; }
 
     struct Press
     {
@@ -516,7 +516,7 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
     _autoLabels = [d objectForKey:@"auto_labels"] ? [d boolForKey:@"auto_labels"] : YES;
     _home = ![[d stringForKey:@"my_team"] isEqualToString:@"away"];
     _possession = -1;
-    _opacity = [d objectForKey:@"opacity"] ? std::clamp<CGFloat>([[d stringForKey:@"opacity"] doubleValue], 0.2, 1.0) : 0.8;
+    _opacity = [d objectForKey:@"opacity"] ? std::clamp<CGFloat>([[d stringForKey:@"opacity"] doubleValue], 0.2, 1.0) : 0.6;
     for (int k = 0; k < 3; k++)
         for (int i = 0; i < 4; i++)
         {
@@ -631,7 +631,7 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
             p.box.hidden = YES;
             [self.layer addSublayer:p.box];
             p.arc = [CAShapeLayer layer];
-            p.arc.fillColor = [UIColor colorWithWhite:0.08 alpha:0.82].CGColor;
+            p.arc.fillColor = [UIColor colorWithRed:0.018 green:0.012 blue:0.018 alpha:0.30].CGColor;
             p.arc.strokeColor = Rim();
             p.arc.lineWidth = 1.5;
             [p.box addSublayer:p.arc];
@@ -652,12 +652,12 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
     g_controls = self;
 
     _stickBase = [CAShapeLayer layer];
-    _stickBase.fillColor = [UIColor colorWithWhite:0.1 alpha:0.3].CGColor;
+    _stickBase.fillColor = [UIColor colorWithRed:0.015 green:0.012 blue:0.018 alpha:0.16].CGColor;
     _stickBase.strokeColor = Rim();
     _stickBase.lineWidth = 2;
     _stickBase.hidden = YES;
     _stickKnob = [CAShapeLayer layer];
-    _stickKnob.fillColor = [UIColor colorWithWhite:1.0 alpha:0.55].CGColor;
+    _stickKnob.fillColor = [UIColor colorWithWhite:1.0 alpha:0.34].CGColor;
     _stickKnob.hidden = YES;
     [self.layer addSublayer:_stickBase];
     [self.layer addSublayer:_stickKnob];
@@ -1317,10 +1317,10 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
             const bool hot = r->decided && r->sector == Sector(i);
             // Resting: the buttons' own fill; held: darker, so the ring reads
             // over the pitch; chosen: red.
-            p.arc.fillColor = hot ? [UIColor colorWithRed:0.9 green:0.3 blue:0.2 alpha:0.92].CGColor
-                            : open ? [UIColor colorWithWhite:0.08 alpha:0.82].CGColor
+            p.arc.fillColor = hot ? [UIColor colorWithRed:0.92 green:0.025 blue:0.075 alpha:0.68].CGColor
+                            : open ? [UIColor colorWithRed:0.018 green:0.012 blue:0.018 alpha:0.38].CGColor
                                    : Idle();
-            p.arc.strokeColor = hot ? [UIColor colorWithWhite:1.0 alpha:0.95].CGColor : Rim();
+            p.arc.strokeColor = hot ? [UIColor colorWithRed:1.0 green:0.30 blue:0.34 alpha:0.95].CGColor : Rim();
         }
         // A still press has no pill of its own: the button turns red.
     }
@@ -1339,7 +1339,7 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
         if (length > r) { dx *= r / length; dy *= r / length; }
         const CGFloat k = r * 0.42;
         _stickKnob.path = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(_stickOrigin.x + dx - k, _stickOrigin.y + dy - k, k * 2, k * 2)].CGPath;
-        _stickKnob.fillColor = sprint ? Held() : [UIColor colorWithWhite:1.0 alpha:0.55].CGColor;
+        _stickKnob.fillColor = sprint ? Held() : [UIColor colorWithWhite:1.0 alpha:0.34].CGColor;
     }
     // The skill swipe: a line from where it began, blue with LB held.
     _skillTrail.hidden = (_skillTouch == nil);
