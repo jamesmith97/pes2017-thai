@@ -502,22 +502,27 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         _poster = [[UIImageView alloc] initWithImage:[UIImage imageWithContentsOfFile:posterPath]];
         _poster.frame = _launcher.bounds;
         _poster.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-        _poster.contentMode = UIViewContentModeScaleAspectFill;
+        // Preserve the complete 16:9 artwork on wider iPhone displays.
+        // Aspect-fit avoids cutting off Messi, the PES logo, or the three artwork buttons.
+        _poster.contentMode = UIViewContentModeScaleAspectFit;
         _poster.clipsToBounds = YES;
         [_launcher addSubview:_poster];
     }
 
     _posterShade = [[UIView alloc] initWithFrame:_launcher.bounds];
     _posterShade.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    _posterShade.backgroundColor = [UIColor colorWithRed:0.045 green:0.008 blue:0.025 alpha:0.38];
+    _posterShade.backgroundColor = [UIColor colorWithRed:0.045 green:0.008 blue:0.025 alpha:0.10];
+    _posterShade.hidden = (_poster != nil);
     [_launcher addSubview:_posterShade];
 
     UIView* accent = [[UIView alloc] initWithFrame:CGRectZero];
     accent.backgroundColor = [UIColor colorWithRed:0.88 green:0.025 blue:0.075 alpha:1.0];
     accent.tag = 1701;
+    accent.hidden = (_poster != nil);
     [_launcher addSubview:accent];
 
     _brand = [[UILabel alloc] initWithFrame:CGRectZero];
+    _brand.hidden = (_poster != nil);
     _brand.text = @"PES 2017";
     _brand.textColor = UIColor.whiteColor;
     _brand.font = [UIFont systemFontOfSize:48 weight:UIFontWeightBlack];
@@ -530,24 +535,25 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     subtitle.textColor = [UIColor colorWithWhite:0.72 alpha:1.0];
     subtitle.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
     subtitle.tag = 1702;
+    subtitle.hidden = (_poster != nil);
     [_launcher addSubview:subtitle];
 
-    _playButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    [_playButton setTitle:@"PLAY GAME" forState:UIControlStateNormal];
+    // The supplied poster already contains the three finished button graphics.
+    // Keep only transparent hit areas over those exact artwork positions.
+    _playButton = [UIButton buttonWithType:UIButtonTypeCustom];
     [_playButton addTarget:self action:@selector(playGame) forControlEvents:UIControlEventTouchUpInside];
-    [self styleLauncherButton:_playButton primary:YES];
+    _playButton.backgroundColor = UIColor.clearColor;
     [_launcher addSubview:_playButton];
 
-    _settingsButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    [_settingsButton setTitle:@"SETTINGS" forState:UIControlStateNormal];
+    _settingsButton = [UIButton buttonWithType:UIButtonTypeCustom];
     [_settingsButton addTarget:self action:@selector(showLauncherSettings) forControlEvents:UIControlEventTouchUpInside];
-    [self styleLauncherButton:_settingsButton primary:NO];
+    _settingsButton.backgroundColor = UIColor.clearColor;
     [_launcher addSubview:_settingsButton];
 
-    _modsButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    [_modsButton setTitle:@"มอด / แพทช์  •  MOD / PATCH" forState:UIControlStateNormal];
+    _modsButton = [UIButton buttonWithType:UIButtonTypeCustom];
     [_modsButton addTarget:self action:@selector(chooseMods) forControlEvents:UIControlEventTouchUpInside];
-    [self styleLauncherButton:_modsButton primary:NO];
+    _modsButton.backgroundColor = UIColor.clearColor;
+    _modsButton.hidden = (_poster != nil);
     [_launcher addSubview:_modsButton];
 
     _status = [[UILabel alloc] initWithFrame:CGRectInset(_game.bounds, 40, 40)];
@@ -564,10 +570,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _chooseISO.frame = CGRectZero;
     _chooseISO.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin |
                                  UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
-    [_chooseISO setTitle:@"จัดการไฟล์เกม  •  GAME FILES" forState:UIControlStateNormal];
-    [_chooseISO setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-     [self styleLauncherButton:_chooseISO primary:NO];
     [_chooseISO addTarget:self action:@selector(chooseGameImage) forControlEvents:UIControlEventTouchUpInside];
+    _chooseISO.backgroundColor = UIColor.clearColor;
     [_launcher addSubview:_chooseISO];
 
     if ([NSUserDefaults.standardUserDefaults boolForKey:@"show_fps"])
@@ -597,16 +601,39 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _brand.frame = CGRectMake(w * 0.59, h * 0.13, w * 0.36, 62);
     UILabel* subtitle = (UILabel*)[_launcher viewWithTag:1702];
     subtitle.frame = CGRectMake(w * 0.60, h * 0.13 + 62, w * 0.35, 24);
-    const CGFloat menuX = w * 0.57, menuW = MIN(430, w * 0.37);
-    const CGFloat buttonH = MIN(54, MAX(42, (h - 150) / 5.0));
-    const CGFloat gap = 10, menuTop = MAX(104, h * 0.28);
-    _playButton.frame = CGRectMake(menuX, menuTop, menuW, buttonH);
-    _settingsButton.frame = CGRectMake(menuX, menuTop + buttonH + gap, menuW, buttonH);
-    _chooseISO.frame = CGRectMake(menuX, menuTop + 2 * (buttonH + gap), menuW, buttonH);
-    _modsButton.frame = CGRectMake(menuX, menuTop + 3 * (buttonH + gap), menuW, buttonH);
-    _status.frame = CGRectMake(menuX, CGRectGetMaxY(_modsButton.frame) + 8, menuW, 32);
-    _poster.frame = CGRectMake(0, 0, w * 0.59, h);
-    _posterShade.frame = CGRectMake(w * 0.53, 0, w * 0.47, h);
+
+    if (_poster && _poster.image) {
+        // Match the original 1536x864 poster coordinate space after aspect-fit.
+        const CGSize imageSize = _poster.image.size;
+        const CGFloat scale = MIN(w / imageSize.width, h / imageSize.height);
+        const CGFloat imageW = imageSize.width * scale;
+        const CGFloat imageH = imageSize.height * scale;
+        const CGFloat imageX = (w - imageW) * 0.5;
+        const CGFloat imageY = (h - imageH) * 0.5;
+        _poster.frame = CGRectMake(imageX, imageY, imageW, imageH);
+        _posterShade.frame = _launcher.bounds;
+
+        // Hit rectangles align with the three buttons already drawn in the supplied image.
+        _playButton.frame = CGRectMake(imageX + imageW * 0.565, imageY + imageH * 0.445,
+                                       imageW * 0.385, imageH * 0.125);
+        _settingsButton.frame = CGRectMake(imageX + imageW * 0.565, imageY + imageH * 0.585,
+                                           imageW * 0.385, imageH * 0.125);
+        _chooseISO.frame = CGRectMake(imageX + imageW * 0.565, imageY + imageH * 0.720,
+                                      imageW * 0.385, imageH * 0.125);
+        _modsButton.frame = CGRectZero;
+        _status.frame = CGRectMake(imageX + imageW * 0.56, imageY + imageH * 0.86,
+                                   imageW * 0.39, imageH * 0.07);
+    } else {
+        const CGFloat menuX = w * 0.57, menuW = MIN(430, w * 0.37);
+        const CGFloat buttonH = MIN(54, MAX(42, (h - 150) / 5.0));
+        const CGFloat gap = 10, menuTop = MAX(104, h * 0.28);
+        _playButton.frame = CGRectMake(menuX, menuTop, menuW, buttonH);
+        _settingsButton.frame = CGRectMake(menuX, menuTop + buttonH + gap, menuW, buttonH);
+        _chooseISO.frame = CGRectMake(menuX, menuTop + 2 * (buttonH + gap), menuW, buttonH);
+        _modsButton.frame = CGRectMake(menuX, menuTop + 3 * (buttonH + gap), menuW, buttonH);
+        _status.frame = CGRectMake(menuX, CGRectGetMaxY(_modsButton.frame) + 8, menuW, 32);
+        _poster.frame = _launcher.bounds;
+    }
 }
 
 - (void)styleLauncherButton:(UIButton*)button primary:(BOOL)primary
