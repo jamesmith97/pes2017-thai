@@ -890,7 +890,10 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         }
     }
     // The on-screen controls give way to a real pad.
-    const BOOL hide = user > 0;
+    // Never show on-screen controls on the launcher or while the game is loading.
+    // They become visible only after PLAY GAME has started the game thread;
+    // a connected hardware controller still hides the touch controls.
+    const BOOL hide = user > 0 || !_playRequested || !g_started.load();
     if (_touch.hidden != hide) _touch.hidden = hide;
 }
 @end
