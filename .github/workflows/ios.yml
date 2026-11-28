@@ -32,6 +32,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Verify launcher source branch
+        run: |
+          echo "Building ref: $GITHUB_REF"
+          echo "Building commit: $GITHUB_SHA"
+          [ "$GITHUB_REF" = "refs/heads/feature/ios-launcher-ui" ] || {
+            echo "::error::Select feature/ios-launcher-ui in Run workflow; this branch contains the redesigned iOS launcher."
+            exit 1
+          }
+          grep -q 'PLAY GAME' runtime/ios/app.mm
+          grep -q '21923050-BFD1-418F-9D89-1C07A63062E0' runtime/ios/app.mm
+          test -f runtime/ios/21923050-BFD1-418F-9D89-1C07A63062E0.png
+
       - name: Where the IPA will go
         env:
           RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
