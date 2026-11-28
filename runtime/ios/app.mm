@@ -200,7 +200,7 @@ namespace
                                @"backups_kept": @"5", @"astc": @YES, @"gesture_ms": @"500", @"swipe_distance": @"medium",
                                @"msaa": @YES, @"aniso": @"8", @"fsr_sharpness": @"0.2", @"colour": @"natural",
                                @"brightness": @"normal", @"ball_size": @"1", @"show_fps": @NO, @"fps_top_right": @NO,
-                               @"opacity": @"0.8", @"set_piece_button": @YES, @"pause_on_leave": @YES,
+                               @"opacity": @"0.6", @"set_piece_button": @YES, @"pause_on_leave": @YES,
                                @"finder": @NO, @"auto_labels": @YES, @"dynamic_res": @YES, @"crowd": @YES,
                                @"ring_always": @YES, @"stick_fixed": @NO, @"my_team": @"home", @"button_type": @"type1" }];
 
@@ -503,7 +503,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         _poster.frame = _launcher.bounds;
         _poster.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         // Preserve the complete 16:9 artwork on wider iPhone displays.
-        // Aspect-fit avoids cutting off Messi, the PES logo, or the three artwork buttons.
+        // Aspect-fit preserves the complete approved football artwork and all four menu buttons.
         _poster.contentMode = UIViewContentModeScaleAspectFit;
         _poster.clipsToBounds = YES;
         [_launcher addSubview:_poster];
