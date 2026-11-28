@@ -384,6 +384,8 @@ namespace
     // the Control label itself remains unchanged for hit-testing and saved layouts.
     NSString* ControlCaption(const char* label)
     {
+        // Keep the original labels for non-Thai system languages.
+        if (!ios::l10n::Thai()) return ios::l10n::Tr(label);
         const std::string key(label ? label : "");
         const struct FaceCaption { uint16_t button; const char* thai; } faces[] = {
             { g_roles.pass, "ส่ง" }, { g_roles.shoot, "ยิง" },
