@@ -440,14 +440,14 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _touch.hidden = YES;
     [_game addSubview:_touch];
 
-    // Full-bleed poster launcher. Add launcher-poster.jpg to the app bundle;
+    // Full-bleed poster launcher. Use the poster PNG bundled from runtime/ios;
     // the dark/red fallback remains usable if the optional artwork is absent.
     _launcher = [[UIView alloc] initWithFrame:_game.bounds];
     _launcher.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     _launcher.backgroundColor = [UIColor colorWithRed:0.035 green:0.015 blue:0.025 alpha:1.0];
     [_game addSubview:_launcher];
 
-    NSString* posterPath = [[NSBundle mainBundle] pathForResource:@"launcher-poster" ofType:@"jpg"];
+    NSString* posterPath = [[NSBundle mainBundle] pathForResource:@"21923050-BFD1-418F-9D89-1C07A63062E0" ofType:@"png"];
     if (posterPath) {
         _poster = [[UIImageView alloc] initWithImage:[UIImage imageWithContentsOfFile:posterPath]];
         _poster.frame = _launcher.bounds;
