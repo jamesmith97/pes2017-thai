@@ -396,10 +396,19 @@ namespace
                 if (face.button == button)
                     return [NSString stringWithFormat:@"%s · %s", label, face.thai];
         }
-        if (key == "LB") return @"LB · เสริม";
-        if (key == "LT") return @"LT · แมนนวล";
-        if (key == "RB") return @"RB · วิ่ง";
-        if (key == "RT") return @"RT · พิเศษ";
+        Press physical;
+        if (key == "LB") physical.buttons = bits::kLeftShoulder;
+        else if (key == "RB") physical.buttons = bits::kRightShoulder;
+        else if (key == "LT") physical.lt = true;
+        else if (key == "RT") physical.rt = true;
+        else return ios::l10n::Tr(label);
+        auto same = [](const Press& a, const Press& b) {
+            return a.buttons == b.buttons && a.lt == b.lt && a.rt == b.rt;
+        };
+        if (same(physical, g_roles.sprint)) return [NSString stringWithFormat:@"%s · วิ่ง", label];
+        if (same(physical, g_roles.special)) return [NSString stringWithFormat:@"%s · พิเศษ", label];
+        if (same(physical, g_roles.modifier)) return [NSString stringWithFormat:@"%s · เสริม", label];
+        if (same(physical, g_roles.manual)) return [NSString stringWithFormat:@"%s · แมนนวล", label];
         return ios::l10n::Tr(label);
     }
 
