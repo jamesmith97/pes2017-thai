@@ -51,6 +51,17 @@ endif()
 set(PES17_IOS_BUNDLE_ID "com.pes2017.recomp" CACHE STRING "The app's bundle identifier")
 set(PES17_IOS_VERSION "1.3.1" CACHE STRING "The app's marketing version (developer patch baseline)")
 set(PES17_IOS_BUILD_NUMBER "1" CACHE STRING "The app's build number")
+# Optional launcher artwork. Bundle either PNG or JPEG from runtime/ios.
+# The app keeps its dark/red fallback when no artwork file is present.
+foreach(PES17_IOS_POSTER
+    "${CMAKE_SOURCE_DIR}/runtime/ios/21923050-BFD1-418F-9D89-1C07A63062E0.png"
+    "${CMAKE_SOURCE_DIR}/runtime/ios/21923050-BFD1-418F-9D89-1C07A63062E0.jpg")
+    if(EXISTS "${PES17_IOS_POSTER}")
+        set_source_files_properties("${PES17_IOS_POSTER}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+        target_sources(pes17 PRIVATE "${PES17_IOS_POSTER}")
+    endif()
+endforeach()
+
 set_target_properties(pes17 PROPERTIES
     OUTPUT_NAME "PES2017"
     MACOSX_BUNDLE TRUE
