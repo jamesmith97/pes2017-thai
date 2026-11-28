@@ -676,7 +676,7 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
     g_controls = self;
 
     _stickBase = [CAShapeLayer layer];
-    _stickBase.fillColor = [UIColor colorWithRed:0.015 green:0.012 blue:0.018 alpha:0.16].CGColor;
+    _stickBase.fillColor = [UIColor colorWithRed:0.015 green:0.012 blue:0.018 alpha:0.16 * _opacity].CGColor;
     _stickBase.strokeColor = Rim();
     _stickBase.lineWidth = 2;
     _stickBase.hidden = YES;
@@ -1042,7 +1042,8 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
         const size_t length = std::strlen(c.label);
         const CGFloat size = length > 4 ? c.radius * 0.36 : length > 2 ? c.radius * 0.5 : c.radius * 0.75;
         Put(c.text, ControlCaption(c.label));
-        PlaceText(c.text, c.centre, c.radius * 2.4, size);
+        if (ios::l10n::HasThai((NSString*)c.text.string)) FitText(c.text, c.centre, c.radius * 2.4, size);
+        else PlaceText(c.text, c.centre, c.radius * 2.4, size);
     }
     for (Radial* r : { &_shoot, &_through, &_pass })
     {
