@@ -84,8 +84,8 @@ namespace
     double Now() { return CACurrentMediaTime(); }
 
     // PES 2017 black-and-red glass controls: keep the pitch visible beneath them.
-    CGColorRef Idle() { return [UIColor colorWithRed:0.015 green:0.012 blue:0.018 alpha:0.18].CGColor; }
-    CGColorRef Held() { return [UIColor colorWithRed:0.92 green:0.025 blue:0.075 alpha:0.62].CGColor; }
+    CGColorRef Idle(CGFloat opacity = 1.0) { return [UIColor colorWithRed:0.015 green:0.012 blue:0.018 alpha:0.18 * opacity].CGColor; }
+    CGColorRef Held(CGFloat opacity = 1.0) { return [UIColor colorWithRed:0.92 green:0.025 blue:0.075 alpha:0.62 * opacity].CGColor; }
     CGColorRef Rim() { return [UIColor colorWithRed:1.0 green:0.16 blue:0.20 alpha:0.72].CGColor; }
     CGColorRef Picked() { return [UIColor colorWithRed:1.0 green:0.32 blue:0.35 alpha:0.96].CGColor; }
 
@@ -379,6 +379,30 @@ namespace
         t.font = (__bridge CFTypeRef)(ios::l10n::HasThai(words) ? thai : latin);
     }
 
+    // Full-pad captions keep the Xbox glyph visible and add a compact Thai action.
+    // The displayed action follows the configured Type 1 / Type 2 / Custom mapping;
+    // the Control label itself remains unchanged for hit-testing and saved layouts.
+    NSString* ControlCaption(const char* label)
+    {
+        const std::string key(label ? label : "");
+        const struct FaceCaption { uint16_t button; const char* thai; } faces[] = {
+            { g_roles.pass, "ส่ง" }, { g_roles.shoot, "ยิง" },
+            { g_roles.lob, "โด่ง" }, { g_roles.through, "ทะลุ" }
+        };
+        if (key == "A" || key == "B" || key == "X" || key == "Y")
+        {
+            const uint16_t button = key == "A" ? bits::kA : key == "B" ? bits::kB : key == "X" ? bits::kX : bits::kY;
+            for (const auto& face : faces)
+                if (face.button == button)
+                    return [NSString stringWithFormat:@"%s · %s", label, face.thai];
+        }
+        if (key == "LB") return @"LB · เสริม";
+        if (key == "LT") return @"LT · แมนนวล";
+        if (key == "RB") return @"RB · วิ่ง";
+        if (key == "RT") return @"RT · พิเศษ";
+        return ios::l10n::Tr(label);
+    }
+
     // `string` is English; it is shown in Thai when the phone is set to Thai.
     CATextLayer* Text(CALayer* parent, const char* string, CGFloat alpha)
     {
@@ -648,7 +672,7 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
     _finderText.backgroundColor = [UIColor colorWithWhite:0.1 alpha:0.7].CGColor;
     _finderText.cornerRadius = 6;
     _finderText.hidden = !_finder;
-    self.alpha = _opacity;
+    // Keep text and outlines fully legible; opacity is applied to fills only.
     g_controls = self;
 
     _stickBase = [CAShapeLayer layer];
@@ -1017,6 +1041,7 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
         c.shape.path = [UIBezierPath bezierPathWithOvalInRect:circle].CGPath;
         const size_t length = std::strlen(c.label);
         const CGFloat size = length > 4 ? c.radius * 0.36 : length > 2 ? c.radius * 0.5 : c.radius * 0.75;
+        Put(c.text, ControlCaption(c.label));
         PlaceText(c.text, c.centre, c.radius * 2.4, size);
     }
     for (Radial* r : { &_shoot, &_through, &_pass })
@@ -1083,7 +1108,6 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
         if (off) [self dropRadial:*r];
     }
     _finderText.hidden = !_finder;
-    self.alpha = _editing ? 1.0 : _opacity;
     // Hidden in EDIT with a double tap on its handle: no skill area at all.
     const bool skillOff = _placed.count("SKILLS") && _placed["SKILLS"].hidden;
     _skillOutline.hidden = _skillText.hidden = _fullPad || (skillOff && !_editing);
@@ -1291,17 +1315,17 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
     for (Control& c : _controls)
     {
         const bool active = c.action == Action::Situation && c.code == int(_sit);
-        c.shape.fillColor = c.owner ? Held()
-                          : active ? [UIColor colorWithRed:0.95 green:0.7 blue:0.15 alpha:0.8].CGColor
-                          : (c.attackIn || c.defendIn) ? [UIColor colorWithRed:0.35 green:0.28 blue:0.05 alpha:0.6].CGColor
-                          : Idle();
+        c.shape.fillColor = c.owner ? Held(_opacity)
+                          : active ? [UIColor colorWithRed:0.95 green:0.7 blue:0.15 alpha:0.8 * _opacity].CGColor
+                          : (c.attackIn || c.defendIn) ? [UIColor colorWithRed:0.35 green:0.28 blue:0.05 alpha:0.6 * _opacity].CGColor
+                          : Idle(_opacity);
         const bool picked = _editing && _selected == c.label;
         c.shape.strokeColor = picked ? Picked() : Rim();
         c.shape.lineWidth = picked ? 3 : 2;
     }
     for (Radial* r : { &_shoot, &_through, &_pass })
     {
-        r->shape.fillColor = r->owner ? Held() : Idle();
+        r->shape.fillColor = r->owner ? Held(_opacity) : Idle(_opacity);
         const bool picked = _editing && _selected == r->label;
         r->shape.strokeColor = picked ? Picked() : Rim();
         r->shape.lineWidth = picked ? 3 : 2;
@@ -1313,13 +1337,13 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
             // Held: the ring in full. Otherwise, with Always show swipe rings,
             // a faint one, so the options can be read before pressing.
             p.box.hidden = (!open && !(_ringAlways && !_editing)) || !p.used || dead || _fullPad;
-            p.box.opacity = 1.0f;   // as solid as the buttons (Button opacity covers both)
+            p.box.opacity = 1.0f;   // labels and rims stay legible at every fill-opacity setting
             const bool hot = r->decided && r->sector == Sector(i);
             // Resting: the buttons' own fill; held: darker, so the ring reads
             // over the pitch; chosen: red.
-            p.arc.fillColor = hot ? [UIColor colorWithRed:0.92 green:0.025 blue:0.075 alpha:0.68].CGColor
-                            : open ? [UIColor colorWithRed:0.018 green:0.012 blue:0.018 alpha:0.38].CGColor
-                                   : Idle();
+            p.arc.fillColor = hot ? [UIColor colorWithRed:0.92 green:0.025 blue:0.075 alpha:0.68 * _opacity].CGColor
+                            : open ? [UIColor colorWithRed:0.018 green:0.012 blue:0.018 alpha:0.38 * _opacity].CGColor
+                                   : Idle(_opacity);
             p.arc.strokeColor = hot ? [UIColor colorWithRed:1.0 green:0.30 blue:0.34 alpha:0.95].CGColor : Rim();
         }
         // A still press has no pill of its own: the button turns red.
@@ -1339,7 +1363,7 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
         if (length > r) { dx *= r / length; dy *= r / length; }
         const CGFloat k = r * 0.42;
         _stickKnob.path = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(_stickOrigin.x + dx - k, _stickOrigin.y + dy - k, k * 2, k * 2)].CGPath;
-        _stickKnob.fillColor = sprint ? Held() : [UIColor colorWithWhite:1.0 alpha:0.34].CGColor;
+        _stickKnob.fillColor = sprint ? Held(_opacity) : [UIColor colorWithWhite:1.0 alpha:0.34].CGColor;
     }
     // The skill swipe: a line from where it began, blue with LB held.
     _skillTrail.hidden = (_skillTouch == nil);
