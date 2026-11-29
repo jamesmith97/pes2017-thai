@@ -43,8 +43,8 @@ jobs:
             exit 1
           }
           grep -q 'เริ่มเกม' runtime/ios/app.mm
-          grep -q '21923050-BFD1-418F-9D89-1C07A63062E0' runtime/ios/app.mm
-          test -f runtime/ios/21923050-BFD1-418F-9D89-1C07A63062E0.png
+          grep -q 'pes2017-launcher' runtime/ios/app.mm
+          test -f runtime/ios/pes2017-launcher.jpg
 
       - name: Where the IPA will go
         env:
@@ -346,6 +346,7 @@ jobs:
           rm -rf "$app/Frameworks/MoltenVK.framework"
           cp -R "$MOLTENVK_FRAMEWORK" "$app/Frameworks/"
           cp cmake/ios/icon/*.png "$app/"
+          cp runtime/ios/pes2017-launcher.jpg "$app/"
 
           xcrun actool cmake/ios/Assets.xcassets \
             --compile "$app" \
