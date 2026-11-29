@@ -511,7 +511,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _posterShade = [[UIView alloc] initWithFrame:_launcher.bounds];
     _posterShade.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     // Keep the poster visible; 0.98 made the overlay almost fully opaque.
-    _posterShade.backgroundColor = [UIColor colorWithRed:0.015 green:0.008 blue:0.018 alpha:0.28];
+    _posterShade.backgroundColor = [UIColor colorWithRed:0.015 green:0.008 blue:0.018 alpha:0.08];
     [_launcher addSubview:_posterShade];
 
     UIView* accent = [[UIView alloc] initWithFrame:CGRectZero];
@@ -558,43 +558,23 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     [self styleLauncherButton:_filesButton primary:NO];
     [_launcher addSubview:_filesButton];
 
+    // MOD/PATCH is available inside Game Manager only; never show a fourth launcher button.
     _modsButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    [_modsButton setTitle:@"ม็อด / แพตช์" forState:UIControlStateNormal];
-    [_modsButton addTarget:self action:@selector(chooseMods) forControlEvents:UIControlEventTouchUpInside];
-    [_modsButton addTarget:self action:@selector(launcherButtonDown:) forControlEvents:UIControlEventTouchDown];
-    [_modsButton addTarget:self action:@selector(launcherButtonUp:) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
-    [self styleLauncherButton:_modsButton primary:NO];
-    [_launcher addSubview:_modsButton];
+    _modsButton.hidden = YES;
 
     _status = [[UILabel alloc] initWithFrame:CGRectInset(_game.bounds, 40, 40)];
     _status.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     _status.numberOfLines = 0;
     _status.textAlignment = NSTextAlignmentCenter;
+    _status.hidden = YES;
     _status.textColor = UIColor.whiteColor;
     _status.font = [UIFont systemFontOfSize:17];
     _status.userInteractionEnabled = NO;
     [_game addSubview:_status];
 
-    // Let the player import an Xbox 360 disc image directly from iOS Files.
+    // ISO import is intentionally nested under Game Manager, not shown on the home screen.
     _chooseISO = [UIButton buttonWithType:UIButtonTypeSystem];
-    _chooseISO.frame = CGRectZero;
-    _chooseISO.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin |
-                                 UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
-    [_chooseISO setTitle:@"ติดตั้งเกม / นำเข้าไฟล์ ISO" forState:UIControlStateNormal];
-    [_chooseISO setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-    _chooseISO.backgroundColor = [UIColor colorWithRed:0.035 green:0.025 blue:0.035 alpha:0.96];
-    _chooseISO.layer.cornerRadius = 13;
-    _chooseISO.layer.borderWidth = 1.5;
-    _chooseISO.layer.borderColor = [UIColor colorWithRed:0.95 green:0.10 blue:0.16 alpha:0.95].CGColor;
-    _chooseISO.layer.shadowColor = UIColor.blackColor.CGColor;
-    _chooseISO.layer.shadowOpacity = 0.42;
-    _chooseISO.layer.shadowRadius = 9;
-    _chooseISO.layer.shadowOffset = CGSizeMake(0, 5);
-    _chooseISO.titleLabel.font = [UIFont boldSystemFontOfSize:19];
-    [_chooseISO addTarget:self action:@selector(launcherButtonDown:) forControlEvents:UIControlEventTouchDown];
-    [_chooseISO addTarget:self action:@selector(launcherButtonUp:) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
-    [_chooseISO addTarget:self action:@selector(chooseGameImage) forControlEvents:UIControlEventTouchUpInside];
-    [_launcher addSubview:_chooseISO];
+    _chooseISO.hidden = YES;
 
     if ([NSUserDefaults.standardUserDefaults boolForKey:@"show_fps"])
     {
@@ -623,16 +603,19 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _brand.frame = CGRectMake(w * 0.59, h * 0.13, w * 0.36, 62);
     UILabel* subtitle = (UILabel*)[_launcher viewWithTag:1702];
     subtitle.frame = CGRectMake(w * 0.60, h * 0.13 + 62, w * 0.35, 24);
-    const CGFloat menuX = w * 0.57, menuW = MIN(430, w * 0.37), buttonH = MIN(56, h * 0.082);
-    const CGFloat top = h * 0.285, gap = 9, step = buttonH + gap;
+    // Three-button layout matching the new stadium/football theme.
+    const CGFloat menuX = w * 0.52, menuW = MIN(500, w * 0.46), buttonH = MIN(66, h * 0.105);
+    const CGFloat top = h * 0.39, gap = MAX(14, h * 0.028), step = buttonH + gap;
     _playButton.frame = CGRectMake(menuX, top, menuW, buttonH);
     _settingsButton.frame = CGRectMake(menuX, top + step, menuW, buttonH);
     _filesButton.frame = CGRectMake(menuX, top + step * 2, menuW, buttonH);
-    _chooseISO.frame = CGRectMake(menuX, top + step * 3, menuW, buttonH);
-    _modsButton.frame = CGRectMake(menuX, top + step * 4, menuW, buttonH);
-    _status.frame = CGRectMake(menuX, top + step * 5, menuW, 46);
-    _poster.frame = CGRectMake(0, 0, w * 0.59, h);
-    _posterShade.frame = CGRectMake(w * 0.53, 0, w * 0.47, h);
+    _chooseISO.frame = CGRectZero;
+    _modsButton.frame = CGRectZero;
+    _status.frame = CGRectMake(menuX, top + step * 3, menuW, 52);
+    _poster.frame = _launcher.bounds;
+    _posterShade.frame = _launcher.bounds;
+    _brand.hidden = YES;
+    ((UILabel*)[_launcher viewWithTag:1702]).hidden = YES;
 }
 
 - (void)launcherButtonDown:(UIButton*)button
