@@ -498,7 +498,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _launcher.backgroundColor = [UIColor colorWithRed:0.035 green:0.015 blue:0.025 alpha:1.0];
     [_game addSubview:_launcher];
 
-    NSString* posterPath = [[NSBundle mainBundle] pathForResource:@"21923050-BFD1-418F-9D89-1C07A63062E0" ofType:@"png"];
+    NSString* posterPath = [[NSBundle mainBundle] pathForResource:@"pes2017-launcher" ofType:@"jpg"];
     if (posterPath) {
         _poster = [[UIImageView alloc] initWithImage:[UIImage imageWithContentsOfFile:posterPath]];
         _poster.frame = _launcher.bounds;
