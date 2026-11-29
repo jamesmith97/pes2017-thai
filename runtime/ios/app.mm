@@ -908,7 +908,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 - (void)tick
 {
     [self pollControllers];
-    if (_fps && CACurrentMediaTime() - _fpsShown > 0.5)
+    if (_fps) _fps.hidden = !g_started.load();
+    if (_fps && g_started.load() && CACurrentMediaTime() - _fpsShown > 0.5)
     {
         _fpsShown = CACurrentMediaTime();
         const android::Stats stats = android::GetStats();
