@@ -37,9 +37,22 @@ download_file() {
             --quiet \
             "gdown==5.2.0"
 
-        "$GDOWN_PY" -m gdown \
-            --fuzzy "$GAME_URL" \
-            -O download.bin
+        DRIVE_ID="$(printf '%s' "$GAME_URL" | sed -nE 's#.*[?&]id=([^&/]+).*#\1#p; s#.*drive.google.com/file/d/([^/?]+).*#\1#p' | head -1)"
+
+        if ! "$GDOWN_PY" -m gdown --fuzzy "$GAME_URL" -O download.bin; then
+            echo "gdown failed; trying Google Drive confirmation-download endpoint..."
+            rm -f download.bin
+            [ -n "$DRIVE_ID" ] || {
+                echo "::error::Could not extract Google Drive file ID from GAME_URL"
+                exit 1
+            }
+
+            curl -fL --retry 4 --retry-all-errors \
+                --connect-timeout 30 \
+                -c drive-cookies.txt -b drive-cookies.txt \
+                -o download.bin \
+                "https://drive.usercontent.google.com/download?id=${DRIVE_ID}&export=download&confirm=t"
+        fi
 
     elif [[ "$GAME_URL" == *sharepoint.com* ]]; then
         echo "Downloading from SharePoint..."
