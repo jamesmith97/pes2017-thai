@@ -535,7 +535,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     [_launcher addSubview:subtitle];
 
     _playButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    [_playButton setTitle:@"PLAY GAME" forState:UIControlStateNormal];
+    [_playButton setTitle:@"เริ่มเกม" forState:UIControlStateNormal];
     [_playButton addTarget:self action:@selector(playGame) forControlEvents:UIControlEventTouchUpInside];
     [_playButton addTarget:self action:@selector(launcherButtonDown:) forControlEvents:UIControlEventTouchDown];
     [_playButton addTarget:self action:@selector(launcherButtonUp:) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
@@ -543,7 +543,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     [_launcher addSubview:_playButton];
 
     _settingsButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    [_settingsButton setTitle:@"SETTINGS" forState:UIControlStateNormal];
+    [_settingsButton setTitle:@"การตั้งค่า" forState:UIControlStateNormal];
     [_settingsButton addTarget:self action:@selector(showLauncherSettings) forControlEvents:UIControlEventTouchUpInside];
     [_settingsButton addTarget:self action:@selector(launcherButtonDown:) forControlEvents:UIControlEventTouchDown];
     [_settingsButton addTarget:self action:@selector(launcherButtonUp:) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
