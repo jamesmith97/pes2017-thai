@@ -88,6 +88,7 @@ namespace
     // the .cpk archives and nxeart -- checking default.xex against the one this
     // build was made from. The image is kept afterwards.
     std::atomic<bool> g_installing{ false };
+    std::atomic<bool> g_installFailed{ false };
     std::mutex g_installLock;
     std::string g_installText;
 
@@ -476,6 +477,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     UIButton* _modsButton;
     bool _playRequested;
     bool _pickingMods;
+    UIButton* _filesButton;
 }
 
 - (void)loadView
@@ -508,7 +510,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 
     _posterShade = [[UIView alloc] initWithFrame:_launcher.bounds];
     _posterShade.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    _posterShade.backgroundColor = [UIColor colorWithRed:0.045 green:0.008 blue:0.025 alpha:0.98];
+    // Keep the poster visible; 0.98 made the overlay almost fully opaque.
+    _posterShade.backgroundColor = [UIColor colorWithRed:0.015 green:0.008 blue:0.018 alpha:0.28];
     [_launcher addSubview:_posterShade];
 
     UIView* accent = [[UIView alloc] initWithFrame:CGRectZero];
@@ -534,18 +537,32 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _playButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [_playButton setTitle:@"PLAY GAME" forState:UIControlStateNormal];
     [_playButton addTarget:self action:@selector(playGame) forControlEvents:UIControlEventTouchUpInside];
+    [_playButton addTarget:self action:@selector(launcherButtonDown:) forControlEvents:UIControlEventTouchDown];
+    [_playButton addTarget:self action:@selector(launcherButtonUp:) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
     [self styleLauncherButton:_playButton primary:YES];
     [_launcher addSubview:_playButton];
 
     _settingsButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [_settingsButton setTitle:@"SETTINGS" forState:UIControlStateNormal];
     [_settingsButton addTarget:self action:@selector(showLauncherSettings) forControlEvents:UIControlEventTouchUpInside];
+    [_settingsButton addTarget:self action:@selector(launcherButtonDown:) forControlEvents:UIControlEventTouchDown];
+    [_settingsButton addTarget:self action:@selector(launcherButtonUp:) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
     [self styleLauncherButton:_settingsButton primary:NO];
     [_launcher addSubview:_settingsButton];
 
+    _filesButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_filesButton setTitle:@"จัดการไฟล์เกม" forState:UIControlStateNormal];
+    [_filesButton addTarget:self action:@selector(showGameManager) forControlEvents:UIControlEventTouchUpInside];
+    [_filesButton addTarget:self action:@selector(launcherButtonDown:) forControlEvents:UIControlEventTouchDown];
+    [_filesButton addTarget:self action:@selector(launcherButtonUp:) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
+    [self styleLauncherButton:_filesButton primary:NO];
+    [_launcher addSubview:_filesButton];
+
     _modsButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    [_modsButton setTitle:@"MOD" forState:UIControlStateNormal];
+    [_modsButton setTitle:@"ม็อด / แพตช์" forState:UIControlStateNormal];
     [_modsButton addTarget:self action:@selector(chooseMods) forControlEvents:UIControlEventTouchUpInside];
+    [_modsButton addTarget:self action:@selector(launcherButtonDown:) forControlEvents:UIControlEventTouchDown];
+    [_modsButton addTarget:self action:@selector(launcherButtonUp:) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
     [self styleLauncherButton:_modsButton primary:NO];
     [_launcher addSubview:_modsButton];
 
@@ -563,7 +580,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _chooseISO.frame = CGRectZero;
     _chooseISO.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin |
                                  UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
-    [_chooseISO setTitle:@"เลือกไฟล์เกม PES 2017 (.ISO)" forState:UIControlStateNormal];
+    [_chooseISO setTitle:@"ติดตั้งเกม / นำเข้าไฟล์ ISO" forState:UIControlStateNormal];
     [_chooseISO setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
     _chooseISO.backgroundColor = [UIColor colorWithRed:0.035 green:0.025 blue:0.035 alpha:0.96];
     _chooseISO.layer.cornerRadius = 13;
@@ -574,6 +591,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _chooseISO.layer.shadowRadius = 9;
     _chooseISO.layer.shadowOffset = CGSizeMake(0, 5);
     _chooseISO.titleLabel.font = [UIFont boldSystemFontOfSize:19];
+    [_chooseISO addTarget:self action:@selector(launcherButtonDown:) forControlEvents:UIControlEventTouchDown];
+    [_chooseISO addTarget:self action:@selector(launcherButtonUp:) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
     [_chooseISO addTarget:self action:@selector(chooseGameImage) forControlEvents:UIControlEventTouchUpInside];
     [_launcher addSubview:_chooseISO];
 
@@ -604,14 +623,32 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _brand.frame = CGRectMake(w * 0.59, h * 0.13, w * 0.36, 62);
     UILabel* subtitle = (UILabel*)[_launcher viewWithTag:1702];
     subtitle.frame = CGRectMake(w * 0.60, h * 0.13 + 62, w * 0.35, 24);
-    const CGFloat menuX = w * 0.57, menuW = MIN(430, w * 0.37), buttonH = 62;
-    _playButton.frame = CGRectMake(menuX, h * 0.43, menuW, buttonH);
-    _settingsButton.frame = CGRectMake(menuX, h * 0.43 + 78, menuW, buttonH);
-    _chooseISO.frame = CGRectMake(menuX, h * 0.43 + 156, menuW, buttonH);
-    _modsButton.frame = CGRectMake(34, h - 66, 150, 46);
-    _status.frame = CGRectMake(menuX, h * 0.43 + 230, menuW, 46);
+    const CGFloat menuX = w * 0.57, menuW = MIN(430, w * 0.37), buttonH = MIN(56, h * 0.082);
+    const CGFloat top = h * 0.285, gap = 9, step = buttonH + gap;
+    _playButton.frame = CGRectMake(menuX, top, menuW, buttonH);
+    _settingsButton.frame = CGRectMake(menuX, top + step, menuW, buttonH);
+    _filesButton.frame = CGRectMake(menuX, top + step * 2, menuW, buttonH);
+    _chooseISO.frame = CGRectMake(menuX, top + step * 3, menuW, buttonH);
+    _modsButton.frame = CGRectMake(menuX, top + step * 4, menuW, buttonH);
+    _status.frame = CGRectMake(menuX, top + step * 5, menuW, 46);
     _poster.frame = CGRectMake(0, 0, w * 0.59, h);
     _posterShade.frame = CGRectMake(w * 0.53, 0, w * 0.47, h);
+}
+
+- (void)launcherButtonDown:(UIButton*)button
+{
+    [UIView animateWithDuration:0.09 delay:0 options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction animations:^{
+        button.transform = CGAffineTransformMakeScale(0.975, 0.94);
+        button.alpha = 0.82;
+    } completion:nil];
+}
+
+- (void)launcherButtonUp:(UIButton*)button
+{
+    [UIView animateWithDuration:0.22 delay:0 usingSpringWithDamping:0.52 initialSpringVelocity:0.7 options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction animations:^{
+        button.transform = CGAffineTransformIdentity;
+        button.alpha = 1.0;
+    } completion:nil];
 }
 
 - (void)styleLauncherButton:(UIButton*)button primary:(BOOL)primary
@@ -627,6 +664,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     button.layer.shadowRadius = 9;
     button.layer.shadowOffset = CGSizeMake(0, 5);
     button.titleLabel.font = [UIFont systemFontOfSize:20 weight:UIFontWeightHeavy];
+    button.adjustsImageWhenHighlighted = NO;
 }
 
 - (void)playGame
@@ -636,11 +674,42 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     [self startWhenFilesAreThere];
 }
 
+- (void)showGameManager
+{
+    NSFileManager* fm = NSFileManager.defaultManager;
+    NSString* root = [NSString stringWithUTF8String:g_gameFolder.c_str()];
+    NSArray<NSString*>* names = [fm contentsOfDirectoryAtPath:root error:nil] ?: @[];
+    unsigned long long total = 0;
+    NSUInteger cpk = 0;
+    BOOL hasXex = NO, hasNxeart = NO;
+    NSMutableArray<NSString*>* rows = [NSMutableArray array];
+    for (NSString* name in [names sortedArrayUsingSelector:@selector(localizedCaseInsensitiveCompare:)]) {
+    NSString* full = [root stringByAppendingPathComponent:name]; BOOL directory = NO;
+    if (![fm fileExistsAtPath:full isDirectory:&directory] || directory) continue;
+    unsigned long long size = [[[fm attributesOfItemAtPath:full error:nil] objectForKey:NSFileSize] unsignedLongLongValue];
+    total += size; NSString* lower = name.lowercaseString;
+    if ([lower hasSuffix:@".cpk"]) cpk++; if ([lower isEqualToString:@"default.xex"]) hasXex = YES; if ([lower isEqualToString:@"nxeart"]) hasNxeart = YES;
+    [rows addObject:[NSString stringWithFormat:@"%@ · %.1f MB", name, double(size) / (1024.0 * 1024.0)]];
+    }
+    NSString* detail = [NSString stringWithFormat:@"ตำแหน่ง: Documents/game\nสถานะ: %@\ndefault.xex: %@\nCPK: %lu ไฟล์\nnxeart: %@\nขนาดรวม: %.2f GB\n\n%@",
+    (hasXex && cpk > 0 && hasNxeart) ? @"พบไฟล์หลัก" : @"ไฟล์เกมยังไม่ครบ", hasXex ? @"พบ" : @"ไม่พบ", (unsigned long)cpk, hasNxeart ? @"พบ" : @"ไม่พบ", double(total) / (1024.0 * 1024.0 * 1024.0), rows.count ? [rows componentsJoinedByString:@"\n"] : @"ยังไม่มีไฟล์เกมในโฟลเดอร์นี้"];
+    UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"จัดการไฟล์เกม PES 2017" message:detail preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"นำเข้า / ติดตั้ง ISO" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) { [self chooseGameImage]; }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"นำเข้า MOD / PATCH" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) { [self chooseMods]; }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"ปิด" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
 - (void)showLauncherSettings
 {
     NSUserDefaults* d = NSUserDefaults.standardUserDefaults;
-    UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"PES 2017 Settings"
-        message:@"ตั้งค่าการแสดง FPS บนหน้าจอเกม" preferredStyle:UIAlertControllerStyleActionSheet];
+    UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"ตั้งค่า PES 2017"
+        message:@"ตั้งค่าการแสดงผลและการควบคุม" preferredStyle:UIAlertControllerStyleActionSheet];
+    [alert addAction:[UIAlertAction actionWithTitle:@"กราฟิกและการควบคุม" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
+        UIAlertController* info = [UIAlertController alertControllerWithTitle:@"การตั้งค่าเกม" message:@"ปรับความละเอียด, FPS, ปุ่มควบคุม และการแสดงผลเพิ่มเติมได้ที่แอป Settings > PES 2017" preferredStyle:UIAlertControllerStyleAlert];
+        [info addAction:[UIAlertAction actionWithTitle:@"ตกลง" style:UIAlertActionStyleDefault handler:nil]];
+        [self presentViewController:info animated:YES completion:nil];
+    }]];
     const BOOL show = [d boolForKey:@"show_fps"];
     [alert addAction:[UIAlertAction actionWithTitle:(show ? @"ปิดการแสดง FPS" : @"เปิดการแสดง FPS")
         style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
@@ -685,6 +754,10 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 {
     [super viewDidAppear:animated];
     _tick = [CADisplayLink displayLinkWithTarget:self selector:@selector(tick)];
+    if (!_launcher.hidden) {
+        _launcher.alpha = 0.0; _launcher.transform = CGAffineTransformMakeScale(1.015, 1.015);
+        [UIView animateWithDuration:0.55 delay:0 usingSpringWithDamping:0.88 initialSpringVelocity:0.25 options:UIViewAnimationOptionAllowUserInteraction animations:^{ self->_launcher.alpha = 1.0; self->_launcher.transform = CGAffineTransformIdentity; } completion:nil];
+    }
     if (@available(iOS 15.0, *)) _tick.preferredFrameRateRange = CAFrameRateRangeMake(60, 60, 60);
     [_tick addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
     [self startWhenFilesAreThere];
@@ -693,6 +766,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 - (void)chooseGameImage
 {
     if (g_installing.load() || g_started.load()) return;
+    g_installFailed.store(false);
+    _playRequested = false;
     UIDocumentPickerViewController* picker = [[UIDocumentPickerViewController alloc]
         initWithDocumentTypes:@[@"public.iso-image", @"public.data"]
         inMode:UIDocumentPickerModeImport];
@@ -724,7 +799,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     }
     NSURL* source = urls.firstObject;
     if (!source) return;
-    _playRequested = true;
+    _playRequested = false; // importing a disc installs it; PLAY GAME starts it later
+    g_installFailed.store(false);
     BOOL access = [source startAccessingSecurityScopedResource];
     NSError* error = nil;
     NSString* destinationFolder = [NSString stringWithUTF8String:g_paths.external.c_str()];
@@ -769,6 +845,13 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         }
         return;
     }
+    if (g_installFailed.load())
+    {
+        std::lock_guard lock(g_installLock);
+        _launcher.hidden = NO; _touch.hidden = YES; _chooseISO.hidden = NO;
+        _status.text = [NSString stringWithUTF8String:g_installText.c_str()];
+        return;
+    }
     if (g_installing.load())
     {
         std::lock_guard lock(g_installLock);
@@ -805,7 +888,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
             }
             // Success: the next check finds default.xex and starts the game.
             // Failure: the message stays, and the image is not tried again until the app restarts.
-            if (ok) g_installing.store(false);
+            g_installing.store(false);
+            if (!ok) g_installFailed.store(true);
         }).detach();
         _status.text = ios::l10n::Tr(ios::l10n::msg::kInstalling);
         return;
