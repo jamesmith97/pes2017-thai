@@ -810,7 +810,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         {
             _launcher.hidden = NO;
             _touch.hidden = YES;
-            _chooseISO.hidden = NO;
+            _chooseISO.hidden = YES;
             [_waitForFiles invalidate]; _waitForFiles = nil;
             _status.text = @"เกมพร้อมเล่น • กด PLAY GAME เพื่อเริ่ม";
             return;
@@ -831,7 +831,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     if (g_installFailed.load())
     {
         std::lock_guard lock(g_installLock);
-        _launcher.hidden = NO; _touch.hidden = YES; _chooseISO.hidden = NO;
+        _launcher.hidden = NO; _touch.hidden = YES; _chooseISO.hidden = YES;
         _status.text = [NSString stringWithUTF8String:g_installText.c_str()];
         return;
     }
@@ -879,7 +879,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     }
     _launcher.hidden = NO;
     _touch.hidden = YES;
-    _chooseISO.hidden = NO;
+    _chooseISO.hidden = YES;
     _status.text = ios::l10n::Tr(ios::l10n::msg::kNeedFiles);
     if (!_waitForFiles)
         _waitForFiles = [NSTimer scheduledTimerWithTimeInterval:2.0 target:self
