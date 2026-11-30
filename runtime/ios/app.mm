@@ -553,6 +553,12 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 - (void)showLauncherSettingsCategory:(NSString*)category;
 - (void)showLauncherSettingChoice:(NSDictionary*)item category:(NSString*)category;
 - (void)startGameDownload:(NSURL*)url;
+- (void)downloadMainGame;
+- (void)downloadCustomURL;
+- (void)pauseGameDownload;
+- (void)resumeGameDownload;
+- (void)cancelGameDownload;
+- (void)showAbout;
 @end
 
 @implementation PESViewController
@@ -939,16 +945,16 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     if (g_started.load() || g_installing.load()) return;
     if (!_downloadManager) _downloadManager = [PESDownloadManager new];
     _launcher.hidden = NO;
-    _status.hidden = NO;
     _status.text = @"กำลังเชื่อมต่อเซิร์ฟเวอร์…";
-    _downloadControlsButton.hidden = NO;
-    [_game bringSubviewToFront:_status];
-    [_game bringSubviewToFront:_downloadControlsButton];
+    _downloadProgress.progress = 0;
+    _downloadMainButton.enabled = NO;
+    _downloadURLButton.enabled = NO;
     [_downloadManager startURL:url progress:^(int64_t received, int64_t expected, double speed) {
         double mb = double(received) / (1024.0 * 1024.0);
         double mbps = speed / (1024.0 * 1024.0);
-        self->_downloadControlsButton.hidden = NO;
-        [self->_downloadControlsButton setTitle:(self->_downloadManager.isPaused ? @"ดาวน์โหลดต่อ / ยกเลิก" : @"พัก / ยกเลิกดาวน์โหลด") forState:UIControlStateNormal];
+        self->_pauseButton.enabled = self->_downloadManager.isRunning && !self->_downloadManager.isPaused;
+        self->_resumeButton.enabled = self->_downloadManager.isPaused && !self->_downloadManager.isRunning;
+        self->_cancelButton.enabled = YES;
         if (expected > 0) {
             double percent = 100.0 * double(received) / double(expected);
             self->_downloadProgress.progress = (float)std::max(0.0, std::min(1.0, double(received) / double(expected)));
@@ -961,13 +967,20 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     } completion:^(NSURL* fileURL, NSString* sha256, NSError* error) {
         if (error || !fileURL) {
             self->_status.text = [NSString stringWithFormat:@"ดาวน์โหลดไม่สำเร็จ\n%@", error.localizedDescription ?: @"ไม่พบไฟล์ที่ดาวน์โหลด"];
-            self->_downloadControlsButton.hidden = YES;
-            self->_status.hidden = NO;
+            self->_downloadMainButton.enabled = YES;
+            self->_downloadURLButton.enabled = YES;
+            self->_pauseButton.enabled = NO;
+            self->_resumeButton.enabled = NO;
+            self->_cancelButton.enabled = NO;
             return;
         }
-        self->_downloadControlsButton.hidden = YES;
-        self->_status.text = [NSString stringWithFormat:@"ดาวน์โหลดเสร็จแล้ว · SHA-256\n%@\nกำลังตรวจสอบและติดตั้งเกม…", sha256];
-        self->_status.hidden = NO;
+        self->_downloadMainButton.enabled = YES;
+        self->_downloadURLButton.enabled = YES;
+        self->_pauseButton.enabled = NO;
+        self->_resumeButton.enabled = NO;
+        self->_cancelButton.enabled = NO;
+        self->_downloadProgress.progress = 1.0;
+        self->_status.text = [NSString stringWithFormat:@"ดาวน์โหลดเสร็จแล้ว · SHA-256 %@ · กำลังตรวจสอบและติดตั้ง…", sha256];
         g_installFailed.store(false);
         g_installing.store(true);
         const std::string image = fileURL.path.UTF8String ?: "";
@@ -987,7 +1000,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
             dispatch_async(dispatch_get_main_queue(), ^{
                 self->_status.text = ok ? @"ตรวจสอบและติดตั้งเกมสำเร็จ · กลับไปกดเริ่มเกมได้เลย"
                                         : [NSString stringWithUTF8String:g_installText.c_str()];
-                self->_status.hidden = NO;
+                self->_downloadMainButton.enabled = YES;
+                self->_downloadURLButton.enabled = YES;
                 [self startWhenFilesAreThere];
             });
         }).detach();
