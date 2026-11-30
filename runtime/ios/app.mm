@@ -208,8 +208,36 @@ namespace
                                @"msaa": @YES, @"aniso": @"16", @"fsr_sharpness": @"0.2", @"colour": @"natural",
                                @"brightness": @"normal", @"ball_size": @"1", @"show_fps": @NO, @"fps_top_right": @NO,
                                @"opacity": @"0.8", @"set_piece_button": @YES, @"pause_on_leave": @YES,
-                               @"finder": @NO, @"auto_labels": @YES, @"dynamic_res": @NO, @"crowd": @YES,
+                               @"finder": @NO, @"auto_labels": @YES, @"dynamic_res": @NO, @"crowd": @YES, @"quality_preset": @"medium",
                                @"ring_always": @YES, @"stick_fixed": @NO, @"my_team": @"home", @"button_type": @"type1" }];
+
+        // Quality presets map to existing renderer switches; they do not invent unsupported features.
+        NSString* preset = [d stringForKey:@"quality_preset"] ?: @"medium";
+        if ([preset isEqualToString:@"low"]) {
+            [d setObject:@"performance" forKey:@"resolution"];
+            [d setObject:@"off" forKey:@"aa_level"];
+            [d setBool:YES forKey:@"dynamic_res"];
+            [d setBool:NO forKey:@"crowd"];
+            [d setObject:@"4" forKey:@"aniso"];
+            [d setBool:YES forKey:@"astc"];
+            [d setObject:@"30" forKey:@"framerate"];
+        } else if ([preset isEqualToString:@"medium"]) {
+            [d setObject:@"native" forKey:@"resolution"];
+            [d setObject:@"off" forKey:@"aa_level"];
+            [d setBool:YES forKey:@"dynamic_res"];
+            [d setBool:YES forKey:@"crowd"];
+            [d setObject:@"8" forKey:@"aniso"];
+            [d setBool:YES forKey:@"astc"];
+            [d setObject:@"30" forKey:@"framerate"];
+        } else if ([preset isEqualToString:@"high"]) {
+            [d setObject:@"sharp" forKey:@"resolution"];
+            [d setObject:@"on" forKey:@"aa_level"];
+            [d setBool:NO forKey:@"dynamic_res"];
+            [d setBool:YES forKey:@"crowd"];
+            [d setObject:@"16" forKey:@"aniso"];
+            [d setBool:YES forKey:@"astc"];
+            [d setObject:@"60" forKey:@"framerate"];
+        }
 
         NSString* resolution = [d stringForKey:@"resolution"] ?: @"native";
         // HD (PES17_SCALE=2) left the Settings page: on the A16 it ran at about
@@ -756,6 +784,11 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     } else {
         heading = @"ประสิทธิภาพ";
         items = @[
+            @{@"key":@"quality_preset", @"title":@"พรีเซ็ตคุณภาพกราฟิก", @"options":@[
+                @{@"title":@"ต่ำ · เครื่องสเปกไม่แรง", @"value":@"low"},
+                @{@"title":@"กลาง · สมดุล", @"value":@"medium"},
+                @{@"title":@"สูง · เน้นภาพสวย", @"value":@"high"},
+                @{@"title":@"กำหนดเอง", @"value":@"custom"}]},
             @{@"key":@"framerate", @"title":@"จำกัด FPS", @"options":@[
                 @{@"title":@"60 FPS", @"value":@"60"}, @{@"title":@"30 FPS", @"value":@"30"},
                 @{@"title":@"30 FPS + Frame Generation", @"value":@"framegen"}]},
@@ -795,6 +828,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         [alert addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault
             handler:^(UIAlertAction*) {
                 [defaults setObject:value forKey:key];
+                if (![key isEqualToString:@"quality_preset"])
+                    [defaults setObject:@"custom" forKey:@"quality_preset"];
                 ApplyUserSettings();
                 if ([key isEqualToString:@"show_fps"]) {
                     const BOOL show = [defaults boolForKey:@"show_fps"];
