@@ -1046,7 +1046,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         g_installFailed.store(false);
         g_installing.store(true);
         const std::string image = fileURL.path.UTF8String ?: "";
-        std::thread([image] {
+        __strong typeof(self) strongSelf = self;
+        std::thread([image, strongSelf] {
             std::string errorText;
             LOGI("ios: installing downloaded ISO %s", image.c_str());
             const bool ok = install::InstallFrom(image, errorText, &InstallReport, nullptr);
@@ -1060,11 +1061,11 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
             g_installing.store(false);
             if (!ok) g_installFailed.store(true);
             dispatch_async(dispatch_get_main_queue(), ^{
-                self->_status.text = ok ? @"ตรวจสอบและติดตั้งเกมสำเร็จ · กลับไปกดเริ่มเกมได้เลย"
+                strongSelf->_status.text = ok ? @"ตรวจสอบและติดตั้งเกมสำเร็จ · กลับไปกดเริ่มเกมได้เลย"
                                         : [NSString stringWithUTF8String:g_installText.c_str()];
-                self->_downloadMainButton.enabled = YES;
-                self->_downloadURLButton.enabled = YES;
-                [self startWhenFilesAreThere];
+                strongSelf->_downloadMainButton.enabled = YES;
+                strongSelf->_downloadURLButton.enabled = YES;
+                [strongSelf startWhenFilesAreThere];
             });
         }).detach();
     }];
