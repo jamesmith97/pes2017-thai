@@ -194,15 +194,21 @@ namespace
     void ApplyUserSettings()
     {
         NSUserDefaults* d = NSUserDefaults.standardUserDefaults;
+        // Clear optional switches so repeated launcher edits cannot leave stale runtime values.
+        for (const char* key : { "PES17_UPSCALER", "PES17_SCALE", "PES17_FPS_LIMIT",
+                                 "PES17_FRAMEGEN", "PES17_DYNAMIC_SCALE", "PES17_NO_CROWD",
+                                 "PES17_NO_MSAA", "PES17_MSAA", "PES17_BC_ASTC",
+                                 "PES17_TEXTURE_STORE", "PES17_TEXTURE_STORE_MB", "PES17_ASPECT" })
+            unsetenv(key);
         // Settings.bundle's DefaultValues only reach NSUserDefaults once the
         // page has been opened, so the same defaults are registered here.
         [d registerDefaults:@{ @"resolution": @"native", @"widescreen": @YES, @"framerate": @"60",
                                @"manual_pass": @NO, @"full_pad": @NO, @"haptics": @YES,
                                @"backups_kept": @"5", @"astc": @YES, @"gesture_ms": @"500", @"swipe_distance": @"medium",
-                               @"msaa": @YES, @"aniso": @"8", @"fsr_sharpness": @"0.2", @"colour": @"natural",
+                               @"msaa": @YES, @"aniso": @"16", @"fsr_sharpness": @"0.2", @"colour": @"natural",
                                @"brightness": @"normal", @"ball_size": @"1", @"show_fps": @NO, @"fps_top_right": @NO,
                                @"opacity": @"0.8", @"set_piece_button": @YES, @"pause_on_leave": @YES,
-                               @"finder": @NO, @"auto_labels": @YES, @"dynamic_res": @YES, @"crowd": @YES,
+                               @"finder": @NO, @"auto_labels": @YES, @"dynamic_res": @NO, @"crowd": @YES,
                                @"ring_always": @YES, @"stick_fixed": @NO, @"my_team": @"home", @"button_type": @"type1" }];
 
         NSString* resolution = [d stringForKey:@"resolution"] ?: @"native";
@@ -454,6 +460,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 
 // ---- the screen -----------------------------------------------------------------
 @interface PESViewController : UIViewController <UIDocumentPickerDelegate>
+- (void)showLauncherSettingsCategory:(NSString*)category;
+- (void)showLauncherSettingChoice:(NSDictionary*)item category:(NSString*)category;
 @end
 
 @implementation PESViewController
@@ -654,6 +662,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 {
     if (g_installing.load() || g_started.load()) return;
     _playRequested = true;
+    ApplyUserSettings(); // Apply the latest launcher choices before the renderer starts.
     [self startWhenFilesAreThere];
 }
 
@@ -685,35 +694,145 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 
 - (void)showLauncherSettings
 {
-    NSUserDefaults* d = NSUserDefaults.standardUserDefaults;
     UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"ตั้งค่า PES 2017"
-        message:@"ตั้งค่าการแสดงผลและการควบคุม" preferredStyle:UIAlertControllerStyleActionSheet];
-    [alert addAction:[UIAlertAction actionWithTitle:@"กราฟิกและการควบคุม" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
-        UIAlertController* info = [UIAlertController alertControllerWithTitle:@"การตั้งค่าเกม" message:@"ปรับความละเอียด, FPS, ปุ่มควบคุม และการแสดงผลเพิ่มเติมได้ที่แอป Settings > PES 2017" preferredStyle:UIAlertControllerStyleAlert];
-        [info addAction:[UIAlertAction actionWithTitle:@"ตกลง" style:UIAlertActionStyleDefault handler:nil]];
-        [self presentViewController:info animated:YES completion:nil];
-    }]];
-    const BOOL show = [d boolForKey:@"show_fps"];
-    [alert addAction:[UIAlertAction actionWithTitle:(show ? @"ปิดการแสดง FPS" : @"เปิดการแสดง FPS")
-        style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
-            [d setBool:!show forKey:@"show_fps"];
-            if (!show && !self->_fps) {
-                self->_fps = [[UILabel alloc] initWithFrame:CGRectZero];
-                self->_fps.font = [UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightBold];
-                self->_fps.textColor = UIColor.whiteColor;
-                self->_fps.textAlignment = NSTextAlignmentCenter;
-                self->_fps.backgroundColor = [UIColor colorWithWhite:0 alpha:0.45];
-                self->_fps.layer.cornerRadius = 6; self->_fps.layer.masksToBounds = YES;
-                self->_fps.userInteractionEnabled = NO; [self->_game addSubview:self->_fps];
-            } else if (show) { [self->_fps removeFromSuperview]; self->_fps = nil; }
-            [self viewDidLayoutSubviews];
+        message:@"ปรับค่าก่อนเริ่มเกม ค่ากราฟิกจะถูกนำไปใช้กับเกมจริงเมื่อกดเริ่มเกม"
+        preferredStyle:UIAlertControllerStyleActionSheet];
+    [alert addAction:[UIAlertAction actionWithTitle:@"การแสดงผล" style:UIAlertActionStyleDefault
+        handler:^(UIAlertAction*) { [self showLauncherSettingsCategory:@"display"]; }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"กราฟิก" style:UIAlertActionStyleDefault
+        handler:^(UIAlertAction*) { [self showLauncherSettingsCategory:@"graphics"]; }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"ประสิทธิภาพ" style:UIAlertActionStyleDefault
+        handler:^(UIAlertAction*) { [self showLauncherSettingsCategory:@"performance"]; }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"การควบคุมเพิ่มเติม" style:UIAlertActionStyleDefault
+        handler:^(UIAlertAction*) {
+            NSURL* url = [NSURL URLWithString:UIApplicationOpenSettingsURLString];
+            if (url) [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
         }]];
-    [alert addAction:[UIAlertAction actionWithTitle:@"ตำแหน่ง FPS: มุมซ้ายบน" style:UIAlertActionStyleDefault
-        handler:^(UIAlertAction*) { [d setBool:NO forKey:@"fps_top_right"]; [self viewDidLayoutSubviews]; }]];
-    [alert addAction:[UIAlertAction actionWithTitle:@"ตำแหน่ง FPS: มุมขวาบน" style:UIAlertActionStyleDefault
-        handler:^(UIAlertAction*) { [d setBool:YES forKey:@"fps_top_right"]; [self viewDidLayoutSubviews]; }]];
     [alert addAction:[UIAlertAction actionWithTitle:@"ปิด" style:UIAlertActionStyleCancel handler:nil]];
-    if (alert.popoverPresentationController) alert.popoverPresentationController.sourceView = _settingsButton;
+    if (alert.popoverPresentationController) {
+        alert.popoverPresentationController.sourceView = _settingsButton;
+        alert.popoverPresentationController.sourceRect = _settingsButton.bounds;
+    }
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)showLauncherSettingsCategory:(NSString*)category
+{
+    NSArray<NSDictionary*>* items = @[];
+    NSString* heading = @"การตั้งค่า";
+    if ([category isEqualToString:@"display"]) {
+        heading = @"การแสดงผล";
+        items = @[
+            @{@"key":@"resolution", @"title":@"ความละเอียด", @"options":@[
+                @{@"title":@"ประหยัด · 960 × 540", @"value":@"performance"},
+                @{@"title":@"Native · 1280 × 720", @"value":@"native"},
+                @{@"title":@"Sharp · 720p + FSR", @"value":@"sharp"}]},
+            @{@"key":@"widescreen", @"title":@"อัตราส่วนเต็มจอ", @"options":@[
+                @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]}
+        ];
+    } else if ([category isEqualToString:@"graphics"]) {
+        heading = @"กราฟิก";
+        items = @[
+            @{@"key":@"aa_level", @"title":@"Anti-aliasing", @"options":@[
+                @{@"title":@"ปิด", @"value":@"off"}, @{@"title":@"2×", @"value":@"on"},
+                @{@"title":@"4×", @"value":@"4"}]},
+            @{@"key":@"dynamic_res", @"title":@"ปรับความละเอียดอัตโนมัติ", @"options":@[
+                @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]},
+            @{@"key":@"crowd", @"title":@"ผู้ชมในสนาม", @"options":@[
+                @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด · เพิ่มประสิทธิภาพ", @"value":@NO}]},
+            @{@"key":@"aniso", @"title":@"Texture filtering", @"options":@[
+                @{@"title":@"4×", @"value":@"4"}, @{@"title":@"8×", @"value":@"8"},
+                @{@"title":@"16×", @"value":@"16"}]},
+            @{@"key":@"fsr_sharpness", @"title":@"ความคมชัด FSR", @"options":@[
+                @{@"title":@"นุ่ม", @"value":@"0.8"}, @{@"title":@"ปานกลาง", @"value":@"0.4"},
+                @{@"title":@"คม", @"value":@"0.2"}, @{@"title":@"คมสูงสุด", @"value":@"0"}]},
+            @{@"key":@"colour", @"title":@"สี", @"options":@[
+                @{@"title":@"ธรรมชาติ", @"value":@"natural"}, @{@"title":@"สด", @"value":@"vivid"},
+                @{@"title":@"สดมาก", @"value":@"extra"}]},
+            @{@"key":@"brightness", @"title":@"ความสว่าง", @"options":@[
+                @{@"title":@"มืดลง", @"value":@"darker"}, @{@"title":@"ปกติ", @"value":@"normal"},
+                @{@"title":@"สว่างขึ้น", @"value":@"brighter"}]},
+            @{@"key":@"ball_size", @"title":@"ขนาดลูกฟุตบอล", @"options":@[
+                @{@"title":@"ปกติ", @"value":@"1"}, @{@"title":@"ใหญ่", @"value":@"1.25"},
+                @{@"title":@"ใหญ่ขึ้น", @"value":@"1.5"}, @{@"title":@"ใหญ่มาก", @"value":@"2"}]},
+            @{@"key":@"astc", @"title":@"บีบอัด Texture", @"options":@[
+                @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]}
+        ];
+    } else {
+        heading = @"ประสิทธิภาพ";
+        items = @[
+            @{@"key":@"framerate", @"title":@"จำกัด FPS", @"options":@[
+                @{@"title":@"60 FPS", @"value":@"60"}, @{@"title":@"30 FPS", @"value":@"30"},
+                @{@"title":@"30 FPS + Frame Generation", @"value":@"framegen"}]},
+            @{@"key":@"power_mode", @"title":@"โหมดพลังงาน CPU", @"options":@[
+                @{@"title":@"ประสิทธิภาพสูงสุด", @"value":@"performance"},
+                @{@"title":@"สมดุล · แนะนำ", @"value":@"balanced"},
+                @{@"title":@"ประหยัดแบตเตอรี่", @"value":@"saver"}]},
+            @{@"key":@"show_fps", @"title":@"แสดง FPS", @"options":@[
+                @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]},
+            @{@"key":@"fps_top_right", @"title":@"ตำแหน่งตัวเลข FPS", @"options":@[
+                @{@"title":@"มุมซ้ายบน", @"value":@NO}, @{@"title":@"มุมขวาบน", @"value":@YES}]}
+        ];
+    }
+
+    UIAlertController* alert = [UIAlertController alertControllerWithTitle:heading
+        message:@"เลือกหัวข้อที่ต้องการปรับ" preferredStyle:UIAlertControllerStyleActionSheet];
+    for (NSDictionary* item in items) {
+        [alert addAction:[UIAlertAction actionWithTitle:item[@"title"] style:UIAlertActionStyleDefault
+            handler:^(UIAlertAction*) { [self showLauncherSettingChoice:item category:category]; }]];
+    }
+    [alert addAction:[UIAlertAction actionWithTitle:@"ย้อนกลับ" style:UIAlertActionStyleCancel
+        handler:^(UIAlertAction*) { [self showLauncherSettings]; }]];
+    if (alert.popoverPresentationController) {
+        alert.popoverPresentationController.sourceView = _settingsButton;
+        alert.popoverPresentationController.sourceRect = _settingsButton.bounds;
+    }
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)showLauncherSettingChoice:(NSDictionary*)item category:(NSString*)category
+{
+    NSString* key = item[@"key"];
+    NSUserDefaults* defaults = NSUserDefaults.standardUserDefaults;
+    id current = [defaults objectForKey:key];
+    UIAlertController* alert = [UIAlertController alertControllerWithTitle:item[@"title"]
+        message:@"ค่าที่เลือกจะถูกบันทึกและใช้เมื่อเริ่มเกม" preferredStyle:UIAlertControllerStyleActionSheet];
+    for (NSDictionary* option in item[@"options"]) {
+        id value = option[@"value"];
+        NSString* title = option[@"title"];
+        if (current && [current isEqual:value]) title = [NSString stringWithFormat:@"✓ %@", title];
+        [alert addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault
+            handler:^(UIAlertAction*) {
+                [defaults setObject:value forKey:key];
+                ApplyUserSettings();
+                if ([key isEqualToString:@"show_fps"]) {
+                    const BOOL show = [defaults boolForKey:@"show_fps"];
+                    if (show && !self->_fps) {
+                        self->_fps = [[UILabel alloc] initWithFrame:CGRectZero];
+                        self->_fps.font = [UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightBold];
+                        self->_fps.textColor = UIColor.whiteColor;
+                        self->_fps.textAlignment = NSTextAlignmentCenter;
+                        self->_fps.backgroundColor = [UIColor colorWithWhite:0 alpha:0.45];
+                        self->_fps.layer.cornerRadius = 6;
+                        self->_fps.layer.masksToBounds = YES;
+                        self->_fps.userInteractionEnabled = NO;
+                        [self->_game addSubview:self->_fps];
+                    } else if (!show && self->_fps) {
+                        [self->_fps removeFromSuperview];
+                        self->_fps = nil;
+                    }
+                }
+                if ([key isEqualToString:@"fps_top_right"] || [key isEqualToString:@"show_fps"])
+                    [self viewDidLayoutSubviews];
+                [self showLauncherSettingsCategory:category];
+            }]];
+    }
+    [alert addAction:[UIAlertAction actionWithTitle:@"ย้อนกลับ" style:UIAlertActionStyleCancel
+        handler:^(UIAlertAction*) { [self showLauncherSettingsCategory:category]; }]];
+    if (alert.popoverPresentationController) {
+        alert.popoverPresentationController.sourceView = _settingsButton;
+        alert.popoverPresentationController.sourceRect = _settingsButton.bounds;
+    }
     [self presentViewController:alert animated:YES completion:nil];
 }
 
