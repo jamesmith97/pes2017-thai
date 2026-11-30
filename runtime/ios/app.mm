@@ -21,6 +21,7 @@
 #include "../gpu/gpu.h"
 #include "../gpu/vulkan/renderer.h"
 #include "../install/install.h"
+#include "../install/crypto.h"
 #include "../install/patches.h"
 #include "../log.h"
 #include "../run.h"
@@ -38,6 +39,7 @@
 #include <cmath>
 #include <cstdio>
 #include <functional>
+#include <fstream>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -140,6 +142,21 @@ namespace
         if (stat(xex.c_str(), &info) != 0 || !S_ISREG(info.st_mode) || info.st_size <= 0)
             return false;
 
+        // A stale or mismatched executable must not make the launcher report
+        // "ready": the runtime will reject it later, after the player taps Play.
+        std::ifstream executable(xex, std::ios::binary);
+        if (!executable) return false;
+        install::crypto::Sha256 digest;
+        char buffer[64 << 10];
+        while (executable)
+        {
+            executable.read(buffer, sizeof(buffer));
+            const std::streamsize count = executable.gcount();
+            if (count > 0) digest.Update(buffer, size_t(count));
+        }
+        if (!executable.eof() || digest.FinalHex() != PES17_XEX_SHA256_SP)
+            return false;
+
         NSFileManager* manager = NSFileManager.defaultManager;
         NSString* folder = [NSString stringWithUTF8String:g_gameFolder.c_str()];
         NSArray<NSString*>* names = [manager contentsOfDirectoryAtPath:folder error:nil];
@@ -148,7 +165,8 @@ namespace
             if (![name.lowercaseString hasSuffix:@".cpk"]) continue;
             NSString* path = [folder stringByAppendingPathComponent:name];
             NSDictionary<NSFileAttributeKey, id>* attributes = [manager attributesOfItemAtPath:path error:nil];
-            if ([attributes[NSFileSize] unsignedLongLongValue] > 0) return true;
+            if ([attributes[NSFileType] isEqualToString:NSFileTypeRegular] &&
+                [attributes[NSFileSize] unsignedLongLongValue] > 0) return true;
         }
         return false;
     }
