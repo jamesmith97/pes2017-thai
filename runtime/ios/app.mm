@@ -905,7 +905,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         [alert addAction:[UIAlertAction actionWithTitle:@"พักดาวน์โหลด" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
             [self->_downloadManager pause];
             self->_status.text = @"กำลังพักดาวน์โหลด…";
-            [self->_downloadControlsButton setTitle:@"กำลังพัก… / ยกเลิก" forState:UIControlStateNormal];
+            [self->_downloadControlsButton setTitle:@"ดาวน์โหลดต่อ / ยกเลิก" forState:UIControlStateNormal];
         }]];
     }
     [alert addAction:[UIAlertAction actionWithTitle:@"ยกเลิกดาวน์โหลด" style:UIAlertActionStyleDestructive handler:^(UIAlertAction*) {
