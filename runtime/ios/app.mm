@@ -1382,6 +1382,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         if (!g_started.exchange(true))
         {
             _statusGone = false;
+            android::SetStatus("Starting game...");
             if (!StartGameThread())
             {
                 g_started.store(false);
