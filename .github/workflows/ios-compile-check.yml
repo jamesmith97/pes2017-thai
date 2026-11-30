@@ -1,0 +1,117 @@
+name: iOS Compile Check
+
+on:
+  push:
+    branches:
+      - feature/ios-launcher-settings
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-compile-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compile:
+    runs-on: macos-15-intel
+    timeout-minutes: 340
+    env:
+      PROFILE: balanced
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 6G
+      CCACHE_COMPRESS: "1"
+      GAME_URL: https://drive.google.com/file/d/1lyfGeyiBoq0a06VzwfTPyKjZJOcR-37T/view?usp=drivesdk
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify compile-only scope
+        run: |
+          echo "Compile-only ref: $GITHUB_REF"
+          echo "Commit: $GITHUB_SHA"
+          test "$GITHUB_REF" = "refs/heads/feature/ios-launcher-settings"
+          test -f runtime/ios/app.mm
+          test -f runtime/ios/download.mm
+          test -f runtime/ios/download.h
+
+      - name: Install build tools
+        run: |
+          brew install ninja ccache zstd
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Fetch game executable
+        timeout-minutes: 45
+        run: |
+          mkdir -p ../GAME
+          tools/ios/fetch_game.sh "$GITHUB_WORKSPACE/../GAME"
+          test -s ../GAME/default.xex
+          size=$(stat -f%z ../GAME/default.xex)
+          test "$size" -gt 20000000
+          echo "XEX_SHA=$(shasum -a 256 ../GAME/default.xex | cut -d' ' -f1)" >> "$GITHUB_ENV"
+
+      - name: Stage executable
+        run: |
+          mkdir -p pes
+          install -m 644 ../GAME/default.xex pes/default.xex
+          cmp -s ../GAME/default.xex pes/default.xex
+
+      - name: Fetch MoltenVK
+        run: |
+          tools/ios/fetch_moltenvk.sh "$GITHUB_WORKSPACE/build-ios-deps" > moltenvk.env
+          grep '^MOLTENVK_' moltenvk.env >> "$GITHUB_ENV"
+
+      - name: Fetch FFmpeg XMA dependency
+        run: |
+          sha=d980192e175e6ff95bcd287af77e16fcb6597974
+          dir="$GITHUB_WORKSPACE/../ffmpeg_xma"
+          rm -rf "$dir" && mkdir -p "$dir"
+          curl -fsSL --retry 3 -o ../ffmpeg_xma.tar.gz "https://github.com/has207/FFmpeg/archive/$sha.tar.gz"
+          echo "9237b42a9d27579127ffdba6e952b8a9c0826495d0bcdbfa19e4a71e39fe8974  ../ffmpeg_xma.tar.gz" | shasum -a 256 -c -
+          tar -xzf ../ffmpeg_xma.tar.gz -C "$dir" --strip-components=1
+          test -f "$dir/libavcodec/avcodec.c"
+          echo "FETCHCONTENT_SOURCE_DIR_FFMPEG_XMA=$dir" >> "$GITHUB_ENV"
+
+      - name: Recompile PowerPC game code
+        run: |
+          GAME="$GITHUB_WORKSPACE/../GAME" RECOMPILE_ONLY=1 ./build.sh
+
+      - name: Configure iOS arm64 target
+        run: |
+          cmake -S . -B build-ios -G Ninja \
+            -DCMAKE_SYSTEM_NAME=iOS \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 \
+            -DCMAKE_OSX_SYSROOT=iphoneos \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG" \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_OBJCXX_COMPILER_LAUNCHER=ccache \
+            -DPES17_DIAGNOSTICS=OFF \
+            -DPES17_VULKAN_INCLUDE="$MOLTENVK_INCLUDE" \
+            -DFETCHCONTENT_SOURCE_DIR_FFMPEG_XMA="$FETCHCONTENT_SOURCE_DIR_FFMPEG_XMA"
+
+      - name: Compile runtime objects
+        run: |
+          objects=$(ninja -C build-ios -t targets all | grep -o '^CMakeFiles/pes17\\.dir/[^:]*\\.o' | sort -u)
+          test -n "$objects"
+          ninja -C build-ios -k 0 $objects
+
+      - name: Link pes17 target
+        run: |
+          ninja -C build-ios -j3 pes17
+          test -f build-ios/PES2017.app/PES2017
+          file build-ios/PES2017.app/PES2017
+          ccache -s | tail -5
+
+      - name: Compile result summary
+        if: always()
+        run: |
+          echo "Compile-only workflow finished with job status: ${{ job.status }}"
+          if [ -f build-ios/PES2017.app/PES2017 ]; then
+            echo "Runtime executable exists; IPA packaging was not run."
+          else
+            echo "Runtime executable was not produced."
+          fi
