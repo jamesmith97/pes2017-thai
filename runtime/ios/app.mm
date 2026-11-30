@@ -29,7 +29,6 @@
 #include "finder.h"
 #include "l10n.h"
 #import "touch.h"
-#import "download.h"
 
 #include <pthread.h>
 #include <unistd.h>
@@ -552,8 +551,6 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 @interface PESViewController : UIViewController <UIDocumentPickerDelegate>
 - (void)showLauncherSettingsCategory:(NSString*)category;
 - (void)showLauncherSettingChoice:(NSDictionary*)item category:(NSString*)category;
-- (void)showDownloadStore;
-- (void)startGameDownload:(NSURL*)url;
 @end
 
 @implementation PESViewController
@@ -578,7 +575,6 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     bool _playRequested;
     bool _pickingMods;
     UIButton* _filesButton;
-    PESDownloadManager* _downloadManager;
 }
 
 - (void)loadView
@@ -779,7 +775,6 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     NSString* detail = [NSString stringWithFormat:@"ตำแหน่ง: Documents/game\nสถานะ: %@\ndefault.xex: %@\nCPK: %lu ไฟล์\nnxeart: %@\nขนาดรวม: %.2f GB\n\n%@",
     (hasXex && cpk > 0 && hasNxeart) ? @"พบไฟล์หลัก" : @"ไฟล์เกมยังไม่ครบ", hasXex ? @"พบ" : @"ไม่พบ", (unsigned long)cpk, hasNxeart ? @"พบ" : @"ไม่พบ", double(total) / (1024.0 * 1024.0 * 1024.0), rows.count ? [rows componentsJoinedByString:@"\n"] : @"ยังไม่มีไฟล์เกมในโฟลเดอร์นี้"];
     UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"จัดการไฟล์เกม PES 2017" message:detail preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"DOWNLOAD GAME · ดาวน์โหลดเกม" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) { [self showDownloadStore]; }]];
     [alert addAction:[UIAlertAction actionWithTitle:@"นำเข้า / ติดตั้ง ISO" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) { [self chooseGameImage]; }]];
     [alert addAction:[UIAlertAction actionWithTitle:@"นำเข้า MOD / PATCH" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) { [self chooseMods]; }]];
     [alert addAction:[UIAlertAction actionWithTitle:@"ปิด" style:UIAlertActionStyleCancel handler:nil]];
@@ -787,108 +782,6 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 }
 
 
-- (void)showDownloadStore
-{
-    UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"PES 2017 · GAME STORE"
-        message:@"เลือกแหล่งดาวน์โหลดเกม ไฟล์จะถูกตรวจ SHA-256 และส่งเข้า Installer เดิมหลังดาวน์โหลดเสร็จ"
-        preferredStyle:UIAlertControllerStyleActionSheet];
-    [alert addAction:[UIAlertAction actionWithTitle:@"ดาวน์โหลดจากลิงก์หลักของโปรเจกต์" style:UIAlertActionStyleDefault
-        handler:^(UIAlertAction*) {
-            NSURL* url = [NSURL URLWithString:@"https://drive.google.com/uc?export=download&id=1lyfGeyiBoq0a06VzwfTPyKjZJOcR-37T"];
-            [self startGameDownload:url];
-        }]];
-    [alert addAction:[UIAlertAction actionWithTitle:@"ใช้ URL ดาวน์โหลดของฉัน" style:UIAlertActionStyleDefault
-        handler:^(UIAlertAction*) {
-            UIAlertController* input = [UIAlertController alertControllerWithTitle:@"วางลิงก์ดาวน์โหลด"
-                message:@"รองรับ HTTPS direct-download และลิงก์ Google Drive ที่เปิดให้เข้าถึงได้" preferredStyle:UIAlertControllerStyleAlert];
-            [input addTextFieldWithConfigurationHandler:^(UITextField* field) {
-                field.placeholder = @"https://...";
-                field.keyboardType = UIKeyboardTypeURL;
-                field.autocapitalizationType = UITextAutocapitalizationTypeNone;
-                field.autocorrectionType = UITextAutocorrectionTypeNo;
-            }];
-            [input addAction:[UIAlertAction actionWithTitle:@"ดาวน์โหลด" style:UIAlertActionStyleDefault
-                handler:^(UIAlertAction*) {
-                    NSString* value = input.textFields.firstObject.text ?: @"";
-                    NSURL* url = [NSURL URLWithString:value];
-                    if (!url || !url.host.length) {
-                        self->_status.text = @"URL ไม่ถูกต้อง กรุณาตรวจสอบลิงก์อีกครั้ง";
-                        self->_status.hidden = NO;
-                        return;
-                    }
-                    [self startGameDownload:url];
-                }]];
-            [input addAction:[UIAlertAction actionWithTitle:@"ยกเลิก" style:UIAlertActionStyleCancel handler:nil]];
-            [self presentViewController:input animated:YES completion:nil];
-        }]];
-    if (_downloadManager.isRunning) {
-        [alert addAction:[UIAlertAction actionWithTitle:@"พักการดาวน์โหลด" style:UIAlertActionStyleDefault
-            handler:^(UIAlertAction*) { [self->_downloadManager pause]; self->_status.text = @"พักการดาวน์โหลดแล้ว"; }]];
-    } else if (_downloadManager.isPaused) {
-        [alert addAction:[UIAlertAction actionWithTitle:@"ดาวน์โหลดต่อ" style:UIAlertActionStyleDefault
-            handler:^(UIAlertAction*) { [self->_downloadManager resume]; }]];
-    }
-    [alert addAction:[UIAlertAction actionWithTitle:@"ยกเลิกการดาวน์โหลด" style:UIAlertActionStyleDestructive
-        handler:^(UIAlertAction*) { [self->_downloadManager cancel]; self->_status.text = @"ยกเลิกการดาวน์โหลดแล้ว"; }]];
-    [alert addAction:[UIAlertAction actionWithTitle:@"กลับ" style:UIAlertActionStyleCancel handler:nil]];
-    if (alert.popoverPresentationController) {
-        alert.popoverPresentationController.sourceView = _filesButton;
-        alert.popoverPresentationController.sourceRect = _filesButton.bounds;
-    }
-    [self presentViewController:alert animated:YES completion:nil];
-}
-
-- (void)startGameDownload:(NSURL*)url
-{
-    if (g_started.load() || g_installing.load()) return;
-    if (!_downloadManager) _downloadManager = [PESDownloadManager new];
-    _launcher.hidden = NO;
-    _status.hidden = NO;
-    _status.text = @"กำลังเชื่อมต่อเซิร์ฟเวอร์…";
-    [_game bringSubviewToFront:_status];
-    [_downloadManager startURL:url progress:^(int64_t received, int64_t expected, double speed) {
-        double mb = double(received) / (1024.0 * 1024.0);
-        double mbps = speed / (1024.0 * 1024.0);
-        if (expected > 0) {
-            double percent = 100.0 * double(received) / double(expected);
-            self->_status.text = [NSString stringWithFormat:@"กำลังดาวน์โหลด PES 2017\n%.1f%%  ·  %.2f / %.2f GB\nความเร็ว %.2f MB/s",
-                percent, double(received) / 1e9, double(expected) / 1e9, mbps];
-        } else {
-            self->_status.text = [NSString stringWithFormat:@"กำลังดาวน์โหลด PES 2017\n%.1f MB\nความเร็ว %.2f MB/s", mb, mbps];
-        }
-    } completion:^(NSURL* fileURL, NSString* sha256, NSError* error) {
-        if (error || !fileURL) {
-            self->_status.text = [NSString stringWithFormat:@"ดาวน์โหลดไม่สำเร็จ\n%@", error.localizedDescription ?: @"ไม่พบไฟล์ที่ดาวน์โหลด"];
-            self->_status.hidden = NO;
-            return;
-        }
-        self->_status.text = [NSString stringWithFormat:@"ดาวน์โหลดเสร็จแล้ว · SHA-256\n%@\nกำลังตรวจสอบและติดตั้งเกม…", sha256];
-        self->_status.hidden = NO;
-        g_installFailed.store(false);
-        g_installing.store(true);
-        const std::string image = fileURL.path.UTF8String ?: "";
-        std::thread([image] {
-            std::string errorText;
-            LOGI("ios: installing downloaded ISO %s", image.c_str());
-            const bool ok = install::InstallFrom(image, errorText, &InstallReport, nullptr);
-            if (ok) {
-                LOGI("ios: downloaded ISO passed installer validation");
-                std::remove(image.c_str());
-            } else {
-                std::lock_guard lock(g_installLock);
-                g_installText = std::string("ติดตั้งจากไฟล์ดาวน์โหลดไม่สำเร็จ: ") + errorText;
-            }
-            g_installing.store(false);
-            if (!ok) g_installFailed.store(true);
-            dispatch_async(dispatch_get_main_queue(), ^{
-                self->_status.text = ok ? @"ตรวจสอบและติดตั้งเกมสำเร็จ · กลับไปกดเริ่มเกมได้เลย"
-                                        : [NSString stringWithUTF8String:g_installText.c_str()];
-                self->_status.hidden = NO;
-                [self startWhenFilesAreThere];
-            });
-        }).detach();
-    }];
-}
 
 - (void)showLauncherSettings
 {
