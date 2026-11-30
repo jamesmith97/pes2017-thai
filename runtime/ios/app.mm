@@ -1378,10 +1378,15 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         [_waitForFiles invalidate];
         _waitForFiles = nil;
         _status.text = ios::l10n::Tr(ios::l10n::msg::kLoading);
-        if (!g_started.exchange(true) && !StartGameThread())
+        _status.hidden = NO;
+        if (!g_started.exchange(true))
         {
-            g_started.store(false);
-            _status.text = ios::l10n::Tr(ios::l10n::msg::kThreadFail);
+            _statusGone = false;
+            if (!StartGameThread())
+            {
+                g_started.store(false);
+                _status.text = ios::l10n::Tr(ios::l10n::msg::kThreadFail);
+            }
         }
         return;
     }
@@ -1474,15 +1479,15 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     }
     if (_statusGone || !g_started.load()) return;
     const std::string status = android::Status();
-    if (status.rfind("Running on", 0) == 0)
+    if (status.rfind("Game frame ready:", 0) == 0)
     {
-        // Only reveal the game after the presenter confirms a live Vulkan
-        // surface. A successful pthread_create is not proof that a frame exists.
+        // Do not reveal a blank surface: the presenter sets this only after
+        // vkQueuePresentKHR accepts the first real game image.
         _launcher.hidden = YES;
         _touch.hidden = NO;
         _status.hidden = YES;
         _statusGone = true;
-        LOGI("ios: first presenter-ready status received; launcher dismissed");
+        LOGI("ios: first game frame confirmed; launcher dismissed");
     }
     else if (!status.empty())
     {
@@ -1539,10 +1544,9 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         }
     }
     // The on-screen controls give way to a real pad.
-    // Never show on-screen controls on the launcher or while the game is loading.
-    // They become visible only after PLAY GAME has started the game thread;
-    // a connected hardware controller still hides the touch controls.
-    const BOOL hide = user > 0 || !_playRequested || !g_started.load();
+    // Keep them hidden on the launcher and until the first real game frame is presented.
+    // A connected hardware controller still hides the touch controls.
+    const BOOL hide = user > 0 || !_playRequested || !g_started.load() || !_statusGone;
     if (_touch.hidden != hide) _touch.hidden = hide;
 }
 @end
