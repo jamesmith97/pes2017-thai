@@ -195,11 +195,11 @@ namespace
     {
         NSUserDefaults* d = NSUserDefaults.standardUserDefaults;
         // Clear optional switches so repeated launcher edits cannot leave stale runtime values.
-        for (const char* key : { "PES17_UPSCALER", "PES17_SCALE", "PES17_FPS_LIMIT",
-                                 "PES17_FRAMEGEN", "PES17_DYNAMIC_SCALE", "PES17_NO_CROWD",
-                                 "PES17_NO_MSAA", "PES17_MSAA", "PES17_BC_ASTC",
-                                 "PES17_TEXTURE_STORE", "PES17_TEXTURE_STORE_MB", "PES17_ASPECT" })
-            unsetenv(key);
+        const char* optionalKeys[] = { "PES17_UPSCALER", "PES17_SCALE", "PES17_FPS_LIMIT",
+                                         "PES17_FRAMEGEN", "PES17_DYNAMIC_SCALE", "PES17_NO_CROWD",
+                                         "PES17_NO_MSAA", "PES17_MSAA", "PES17_BC_ASTC",
+                                         "PES17_TEXTURE_STORE", "PES17_TEXTURE_STORE_MB", "PES17_ASPECT" };
+        for (const char* key : optionalKeys) unsetenv(key);
         // Settings.bundle's DefaultValues only reach NSUserDefaults once the
         // page has been opened, so the same defaults are registered here.
         [d registerDefaults:@{ @"resolution": @"native", @"widescreen": @YES, @"framerate": @"60",
