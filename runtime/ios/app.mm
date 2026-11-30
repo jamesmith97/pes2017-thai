@@ -578,6 +578,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     bool _pickingMods;
     UIButton* _filesButton;
     PESDownloadManager* _downloadManager;
+    UIButton* _downloadControlsButton;
 }
 
 - (void)loadView
@@ -672,6 +673,16 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _status.userInteractionEnabled = NO;
     [_game addSubview:_status];
 
+    _downloadControlsButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_downloadControlsButton setTitle:@"ควบคุมการดาวน์โหลด" forState:UIControlStateNormal];
+    [_downloadControlsButton setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+    _downloadControlsButton.backgroundColor = [UIColor colorWithRed:0.55 green:0.015 blue:0.04 alpha:0.96];
+    _downloadControlsButton.layer.cornerRadius = 9;
+    _downloadControlsButton.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightBold];
+    _downloadControlsButton.hidden = YES;
+    [_downloadControlsButton addTarget:self action:@selector(showDownloadControls) forControlEvents:UIControlEventTouchUpInside];
+    [_game addSubview:_downloadControlsButton];
+
     // ISO import is intentionally nested under Game Manager, not shown on the home screen.
     _chooseISO = [UIButton buttonWithType:UIButtonTypeSystem];
     _chooseISO.hidden = YES;
@@ -712,6 +723,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _chooseISO.frame = CGRectZero;
     _modsButton.frame = CGRectZero;
     _status.frame = CGRectMake(menuX, top + step * 3, menuW, 52);
+    _downloadControlsButton.frame = CGRectMake(menuX, top + step * 3 + 58, menuW, 42);
     _poster.frame = _launcher.bounds;
     _posterShade.frame = _launcher.bounds;
     _brand.hidden = YES;
@@ -819,10 +831,14 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _launcher.hidden = NO;
     _status.hidden = NO;
     _status.text = @"กำลังเชื่อมต่อเซิร์ฟเวอร์…";
+    _downloadControlsButton.hidden = NO;
     [_game bringSubviewToFront:_status];
+    [_game bringSubviewToFront:_downloadControlsButton];
     [_downloadManager startURL:url progress:^(int64_t received, int64_t expected, double speed) {
         double mb = double(received) / (1024.0 * 1024.0);
         double mbps = speed / (1024.0 * 1024.0);
+        self->_downloadControlsButton.hidden = NO;
+        [self->_downloadControlsButton setTitle:(self->_downloadManager.isPaused ? @"ดาวน์โหลดต่อ / ยกเลิก" : @"พัก / ยกเลิกดาวน์โหลด") forState:UIControlStateNormal];
         if (expected > 0) {
             double percent = 100.0 * double(received) / double(expected);
             self->_status.text = [NSString stringWithFormat:@"กำลังดาวน์โหลด PES 2017\n%.1f%%  ·  %.2f / %.2f GB\nความเร็ว %.2f MB/s",
@@ -833,9 +849,11 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     } completion:^(NSURL* fileURL, NSString* sha256, NSError* error) {
         if (error || !fileURL) {
             self->_status.text = [NSString stringWithFormat:@"ดาวน์โหลดไม่สำเร็จ\n%@", error.localizedDescription ?: @"ไม่พบไฟล์ที่ดาวน์โหลด"];
+            self->_downloadControlsButton.hidden = YES;
             self->_status.hidden = NO;
             return;
         }
+        self->_downloadControlsButton.hidden = YES;
         self->_status.text = [NSString stringWithFormat:@"ดาวน์โหลดเสร็จแล้ว · SHA-256\n%@\nกำลังตรวจสอบและติดตั้งเกม…", sha256];
         self->_status.hidden = NO;
         g_installFailed.store(false);
@@ -862,6 +880,39 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
             });
         }).detach();
     }];
+}
+
+- (void)showDownloadControls
+{
+    if (!_downloadManager) return;
+    UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"ควบคุมการดาวน์โหลด"
+        message:(_downloadManager.isPaused ? @"ดาวน์โหลดถูกพักไว้" : @"กำลังดาวน์โหลด PES 2017")
+        preferredStyle:UIAlertControllerStyleActionSheet];
+    if (_downloadManager.isPaused) {
+        [alert addAction:[UIAlertAction actionWithTitle:@"ดาวน์โหลดต่อ" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
+            [self->_downloadManager resume];
+            if (self->_downloadManager.isRunning) {
+                self->_status.text = @"กำลังดาวน์โหลดต่อ…";
+                [self->_downloadControlsButton setTitle:@"พัก / ยกเลิกดาวน์โหลด" forState:UIControlStateNormal];
+            } else {
+                self->_status.text = @"ไม่สามารถดาวน์โหลดต่อได้ ข้อมูล Resume อาจหมดอายุหรือเซิร์ฟเวอร์ไม่รองรับ";
+            }
+        }]];
+    } else if (_downloadManager.isRunning) {
+        [alert addAction:[UIAlertAction actionWithTitle:@"พักดาวน์โหลด" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
+            [self->_downloadManager pause];
+            self->_status.text = @"กำลังพักดาวน์โหลด…";
+            [self->_downloadControlsButton setTitle:@"ดาวน์โหลดต่อ / ยกเลิก" forState:UIControlStateNormal];
+        }]];
+    }
+    [alert addAction:[UIAlertAction actionWithTitle:@"ยกเลิกดาวน์โหลด" style:UIAlertActionStyleDestructive handler:^(UIAlertAction*) {
+        [self->_downloadManager cancel];
+        self->_downloadControlsButton.hidden = YES;
+        self->_status.text = @"ยกเลิกการดาวน์โหลดแล้ว";
+        self->_status.hidden = NO;
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"ปิด" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
 - (void)showLauncherSettings
