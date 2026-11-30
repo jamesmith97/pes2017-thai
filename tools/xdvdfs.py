@@ -52,8 +52,8 @@ class XDvdFs:
             seen.add(off)
             p = off * 4
             left, right, start, fsize, attr, nlen = struct.unpack_from("<HHIIBB", data, p)
-            if left == 0xFFFF:
-                continue
+            # 0xFFFF means there is no child at that side; it does not
+            # invalidate this directory entry. Leaf files still need extraction.
             if p + 14 + nlen > len(data):
                 continue
             raw_name = data[p + 14 : p + 14 + nlen].decode("latin-1", errors="replace")
@@ -61,9 +61,9 @@ class XDvdFs:
             name = raw_name.replace("/", "_").replace("\\", "_")
             if name in (".", "..") or not name:
                 continue
-            if left:
+            if left != 0xFFFF:
                 stack.append(left)
-            if right:
+            if right != 0xFFFF:
                 stack.append(right)
             full = prefix + name
             if attr & 0x10:  # directory
