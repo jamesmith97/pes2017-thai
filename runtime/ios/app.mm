@@ -822,7 +822,13 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         [alert addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault
             handler:^(UIAlertAction*) {
                 [defaults setObject:value forKey:key];
-                if (![key isEqualToString:@"quality_preset"])
+                // Only changes that alter the graphics profile make it Custom.
+                // HUD-only options (FPS display/position) must not discard Low/Medium/High.
+                NSSet<NSString*>* profileKeys = [NSSet setWithArray:@[
+                    @"resolution", @"aa_level", @"dynamic_res", @"crowd", @"aniso",
+                    @"astc", @"framerate"
+                ]];
+                if ([profileKeys containsObject:key])
                     [defaults setObject:@"custom" forKey:@"quality_preset"];
                 ApplyUserSettings();
                 if ([key isEqualToString:@"show_fps"]) {
