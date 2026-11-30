@@ -1368,8 +1368,12 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
             [_game bringSubviewToFront:_status];
             return;
         }
-        _launcher.hidden = YES;
-        _touch.hidden = NO;
+        // Keep the launcher visible while the renderer boots. Hiding it here
+        // exposed the CAMetalLayer's black clear colour whenever Vulkan/XEX
+        // startup stalled, leaving the player with no feedback and no way back.
+        // The first confirmed presenter status ("Running on ...") hides it in tick().
+        _launcher.hidden = NO;
+        _touch.hidden = YES;
         _chooseISO.hidden = YES;
         [_waitForFiles invalidate];
         _waitForFiles = nil;
@@ -1472,11 +1476,20 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     const std::string status = android::Status();
     if (status.rfind("Running on", 0) == 0)
     {
+        // Only reveal the game after the presenter confirms a live Vulkan
+        // surface. A successful pthread_create is not proof that a frame exists.
+        _launcher.hidden = YES;
+        _touch.hidden = NO;
         _status.hidden = YES;
         _statusGone = true;
+        LOGI("ios: first presenter-ready status received; launcher dismissed");
     }
     else if (!status.empty())
+    {
+        _status.hidden = NO;
         _status.text = [NSString stringWithUTF8String:status.c_str()];
+        [_game bringSubviewToFront:_status];
+    }
 }
 
 - (void)pollControllers
