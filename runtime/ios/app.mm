@@ -196,7 +196,7 @@ namespace
         NSUserDefaults* d = NSUserDefaults.standardUserDefaults;
         // Clear optional switches so repeated launcher edits cannot leave stale runtime values.
         const char* optionalKeys[] = { "PES17_UPSCALER", "PES17_SCALE", "PES17_FPS_LIMIT",
-                                         "PES17_FRAMEGEN", "PES17_DYNAMIC_SCALE", "PES17_NO_CROWD",
+                                         "PES17_DYNAMIC_SCALE", "PES17_NO_CROWD",
                                          "PES17_NO_MSAA", "PES17_MSAA", "PES17_BC_ASTC",
                                          "PES17_TEXTURE_STORE", "PES17_TEXTURE_STORE_MB", "PES17_ASPECT" };
         for (const char* key : optionalKeys) unsetenv(key);
@@ -319,11 +319,6 @@ namespace
         NSString* rate = [d stringForKey:@"framerate"] ?: @"60";
         if ([rate isEqualToString:@"30"])
             setenv("PES17_FPS_LIMIT", "30", 0);
-        else if ([rate isEqualToString:@"framegen"])
-        {
-            setenv("PES17_FPS_LIMIT", "30", 0);
-            setenv("PES17_FRAMEGEN", "1", 0);
-        }
 
         // Thermal state is a system-wide signal, not a temperature reading.
         // Renderer settings are read at startup, so this is a launch-time fallback.
@@ -791,7 +786,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
                 @{@"title":@"กำหนดเอง", @"value":@"custom"}]},
             @{@"key":@"framerate", @"title":@"จำกัด FPS", @"options":@[
                 @{@"title":@"60 FPS", @"value":@"60"}, @{@"title":@"30 FPS", @"value":@"30"},
-                @{@"title":@"30 FPS + Frame Generation", @"value":@"framegen"}]},
+                @{@"title":@"30 FPS", @"value":@"30"}]},
             @{@"key":@"show_fps", @"title":@"แสดง FPS", @"options":@[
                 @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]},
             @{@"key":@"fps_top_right", @"title":@"ตำแหน่งตัวเลข FPS", @"options":@[
