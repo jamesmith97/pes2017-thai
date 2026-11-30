@@ -832,13 +832,20 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     {
         std::lock_guard lock(g_installLock);
         _launcher.hidden = NO; _touch.hidden = YES; _chooseISO.hidden = YES;
+        _status.hidden = NO;
         _status.text = [NSString stringWithUTF8String:g_installText.c_str()];
+        [_game bringSubviewToFront:_status];
         return;
     }
     if (g_installing.load())
     {
         std::lock_guard lock(g_installLock);
+        // Keep installation status visible instead of exposing the home screen.
+        _launcher.hidden = YES;
+        _touch.hidden = YES;
+        _status.hidden = NO;
         _status.text = [NSString stringWithUTF8String:g_installText.c_str()];
+        [_game bringSubviewToFront:_status];
         return;
     }
     const std::string image = FindDiscImage();
@@ -849,6 +856,11 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
             std::lock_guard lock(g_installLock);
             g_installText = ios::l10n::T(ios::l10n::msg::kInstalling);
         }
+        _launcher.hidden = YES;
+        _touch.hidden = YES;
+        _status.hidden = NO;
+        _status.text = ios::l10n::Tr(ios::l10n::msg::kInstalling);
+        [_game bringSubviewToFront:_status];
         if (!_waitForFiles)
             _waitForFiles = [NSTimer scheduledTimerWithTimeInterval:0.5 target:self
                                                            selector:@selector(startWhenFilesAreThere)
