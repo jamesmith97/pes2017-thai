@@ -16,6 +16,7 @@ static constexpr uint64_t kMaximumDownloadBytes = 20ull * 1024ull * 1024ull * 10
 @property(nonatomic, copy) PESDownloadProgress progressBlock;
 @property(nonatomic, copy) PESDownloadCompletion completionBlock;
 @property(nonatomic, strong) NSURL *destination;
+@property(nonatomic) BOOL paused;
 @property(nonatomic) CFAbsoluteTime lastSampleTime;
 @property(nonatomic) int64_t lastSampleBytes;
 @property(nonatomic, readwrite, getter=isRunning) BOOL running;
@@ -78,7 +79,13 @@ static constexpr uint64_t kMaximumDownloadBytes = 20ull * 1024ull * 1024ull * 10
     self.lastSampleTime = CFAbsoluteTimeGetCurrent();
     self.lastSampleBytes = 0;
     self.running = YES;
-    self.task = [self.session downloadTaskWithURL:url];
+    NSURL *resumeURL = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"pes17-download.resume"]];
+    NSData *resumeData = [NSData dataWithContentsOfURL:resumeURL];
+    if (resumeData.length) {
+        self.task = [self.session downloadTaskWithResumeData:resumeData];
+        [NSFileManager.defaultManager removeItemAtURL:resumeURL error:nil];
+    } else self.task = [self.session downloadTaskWithURL:url];
+    self.paused = NO;
     [self.task resume];
 }
 
@@ -92,13 +99,28 @@ static constexpr uint64_t kMaximumDownloadBytes = 20ull * 1024ull * 1024ull * 10
             [resumeData writeToURL:resumeURL atomically:YES];
         }
         self.running = NO;
+        self.paused = resumeData.length > 0;
+        self.task = nil;
     }];
+}
+
+- (void)resume {
+    if (!self.paused || self.running) return;
+    NSURL *resumeURL = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"pes17-download.resume"]];
+    NSData *resumeData = [NSData dataWithContentsOfURL:resumeURL];
+    if (!resumeData.length) return;
+    self.running = YES;
+    self.paused = NO;
+    self.task = [self.session downloadTaskWithResumeData:resumeData];
+    [NSFileManager.defaultManager removeItemAtURL:resumeURL error:nil];
+    [self.task resume];
 }
 
 - (void)cancel {
     [self.task cancel];
     self.task = nil;
     self.running = NO;
+    self.paused = NO;
     if (self.session) [self.session invalidateAndCancel];
     self.session = nil;
     NSURL *resume = [NSURL fileURLWithPath:[NSTemporaryDirectory()
@@ -112,6 +134,7 @@ static constexpr uint64_t kMaximumDownloadBytes = 20ull * 1024ull * 1024ull * 10
     if (totalBytesExpectedToWrite > (int64_t)kMaximumDownloadBytes ||
         totalBytesWritten > (int64_t)kMaximumDownloadBytes) {
         [downloadTask cancel];
+        [self finish:nil digest:nil error:[self error:8 text:@"ไฟล์มีขนาดเกินขีดจำกัด 20 GB"]];
         return;
     }
     CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
@@ -180,6 +203,7 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLReques
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task
  didCompleteWithError:(NSError *)error {
     if (error && error.code != NSURLErrorCancelled) [self finish:nil digest:nil error:error];
+    else if (error && !self.paused && self.completionBlock) [self finish:nil digest:nil error:[self error:9 text:@"ดาวน์โหลดถูกยกเลิก"]];
 }
 
 - (void)finish:(NSURL *)url digest:(NSString *)digest error:(NSError *)error {
