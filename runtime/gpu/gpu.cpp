@@ -311,7 +311,7 @@ void gpu::Initialise()
 #endif
     // Eagerly, not on the first draw: a renderer that comes up on the first
     // bind reports the whole opening burst as failures.
-    if (Rendering())
+    if (Rendering() && presenterStarted)
     {
 #if defined(PES17_ANDROID) && defined(PES17_IOS)
         const auto rendererStarted = std::chrono::steady_clock::now();
