@@ -76,6 +76,15 @@ download_file() {
             -o download.bin \
             "https://api.onedrive.com/v1.0/shares/u!${encoded}/root/content"
 
+    elif [[ "$GAME_URL" == *github.com/*/releases/download/* ]]; then
+        echo "Downloading private GitHub Release asset..."
+        : "${GITHUB_RELEASE_TOKEN:?Set PES_GAME_RELEASE_TOKEN with read access to the private game-release repository}"
+        curl -fL --retry 4 --retry-all-errors \
+            --connect-timeout 30 \
+            -H "Authorization: Bearer $GITHUB_RELEASE_TOKEN" \
+            -H "Accept: application/octet-stream" \
+            -o download.bin "$GAME_URL"
+
     elif [[ "$GAME_URL" == *gofile.io/d/* || "$GAME_URL" == *gofile.io/file/* ]]; then
         echo "Resolving GoFile share link through the authenticated GoFile API..."
 
