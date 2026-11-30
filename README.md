@@ -187,8 +187,9 @@ Two layouts, switched with the **PAD / GEST** button at the top:
 
 ## Settings
 
-Everything is in the iPhone's **Settings app → PES 2017**. Settings are read when the game starts:
-**close the app fully** (swipe it away) and reopen it after changing anything.
+**Display, graphics and performance** can be changed directly from **Launcher → Settings** before you start a match. The choices are saved and applied to the game Runtime before its first frame. This includes resolution (Performance / Native 720p / Sharp with FSR), widescreen, anti-aliasing, dynamic resolution, crowd, texture filtering, FSR sharpness, colour, brightness, ball size, compressed textures, FPS limit and CPU power mode.
+
+The more detailed **touch-control** options (button mapping, swipe actions, gesture timing, joystick and button layout) remain in the iPhone's **Settings app → PES 2017**. Changes made there are read when the app starts, so close the app fully (swipe it away) and reopen it after changing those options.
 
 ### Picture
 
