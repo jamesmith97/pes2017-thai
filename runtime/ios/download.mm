@@ -126,24 +126,38 @@ static constexpr uint64_t kMaximumDownloadBytes = 20ull * 1024ull * 1024ull * 10
 }
 - (void)pause {
     NSURLSessionDownloadTask *task = self.task;
-    if (!task) return;
+    if (!task || !self.running || self.paused) return;
+    // Mark the task paused before asking NSURLSession for resume data so its
+    // cancellation callback cannot be mistaken for a user cancellation.
+    self.paused = YES;
     [task cancelByProducingResumeData:^(NSData *resumeData) {
-        if (resumeData.length) {
-            NSURL *resumeURL = [NSURL fileURLWithPath:[NSTemporaryDirectory()
-                stringByAppendingPathComponent:@"pes17-download.resume"]];
-            [resumeData writeToURL:resumeURL atomically:YES];
+        if (task != self.task) return;
+        NSURL *resumeURL = [NSURL fileURLWithPath:[NSTemporaryDirectory()
+            stringByAppendingPathComponent:@"pes17-download.resume"]];
+        NSError *writeError = nil;
+        if (resumeData.length && [resumeData writeToURL:resumeURL options:NSDataWritingAtomic error:&writeError]) {
+            self.running = NO;
+            self.paused = YES;
+            self.task = nil;
+        } else {
+            self.running = NO;
+            self.paused = NO;
+            self.task = nil;
+            NSError *error = writeError ?: [self error:11 text:@"เซิร์ฟเวอร์ไม่รองรับการพักดาวน์โหลด หรือไม่สามารถบันทึกข้อมูล Resume ได้"];
+            [self finish:nil digest:nil error:error];
         }
-        self.running = NO;
-        self.paused = resumeData.length > 0;
-        self.task = nil;
     }];
 }
 
 - (void)resume {
-    if (!self.paused || self.running) return;
+    if (!self.paused || self.running || !self.session) return;
     NSURL *resumeURL = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"pes17-download.resume"]];
     NSData *resumeData = [NSData dataWithContentsOfURL:resumeURL];
-    if (!resumeData.length) return;
+    if (!resumeData.length) {
+        self.paused = NO;
+        [self finish:nil digest:nil error:[self error:12 text:@"ไม่พบข้อมูลดาวน์โหลดต่อ ข้อมูล Resume อาจหมดอายุแล้ว"]];
+        return;
+    }
     self.running = YES;
     self.paused = NO;
     self.task = [self.session downloadTaskWithResumeData:resumeData];
