@@ -130,6 +130,11 @@ namespace
     // PLAY until at least one non-empty CPK archive is present as well.
     bool IsGameInstalled()
     {
+        // A previous install may have stopped halfway through. The installer
+        // leaves this guard until all XEX/CPK files have been committed.
+        const std::string guard = g_gameFolder + "/.installing";
+        if (access(guard.c_str(), F_OK) == 0) return false;
+
         const std::string xex = g_gameFolder + "/default.xex";
         struct stat info{};
         if (stat(xex.c_str(), &info) != 0 || !S_ISREG(info.st_mode) || info.st_size <= 0)
@@ -996,6 +1001,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         return;
     }
     g_selectedDiscImage = destination.UTF8String ?: "";
+    // A newly selected image is an explicit retry after an earlier failure.
+    g_installFailed.store(false);
     _status.text = [NSString stringWithFormat:@"เลือกไฟล์แล้ว: %@\nกำลังเตรียมติดตั้งเกม…", source.lastPathComponent];
     _status.hidden = NO;
     [_game bringSubviewToFront:_status];
