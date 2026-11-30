@@ -15,6 +15,7 @@
 #include <thread>
 #include <mutex>
 #include <algorithm>
+#include <limits>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -301,6 +302,11 @@ namespace
                 }
                 if (match) continue;
             }
+            if (file->size > std::numeric_limits<uint64_t>::max() - needed)
+            {
+                error = "The disc file sizes exceed the supported install size.";
+                return false;
+            }
             copy.push_back(file);
             needed += file->size;
         }
@@ -376,6 +382,7 @@ namespace
                 progress.done += take;
             }
             out.close();
+            if (!out) { error = "Could not finish writing " + Utf8(fs::absolute(partial)) + " (disk full?)."; return false; }
             fs::rename(partial, to, ec);
             if (ec) { error = "Cannot rename " + Utf8(partial) + ": " + ec.message(); return false; }
             cleaner.disarmed = true;
