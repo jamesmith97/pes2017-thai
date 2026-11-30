@@ -89,6 +89,8 @@ namespace
     // build was made from. The image is kept afterwards.
     std::atomic<bool> g_installing{ false };
     std::atomic<bool> g_installFailed{ false };
+    // Prefer the exact disc image the player just selected over older imports.
+    std::string g_selectedDiscImage;
     std::mutex g_installLock;
     std::string g_installText;
 
@@ -107,6 +109,8 @@ namespace
     // A disc image the player copied in: Documents or Documents/game, any name.
     std::string FindDiscImage()
     {
+        if (!g_selectedDiscImage.empty() && access(g_selectedDiscImage.c_str(), F_OK) == 0)
+            return g_selectedDiscImage;
         for (const std::string& folder : { g_paths.external, g_gameFolder })
         {
             NSArray<NSString*>* names = [[NSFileManager defaultManager]
@@ -968,6 +972,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         [_game bringSubviewToFront:_status];
         return;
     }
+    g_selectedDiscImage = destination.UTF8String ?: "";
     _status.text = [NSString stringWithFormat:@"เลือกไฟล์แล้ว: %@\nกำลังเตรียมติดตั้งเกม…", source.lastPathComponent];
     _status.hidden = NO;
     [_game bringSubviewToFront:_status];
