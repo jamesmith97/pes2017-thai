@@ -785,8 +785,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
                 @{@"title":@"สูง · เน้นภาพสวย", @"value":@"high"},
                 @{@"title":@"กำหนดเอง", @"value":@"custom"}]},
             @{@"key":@"framerate", @"title":@"จำกัด FPS", @"options":@[
-                @{@"title":@"60 FPS", @"value":@"60"}, @{@"title":@"30 FPS", @"value":@"30"},
-                @{@"title":@"30 FPS", @"value":@"30"}]},
+                @{@"title":@"60 FPS", @"value":@"60"}, @{@"title":@"30 FPS", @"value":@"30"}]},
             @{@"key":@"show_fps", @"title":@"แสดง FPS", @"options":@[
                 @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]},
             @{@"key":@"fps_top_right", @"title":@"ตำแหน่งตัวเลข FPS", @"options":@[
