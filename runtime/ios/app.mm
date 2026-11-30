@@ -469,7 +469,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     // 60 Hz: the title's pacing is the console's, a frame a 60 Hz blank. The
     // Info.plist no longer opts in to ProMotion's 120 Hz, so the panel runs at
     // 60 for this app; the presenter is told so even where the screen could go
-    // higher, and frame generation's half rate is then a clean 30.
+    // higher, and the 30 FPS cap gives the renderer a longer frame budget.
     const double most = double(UIScreen.mainScreen.maximumFramesPerSecond);
     const double hz = most > 0 ? std::min(most, 60.0) : 60.0;
     ios::detail::SetLayer((__bridge void*)layer, uint32_t(size.width), uint32_t(size.height), hz);
