@@ -579,6 +579,15 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     UIButton* _filesButton;
     PESDownloadManager* _downloadManager;
     UIButton* _downloadControlsButton;
+    UIButton* _aboutButton;
+    UIView* _downloadPanel;
+    UIButton* _downloadMainButton;
+    UIButton* _downloadURLButton;
+    UIProgressView* _downloadProgress;
+    UILabel* _downloadInfo;
+    UIButton* _pauseButton;
+    UIButton* _resumeButton;
+    UIButton* _cancelButton;
 }
 
 - (void)loadView
@@ -592,11 +601,9 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _touch.hidden = YES;
     [_game addSubview:_touch];
 
-    // Full-bleed poster launcher. Use the poster PNG bundled from runtime/ios;
-    // the dark/red fallback remains usable if the optional artwork is absent.
     _launcher = [[UIView alloc] initWithFrame:_game.bounds];
     _launcher.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    _launcher.backgroundColor = [UIColor colorWithRed:0.035 green:0.015 blue:0.025 alpha:1.0];
+    _launcher.backgroundColor = [UIColor colorWithRed:0.015 green:0.025 blue:0.055 alpha:1];
     [_game addSubview:_launcher];
 
     NSString* posterPath = [[NSBundle mainBundle] pathForResource:@"pes2017-launcher" ofType:@"jpg"];
@@ -611,89 +618,136 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 
     _posterShade = [[UIView alloc] initWithFrame:_launcher.bounds];
     _posterShade.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    // Keep the poster visible; 0.98 made the overlay almost fully opaque.
-    _posterShade.backgroundColor = [UIColor colorWithRed:0.015 green:0.008 blue:0.018 alpha:0.08];
+    _posterShade.backgroundColor = [UIColor colorWithWhite:0 alpha:0.30];
     [_launcher addSubview:_posterShade];
-
-    UIView* accent = [[UIView alloc] initWithFrame:CGRectZero];
-    accent.backgroundColor = [UIColor colorWithRed:0.88 green:0.025 blue:0.075 alpha:1.0];
-    accent.tag = 1701;
-    [_launcher addSubview:accent];
 
     _brand = [[UILabel alloc] initWithFrame:CGRectZero];
     _brand.text = @"PES 2017";
     _brand.textColor = UIColor.whiteColor;
-    _brand.font = [UIFont systemFontOfSize:48 weight:UIFontWeightBlack];
+    _brand.font = [UIFont systemFontOfSize:38 weight:UIFontWeightBlack];
     _brand.adjustsFontSizeToFitWidth = YES;
-    _brand.minimumScaleFactor = 0.7;
+    _brand.minimumScaleFactor = 0.65;
     [_launcher addSubview:_brand];
 
     UILabel* subtitle = [[UILabel alloc] initWithFrame:CGRectZero];
     subtitle.text = @"PRO EVOLUTION SOCCER";
-    subtitle.textColor = [UIColor colorWithWhite:0.72 alpha:1.0];
-    subtitle.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
+    subtitle.textColor = UIColor.whiteColor;
+    subtitle.font = [UIFont systemFontOfSize:12 weight:UIFontWeightBold];
     subtitle.tag = 1702;
     [_launcher addSubview:subtitle];
 
-    _playButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    [_playButton setTitle:@"เริ่มเกม" forState:UIControlStateNormal];
-    [_playButton addTarget:self action:@selector(playGame) forControlEvents:UIControlEventTouchUpInside];
-    [_playButton addTarget:self action:@selector(launcherButtonDown:) forControlEvents:UIControlEventTouchDown];
-    [_playButton addTarget:self action:@selector(launcherButtonUp:) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
-    [self styleLauncherButton:_playButton primary:YES];
-    [_launcher addSubview:_playButton];
-
-    _settingsButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    [_settingsButton setTitle:@"การตั้งค่า" forState:UIControlStateNormal];
-    [_settingsButton addTarget:self action:@selector(showLauncherSettings) forControlEvents:UIControlEventTouchUpInside];
-    [_settingsButton addTarget:self action:@selector(launcherButtonDown:) forControlEvents:UIControlEventTouchDown];
-    [_settingsButton addTarget:self action:@selector(launcherButtonUp:) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
-    [self styleLauncherButton:_settingsButton primary:NO];
-    [_launcher addSubview:_settingsButton];
+    UILabel* version = [[UILabel alloc] initWithFrame:CGRectZero];
+    version.text = @"●  JPC Launcher v1.3.1 (Thai)   ·   iOS";
+    version.textColor = UIColor.whiteColor;
+    version.font = [UIFont systemFontOfSize:11 weight:UIFontWeightSemibold];
+    version.textAlignment = NSTextAlignmentRight;
+    version.tag = 1703;
+    [_launcher addSubview:version];
 
     _filesButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    [_filesButton setTitle:@"จัดการไฟล์เกม" forState:UIControlStateNormal];
+    [_filesButton setTitle:@"▱  จัดการไฟล์เกม" forState:UIControlStateNormal];
     [_filesButton addTarget:self action:@selector(showGameManager) forControlEvents:UIControlEventTouchUpInside];
-    [_filesButton addTarget:self action:@selector(launcherButtonDown:) forControlEvents:UIControlEventTouchDown];
-    [_filesButton addTarget:self action:@selector(launcherButtonUp:) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
     [self styleLauncherButton:_filesButton primary:NO];
     [_launcher addSubview:_filesButton];
 
-    // MOD/PATCH is available inside Game Manager only; never show a fourth launcher button.
+    _settingsButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_settingsButton setTitle:@"⚙  ตั้งค่า" forState:UIControlStateNormal];
+    [_settingsButton addTarget:self action:@selector(showLauncherSettings) forControlEvents:UIControlEventTouchUpInside];
+    [self styleLauncherButton:_settingsButton primary:NO];
+    [_launcher addSubview:_settingsButton];
+
+    _aboutButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_aboutButton setTitle:@"ⓘ  เกี่ยวกับ" forState:UIControlStateNormal];
+    [_aboutButton addTarget:self action:@selector(showAbout) forControlEvents:UIControlEventTouchUpInside];
+    [self styleLauncherButton:_aboutButton primary:NO];
+    [_launcher addSubview:_aboutButton];
+
+    _playButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_playButton setTitle:@"▶  PLAY GAME" forState:UIControlStateNormal];
+    [_playButton addTarget:self action:@selector(playGame) forControlEvents:UIControlEventTouchUpInside];
+    [self styleLauncherButton:_playButton primary:YES];
+    [_launcher addSubview:_playButton];
+
+    _downloadPanel = [[UIView alloc] initWithFrame:CGRectZero];
+    _downloadPanel.backgroundColor = [UIColor colorWithRed:0.015 green:0.035 blue:0.075 alpha:0.94];
+    _downloadPanel.layer.cornerRadius = 14;
+    _downloadPanel.layer.borderWidth = 1.2;
+    _downloadPanel.layer.borderColor = [UIColor colorWithRed:0.10 green:0.55 blue:0.95 alpha:0.85].CGColor;
+    [_launcher addSubview:_downloadPanel];
+
+    UILabel* gameTitle = [[UILabel alloc] initWithFrame:CGRectZero];
+    gameTitle.text = @"PES 2017 (Xbox 360 ISO)";
+    gameTitle.textColor = UIColor.whiteColor;
+    gameTitle.font = [UIFont systemFontOfSize:17 weight:UIFontWeightBold];
+    gameTitle.tag = 1710;
+    [_downloadPanel addSubview:gameTitle];
+
+    _downloadInfo = [[UILabel alloc] initWithFrame:CGRectZero];
+    _downloadInfo.text = @"รูปแบบ: ISO   ·   ภาษา: ไทย / English   ·   iOS Native Port";
+    _downloadInfo.textColor = [UIColor colorWithWhite:0.88 alpha:1];
+    _downloadInfo.font = [UIFont systemFontOfSize:11 weight:UIFontWeightMedium];
+    _downloadInfo.numberOfLines = 2;
+    [_downloadPanel addSubview:_downloadInfo];
+
+    _downloadMainButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_downloadMainButton setTitle:@"⬇  ดาวน์โหลดเกม (ลิงก์หลัก) · Google Drive" forState:UIControlStateNormal];
+    [_downloadMainButton addTarget:self action:@selector(downloadMainGame) forControlEvents:UIControlEventTouchUpInside];
+    [self styleLauncherButton:_downloadMainButton primary:YES];
+    _downloadMainButton.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightBold];
+    [_downloadPanel addSubview:_downloadMainButton];
+
+    _downloadURLButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_downloadURLButton setTitle:@"↗  ดาวน์โหลดด้วย URL ของคุณ" forState:UIControlStateNormal];
+    [_downloadURLButton addTarget:self action:@selector(downloadCustomURL) forControlEvents:UIControlEventTouchUpInside];
+    [self styleLauncherButton:_downloadURLButton primary:NO];
+    _downloadURLButton.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+    [_downloadPanel addSubview:_downloadURLButton];
+
+    _status = [[UILabel alloc] initWithFrame:CGRectZero];
+    _status.numberOfLines = 2;
+    _status.textColor = UIColor.whiteColor;
+    _status.font = [UIFont systemFontOfSize:11 weight:UIFontWeightMedium];
+    _status.text = @"สถานะ: พร้อมดาวน์โหลด";
+    [_downloadPanel addSubview:_status];
+
+    _downloadProgress = [[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleDefault];
+    _downloadProgress.progressTintColor = [UIColor colorWithRed:0.05 green:0.62 blue:1 alpha:1];
+    _downloadProgress.trackTintColor = [UIColor colorWithWhite:0.35 alpha:1];
+    _downloadProgress.progress = 0;
+    [_downloadPanel addSubview:_downloadProgress];
+
+    _pauseButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_pauseButton setTitle:@"Ⅱ พัก" forState:UIControlStateNormal];
+    [_pauseButton addTarget:self action:@selector(pauseGameDownload) forControlEvents:UIControlEventTouchUpInside];
+    [self styleLauncherButton:_pauseButton primary:NO];
+    [_downloadPanel addSubview:_pauseButton];
+
+    _resumeButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_resumeButton setTitle:@"▶ ต่อ" forState:UIControlStateNormal];
+    [_resumeButton addTarget:self action:@selector(resumeGameDownload) forControlEvents:UIControlEventTouchUpInside];
+    [self styleLauncherButton:_resumeButton primary:NO];
+    [_downloadPanel addSubview:_resumeButton];
+
+    _cancelButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_cancelButton setTitle:@"✕ ยกเลิก" forState:UIControlStateNormal];
+    [_cancelButton addTarget:self action:@selector(cancelGameDownload) forControlEvents:UIControlEventTouchUpInside];
+    [self styleLauncherButton:_cancelButton primary:YES];
+    [_downloadPanel addSubview:_cancelButton];
+
+    _downloadControlsButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    _downloadControlsButton.hidden = YES;
+
+    _chooseISO = [UIButton buttonWithType:UIButtonTypeSystem];
+    _chooseISO.hidden = YES;
     _modsButton = [UIButton buttonWithType:UIButtonTypeSystem];
     _modsButton.hidden = YES;
 
-    _status = [[UILabel alloc] initWithFrame:CGRectInset(_game.bounds, 40, 40)];
-    _status.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    _status.numberOfLines = 0;
-    _status.textAlignment = NSTextAlignmentCenter;
-    _status.hidden = YES;
-    _status.textColor = UIColor.whiteColor;
-    _status.font = [UIFont systemFontOfSize:17];
-    _status.userInteractionEnabled = NO;
-    [_game addSubview:_status];
-
-    _downloadControlsButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    [_downloadControlsButton setTitle:@"ควบคุมการดาวน์โหลด" forState:UIControlStateNormal];
-    [_downloadControlsButton setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-    _downloadControlsButton.backgroundColor = [UIColor colorWithRed:0.55 green:0.015 blue:0.04 alpha:0.96];
-    _downloadControlsButton.layer.cornerRadius = 9;
-    _downloadControlsButton.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightBold];
-    _downloadControlsButton.hidden = YES;
-    [_downloadControlsButton addTarget:self action:@selector(showDownloadControls) forControlEvents:UIControlEventTouchUpInside];
-    [_game addSubview:_downloadControlsButton];
-
-    // ISO import is intentionally nested under Game Manager, not shown on the home screen.
-    _chooseISO = [UIButton buttonWithType:UIButtonTypeSystem];
-    _chooseISO.hidden = YES;
-
-    if ([NSUserDefaults.standardUserDefaults boolForKey:@"show_fps"])
-    {
+    if ([NSUserDefaults.standardUserDefaults boolForKey:@"show_fps"]) {
         _fps = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, 74, 22)];
         _fps.font = [UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightBold];
         _fps.textColor = UIColor.whiteColor;
         _fps.textAlignment = NSTextAlignmentCenter;
-        _fps.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.45];
+        _fps.backgroundColor = [UIColor colorWithWhite:0 alpha:0.45];
         _fps.layer.cornerRadius = 6;
         _fps.layer.masksToBounds = YES;
         _fps.userInteractionEnabled = NO;
@@ -704,30 +758,61 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 - (void)viewDidLayoutSubviews
 {
     [super viewDidLayoutSubviews];
+    const CGRect bounds = _launcher.bounds;
+    const CGFloat w = CGRectGetWidth(bounds), h = CGRectGetHeight(bounds);
     const UIEdgeInsets safe = self.view.safeAreaInsets;
-    const BOOL right = [NSUserDefaults.standardUserDefaults boolForKey:@"fps_top_right"];
-    _fps.frame = CGRectMake(right ? CGRectGetWidth(self.view.bounds) - safe.right - 82 : safe.left + 8,
+    const CGFloat left = MAX(12, safe.left + 8);
+    const CGFloat right = MAX(12, safe.right + 8);
+    const CGFloat usableW = MAX(1, w - left - right);
+    const BOOL compact = h < 360 || w < 650;
+
+    _fps.frame = CGRectMake([NSUserDefaults.standardUserDefaults boolForKey:@"fps_top_right"] ? w - safe.right - 82 : safe.left + 8,
                             safe.top + 6, 74, 22);
-    const CGFloat w = CGRectGetWidth(_launcher.bounds), h = CGRectGetHeight(_launcher.bounds);
-    UIView* accent = [_launcher viewWithTag:1701];
-    accent.frame = CGRectMake(0, 0, w, 7);
-    _brand.frame = CGRectMake(w * 0.59, h * 0.13, w * 0.36, 62);
+    _poster.frame = bounds;
+    _posterShade.frame = bounds;
+
+    _brand.frame = CGRectMake(left + usableW * 0.02, safe.top + 10, usableW * 0.42, compact ? 38 : 48);
     UILabel* subtitle = (UILabel*)[_launcher viewWithTag:1702];
-    subtitle.frame = CGRectMake(w * 0.60, h * 0.13 + 62, w * 0.35, 24);
-    // Three-button layout matching the new stadium/football theme.
-    const CGFloat menuX = w * 0.52, menuW = MIN(500, w * 0.46), buttonH = MIN(66, h * 0.105);
-    const CGFloat top = h * 0.39, gap = MAX(14, h * 0.028), step = buttonH + gap;
-    _playButton.frame = CGRectMake(menuX, top, menuW, buttonH);
-    _settingsButton.frame = CGRectMake(menuX, top + step, menuW, buttonH);
-    _filesButton.frame = CGRectMake(menuX, top + step * 2, menuW, buttonH);
+    subtitle.frame = CGRectMake(left + usableW * 0.025, CGRectGetMaxY(_brand.frame) - 2, usableW * 0.40, 20);
+    UILabel* version = (UILabel*)[_launcher viewWithTag:1703];
+    version.frame = CGRectMake(w - right - usableW * 0.43, safe.top + 12, usableW * 0.43, 26);
+
+    const CGFloat headerBottom = MAX(CGRectGetMaxY(subtitle.frame), CGRectGetMaxY(version.frame));
+    const CGFloat menuTop = headerBottom + 12;
+    const CGFloat menuH = MIN(compact ? 48 : 60, MAX(42, h * 0.105));
+    const CGFloat gap = MAX(8, usableW * 0.012);
+    const CGFloat menuW = (usableW - gap * 2) / 3;
+    _filesButton.frame = CGRectMake(left, menuTop, menuW, menuH);
+    _settingsButton.frame = CGRectMake(left + menuW + gap, menuTop, menuW, menuH);
+    _aboutButton.frame = CGRectMake(left + (menuW + gap) * 2, menuTop, menuW, menuH);
+    _playButton.frame = CGRectMake(w - right - MIN(150, usableW * 0.25), safe.top + 48, MIN(150, usableW * 0.25), 32);
+
+    const CGFloat panelTop = menuTop + menuH + 12;
+    const CGFloat panelH = MAX(150, h - panelTop - MAX(10, safe.bottom + 8));
+    _downloadPanel.frame = CGRectMake(left, panelTop, usableW, panelH);
+
+    const CGFloat pad = compact ? 9 : 14;
+    const CGFloat innerW = usableW - pad * 2;
+    const CGFloat titleH = compact ? 22 : 27;
+    ((UILabel*)[_downloadPanel viewWithTag:1710]).frame = CGRectMake(pad, 8, innerW, titleH);
+    _downloadInfo.frame = CGRectMake(pad, 8 + titleH, innerW, compact ? 28 : 34);
+
+    const CGFloat controlsY = panelH - (compact ? 36 : 42) - 8;
+    const CGFloat controlGap = 7;
+    const CGFloat controlW = (innerW * 0.48 - controlGap * 2) / 3;
+    _pauseButton.frame = CGRectMake(pad + innerW - (controlW * 3 + controlGap * 2), controlsY, controlW, compact ? 30 : 36);
+    _resumeButton.frame = CGRectMake(CGRectGetMaxX(_pauseButton.frame) + controlGap, controlsY, controlW, compact ? 30 : 36);
+    _cancelButton.frame = CGRectMake(CGRectGetMaxX(_resumeButton.frame) + controlGap, controlsY, controlW, compact ? 30 : 36);
+
+    const CGFloat actionX = pad;
+    const CGFloat actionW = innerW * 0.48 - 6;
+    const CGFloat actionY = 8 + titleH + (compact ? 31 : 38);
+    _downloadMainButton.frame = CGRectMake(actionX, actionY, actionW, compact ? 38 : 46);
+    _downloadURLButton.frame = CGRectMake(actionX + actionW + 10, actionY, innerW - actionW - 10, compact ? 38 : 46);
+    _status.frame = CGRectMake(pad, actionY + (compact ? 42 : 51), innerW, compact ? 30 : 38);
+    _downloadProgress.frame = CGRectMake(pad, controlsY - 16, innerW, 8);
     _chooseISO.frame = CGRectZero;
     _modsButton.frame = CGRectZero;
-    _status.frame = CGRectMake(menuX, top + step * 3, menuW, 52);
-    _downloadControlsButton.frame = CGRectMake(menuX, top + step * 3 + 58, menuW, 42);
-    _poster.frame = _launcher.bounds;
-    _posterShade.frame = _launcher.bounds;
-    _brand.hidden = YES;
-    ((UILabel*)[_launcher viewWithTag:1702]).hidden = YES;
 }
 
 - (void)launcherButtonDown:(UIButton*)button
@@ -790,32 +875,6 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     NSString* detail = [NSString stringWithFormat:@"ตำแหน่ง: Documents/game\nสถานะ: %@\ndefault.xex: %@\nCPK: %lu ไฟล์\nnxeart: %@\nขนาดรวม: %.2f GB\n\n%@",
     (hasXex && cpk > 0 && hasNxeart) ? @"พบไฟล์หลัก" : @"ไฟล์เกมยังไม่ครบ", hasXex ? @"พบ" : @"ไม่พบ", (unsigned long)cpk, hasNxeart ? @"พบ" : @"ไม่พบ", double(total) / (1024.0 * 1024.0 * 1024.0), rows.count ? [rows componentsJoinedByString:@"\n"] : @"ยังไม่มีไฟล์เกมในโฟลเดอร์นี้"];
     UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"จัดการไฟล์เกม PES 2017" message:detail preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"DOWNLOAD GAME · ดาวน์โหลดเกม" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) { [self startGameDownload:[NSURL URLWithString:@"https://drive.google.com/uc?export=download&id=1lyfGeyiBoq0a06VzwfTPyKjZJOcR-37T"]]; }]];
-    [alert addAction:[UIAlertAction actionWithTitle:@"ดาวน์โหลดจาก URL ส่วนตัว" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
-        UIAlertController* input = [UIAlertController alertControllerWithTitle:@"ดาวน์โหลดจาก URL ส่วนตัว"
-            message:@"วางลิงก์ HTTPS ของไฟล์ ISO ที่ต้องการดาวน์โหลด" preferredStyle:UIAlertControllerStyleAlert];
-        [input addTextFieldWithConfigurationHandler:^(UITextField* field) {
-            field.placeholder = @"https://example.com/game.iso";
-            field.keyboardType = UIKeyboardTypeURL;
-            field.autocapitalizationType = UITextAutocapitalizationTypeNone;
-            field.autocorrectionType = UITextAutocorrectionTypeNo;
-            field.clearButtonMode = UITextFieldViewModeWhileEditing;
-        }];
-        [input addAction:[UIAlertAction actionWithTitle:@"ยกเลิก" style:UIAlertActionStyleCancel handler:nil]];
-        [input addAction:[UIAlertAction actionWithTitle:@"ดาวน์โหลด" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
-            NSString* raw = [input.textFields.firstObject.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-            NSURL* url = [NSURL URLWithString:raw];
-            if (!url || ![url.scheme.lowercaseString isEqualToString:@"https"] || !url.host.length) {
-                UIAlertController* error = [UIAlertController alertControllerWithTitle:@"URL ไม่ถูกต้อง"
-                    message:@"กรุณาใช้ลิงก์ HTTPS ที่มีชื่อโฮสต์ถูกต้อง" preferredStyle:UIAlertControllerStyleAlert];
-                [error addAction:[UIAlertAction actionWithTitle:@"ตกลง" style:UIAlertActionStyleDefault handler:nil]];
-                [self presentViewController:error animated:YES completion:nil];
-                return;
-            }
-            [self startGameDownload:url];
-        }]];
-        [self presentViewController:input animated:YES completion:nil];
-    }]];
     [alert addAction:[UIAlertAction actionWithTitle:@"นำเข้า / ติดตั้ง ISO" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) { [self chooseGameImage]; }]];
     [alert addAction:[UIAlertAction actionWithTitle:@"นำเข้า MOD / PATCH" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) { [self chooseMods]; }]];
     [alert addAction:[UIAlertAction actionWithTitle:@"ปิด" style:UIAlertActionStyleCancel handler:nil]];
@@ -823,6 +882,57 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 }
 
 
+
+- (void)downloadMainGame
+{
+    NSURL* url = [NSURL URLWithString:@"https://drive.google.com/uc?export=download&id=1lyfGeyiBoq0a06VzwfTPyKjZJOcR-37T"];
+    [self startGameDownload:url];
+}
+
+- (void)downloadCustomURL
+{
+    UIAlertController* input = [UIAlertController alertControllerWithTitle:@"ดาวน์โหลดจาก URL ส่วนตัว"
+        message:@"วางลิงก์ HTTPS ของไฟล์ ISO ที่ต้องการดาวน์โหลด" preferredStyle:UIAlertControllerStyleAlert];
+    [input addTextFieldWithConfigurationHandler:^(UITextField* field) {
+        field.placeholder = @"https://example.com/game.iso";
+        field.keyboardType = UIKeyboardTypeURL;
+        field.autocapitalizationType = UITextAutocapitalizationTypeNone;
+        field.autocorrectionType = UITextAutocorrectionTypeNo;
+        field.clearButtonMode = UITextFieldViewModeWhileEditing;
+    }];
+    [input addAction:[UIAlertAction actionWithTitle:@"ยกเลิก" style:UIAlertActionStyleCancel handler:nil]];
+    [input addAction:[UIAlertAction actionWithTitle:@"ดาวน์โหลด" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
+        NSString* raw = [input.textFields.firstObject.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        NSURL* url = [NSURL URLWithString:raw];
+        if (!url || ![url.scheme.lowercaseString isEqualToString:@"https"] || !url.host.length) {
+            UIAlertController* error = [UIAlertController alertControllerWithTitle:@"URL ไม่ถูกต้อง"
+                message:@"กรุณาใช้ลิงก์ HTTPS ที่มีชื่อโฮสต์ถูกต้อง" preferredStyle:UIAlertControllerStyleAlert];
+            [error addAction:[UIAlertAction actionWithTitle:@"ตกลง" style:UIAlertActionStyleDefault handler:nil]];
+            [self presentViewController:error animated:YES completion:nil];
+            return;
+        }
+        [self startGameDownload:url];
+    }]];
+    [self presentViewController:input animated:YES completion:nil];
+}
+
+- (void)pauseGameDownload { [_downloadManager pause]; }
+- (void)resumeGameDownload { [_downloadManager resume]; }
+- (void)cancelGameDownload
+{
+    [_downloadManager cancel];
+    _downloadProgress.progress = 0;
+    _status.text = @"ยกเลิกการดาวน์โหลดแล้ว";
+}
+
+- (void)showAbout
+{
+    UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"JPC Launcher v1.3.1 (Thai)"
+        message:@"PES 2017 · iOS Native Port\nจัดการไฟล์เกม ดาวน์โหลด ISO และนำเข้า MOD / PATCH"
+        preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"ปิด" style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
 
 - (void)startGameDownload:(NSURL*)url
 {
@@ -841,10 +951,12 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         [self->_downloadControlsButton setTitle:(self->_downloadManager.isPaused ? @"ดาวน์โหลดต่อ / ยกเลิก" : @"พัก / ยกเลิกดาวน์โหลด") forState:UIControlStateNormal];
         if (expected > 0) {
             double percent = 100.0 * double(received) / double(expected);
-            self->_status.text = [NSString stringWithFormat:@"กำลังดาวน์โหลด PES 2017\n%.1f%%  ·  %.2f / %.2f GB\nความเร็ว %.2f MB/s",
-                percent, double(received) / 1e9, double(expected) / 1e9, mbps];
+            self->_downloadProgress.progress = (float)std::max(0.0, std::min(1.0, double(received) / double(expected)));
+            const double remaining = speed > 0 ? double(expected - received) / speed : 0;
+            self->_status.text = [NSString stringWithFormat:@"%.1f%%  ·  %.2f / %.2f GB  ·  %.2f MB/s  ·  เหลือ %.0f วินาที",
+                percent, double(received) / 1e9, double(expected) / 1e9, mbps, remaining];
         } else {
-            self->_status.text = [NSString stringWithFormat:@"กำลังดาวน์โหลด PES 2017\n%.1f MB\nความเร็ว %.2f MB/s", mb, mbps];
+            self->_status.text = [NSString stringWithFormat:@"กำลังดาวน์โหลด %.1f MB  ·  %.2f MB/s", mb, mbps];
         }
     } completion:^(NSURL* fileURL, NSString* sha256, NSError* error) {
         if (error || !fileURL) {
