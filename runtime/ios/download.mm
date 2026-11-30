@@ -153,6 +153,8 @@ static constexpr uint64_t kMaximumDownloadBytes = 20ull * 1024ull * 1024ull * 10
 
 - (void)cancel {
     self.generation++;
+    self.completionBlock = nil;
+    self.progressBlock = nil;
     [self.task cancel];
     self.task = nil;
     self.running = NO;
