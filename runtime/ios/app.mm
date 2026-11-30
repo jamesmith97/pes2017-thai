@@ -288,11 +288,6 @@ namespace
         setenv("PES17_GAMMA", [brightness isEqualToString:@"darker"] ? "1.12" : [brightness isEqualToString:@"brighter"] ? "0.88" : "1", 0);
         setenv("PES17_BALL_SCALE", ([d stringForKey:@"ball_size"] ?: @"1").UTF8String, 0);
 
-        // CPU scheduling policy: iOS controls actual CPU frequency. These modes
-        // only select an appropriate QoS class; balanced is the default.
-        NSString* powerMode = [d stringForKey:@"power_mode"] ?: @"balanced";
-        setenv("PES17_POWER_MODE", powerMode.UTF8String, 1);
-
         NSString* rate = [d stringForKey:@"framerate"] ?: @"60";
         if ([rate isEqualToString:@"30"])
             setenv("PES17_FPS_LIMIT", "30", 0);
@@ -764,10 +759,6 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
             @{@"key":@"framerate", @"title":@"จำกัด FPS", @"options":@[
                 @{@"title":@"60 FPS", @"value":@"60"}, @{@"title":@"30 FPS", @"value":@"30"},
                 @{@"title":@"30 FPS + Frame Generation", @"value":@"framegen"}]},
-            @{@"key":@"power_mode", @"title":@"โหมดพลังงาน CPU", @"options":@[
-                @{@"title":@"ประสิทธิภาพสูงสุด", @"value":@"performance"},
-                @{@"title":@"สมดุล · แนะนำ", @"value":@"balanced"},
-                @{@"title":@"ประหยัดแบตเตอรี่", @"value":@"saver"}]},
             @{@"key":@"show_fps", @"title":@"แสดง FPS", @"options":@[
                 @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]},
             @{@"key":@"fps_top_right", @"title":@"ตำแหน่งตัวเลข FPS", @"options":@[
