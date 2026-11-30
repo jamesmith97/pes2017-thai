@@ -143,6 +143,13 @@ jobs:
 
           echo "XEX_SHA=$(shasum -a 256 ../GAME/default.xex | cut -d' ' -f1)" >> "$GITHUB_ENV"
 
+      - name: Stage the executable for CMake
+        run: |
+          mkdir -p pes
+          install -m 644 ../GAME/default.xex pes/default.xex
+          cmp -s ../GAME/default.xex pes/default.xex
+          echo "Staged pes/default.xex for the runtime SHA-256 definition"
+
       - name: MoltenVK
         run: |
           tools/ios/fetch_moltenvk.sh "$GITHUB_WORKSPACE/build-ios-deps" > moltenvk.env
