@@ -922,13 +922,34 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     [self presentViewController:input animated:YES completion:nil];
 }
 
-- (void)pauseGameDownload { [_downloadManager pause]; }
-- (void)resumeGameDownload { [_downloadManager resume]; }
+- (void)pauseGameDownload
+{
+    [_downloadManager pause];
+    _status.text = @"กำลังพักดาวน์โหลดและบันทึกข้อมูลสำหรับดาวน์โหลดต่อ…";
+    _pauseButton.enabled = NO;
+    _resumeButton.enabled = YES;
+}
+- (void)resumeGameDownload
+{
+    [_downloadManager resume];
+    if (_downloadManager.isRunning) {
+        _status.text = @"กำลังดาวน์โหลดต่อ…";
+        _pauseButton.enabled = YES;
+        _resumeButton.enabled = NO;
+    } else {
+        _status.text = @"ไม่สามารถดาวน์โหลดต่อได้ ข้อมูล Resume อาจหมดอายุหรือเซิร์ฟเวอร์ไม่รองรับ";
+    }
+}
 - (void)cancelGameDownload
 {
     [_downloadManager cancel];
     _downloadProgress.progress = 0;
     _status.text = @"ยกเลิกการดาวน์โหลดแล้ว";
+    _downloadMainButton.enabled = YES;
+    _downloadURLButton.enabled = YES;
+    _pauseButton.enabled = NO;
+    _resumeButton.enabled = NO;
+    _cancelButton.enabled = NO;
 }
 
 - (void)showAbout
