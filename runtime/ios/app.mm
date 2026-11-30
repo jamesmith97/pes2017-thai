@@ -163,6 +163,27 @@ namespace
                                   withIntermediateDirectories:YES attributes:nil error:nil];
     }
 
+    // Never delete an existing disc image or MOD before a replacement has
+    // been copied successfully. Keep both imports by choosing a free filename.
+    NSString* UniqueImportDestination(NSString* folder, NSString* filename)
+    {
+        NSFileManager* fm = NSFileManager.defaultManager;
+        NSString* candidate = [folder stringByAppendingPathComponent:filename];
+        if (![fm fileExistsAtPath:candidate]) return candidate;
+        NSString* stem = filename.stringByDeletingPathExtension;
+        NSString* ext = filename.pathExtension;
+        for (NSUInteger n = 2; n < NSUIntegerMax; ++n)
+        {
+            NSString* numbered = ext.length
+                ? [NSString stringWithFormat:@"%@-%lu.%@", stem, (unsigned long)n, ext]
+                : [NSString stringWithFormat:@"%@-%lu", filename, (unsigned long)n];
+            candidate = [folder stringByAppendingPathComponent:numbered];
+            if (![fm fileExistsAtPath:candidate]) return candidate;
+        }
+        return [folder stringByAppendingPathComponent:
+            [NSString stringWithFormat:@"%@-%@", NSUUID.UUID.UUIDString, filename]];
+    }
+
     // What the inbox is for, where a player looking at it in Files will see it.
     void WriteInboxReadme(const std::string& inbox)
     {
@@ -916,10 +937,12 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         for (NSURL* modURL in urls)
         {
             BOOL scoped = [modURL startAccessingSecurityScopedResource];
-            NSString* target = [[NSString stringWithUTF8String:modsPath.c_str()] stringByAppendingPathComponent:modURL.lastPathComponent];
+            NSString* target = UniqueImportDestination([NSString stringWithUTF8String:modsPath.c_str()],
+                                                          modURL.lastPathComponent);
             NSError* copyError = nil;
-            if ([fm fileExistsAtPath:target]) [fm removeItemAtPath:target error:nil];
             if ([fm copyItemAtURL:modURL toURL:[NSURL fileURLWithPath:target] error:&copyError]) imported++;
+            else LOGW("ios: could not import MOD %s: %s", modURL.lastPathComponent.UTF8String,
+                     copyError.localizedDescription.UTF8String);
             if (scoped) [modURL stopAccessingSecurityScopedResource];
         }
         _status.text = [NSString stringWithFormat:@"นำเข้า MOD แล้ว %lu ไฟล์\\nเก็บไว้ที่ Documents/game/mods", (unsigned long)imported];
@@ -934,9 +957,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     BOOL access = [source startAccessingSecurityScopedResource];
     NSError* error = nil;
     NSString* destinationFolder = [NSString stringWithUTF8String:g_paths.external.c_str()];
-    NSString* destination = [destinationFolder stringByAppendingPathComponent:source.lastPathComponent];
+    NSString* destination = UniqueImportDestination(destinationFolder, source.lastPathComponent);
     NSFileManager* fm = NSFileManager.defaultManager;
-    if ([fm fileExistsAtPath:destination]) [fm removeItemAtPath:destination error:nil];
     BOOL copied = [fm copyItemAtURL:source toURL:[NSURL fileURLWithPath:destination] error:&error];
     if (access) [source stopAccessingSecurityScopedResource];
     if (!copied)
