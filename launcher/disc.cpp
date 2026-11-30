@@ -1,6 +1,7 @@
 #include "disc.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -30,30 +31,32 @@ namespace
             imageSize_ = uint64_t(endPos);
             file_.seekg(0, std::ios::beg);
 
+            bool foundVolume = false;
             for (uint64_t base : { 0x0ull, 0xFD90000ull, 0x2080000ull, 0x18300000ull, 0x18310000ull })
             {
                 char magic[20];
                 if (ReadAt(base + 32 * kSector, magic, 20) && std::memcmp(magic, kMagic, 20) == 0)
                 {
                     base_ = base;
+                    foundVolume = true;
                     break;
                 }
-                if (base == 0x18310000ull) { error = "not an Xbox 360 disc image"; return false; }
             }
+            if (!foundVolume) { error = "not an Xbox 360 disc image"; return false; }
 
             uint8_t volume[kSector];
             if (!ReadAt(base_ + 32 * kSector, volume, kSector)) { error = "the disc image is cut short"; return false; }
             const uint32_t rootSector = Le32(volume + 0x14), rootSize = Le32(volume + 0x18);
+            const uint64_t rootOffset = base_ + uint64_t(rootSector) * kSector;
             if (rootSize == 0 || rootSize > 32 * 1024 * 1024 ||
-                base_ + uint64_t(rootSector) * kSector > imageSize_ ||
-                rootSize > imageSize_ - (base_ + uint64_t(rootSector) * kSector))
+                rootOffset > imageSize_ || rootSize > imageSize_ - rootOffset)
             {
                 error = "the disc image has invalid root directory metadata";
                 return false;
             }
 
             std::vector<uint8_t> root(rootSize);
-            if (!ReadAt(base_ + rootSector * kSector, root.data(), root.size()))
+            if (!ReadAt(rootOffset, root.data(), root.size()))
             {
                 error = "the disc image is cut short";
                 return false;
@@ -74,7 +77,7 @@ namespace
 
     private:
         static uint32_t Le32(const uint8_t* p) { return uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24; }
-        static uint16_t Le16(const uint8_t* p) { return uint16_t(p[0] | p[1] << 8); }
+        static uint16_t Le16(const uint8_t* p) { return uint16_t(p[0] | uint16_t(p[1]) << 8); }
 
         bool ReadAt(uint64_t at, void* out, size_t size)
         {
@@ -85,9 +88,9 @@ namespace
             return size_t(file_.gcount()) == size;
         }
 
-        // A directory is a binary tree of entries at 4-byte offsets:
-        // { left u16, right u16, sector u32, size u32, attributes u8, name length u8, name }.
-        // Only the root's files are kept: everything the title reads is there.
+        // XDVDFS left/right values are child offsets in 4-byte units.
+        // 0xFFFF means "no child", not "unused entry": leaf entries still
+        // contain valid files and must be processed.
         void Walk(const std::vector<uint8_t>& dir)
         {
             std::vector<uint32_t> pending{ 0 }, seen;
@@ -99,9 +102,9 @@ namespace
                 seen.push_back(at);
                 const uint8_t* e = dir.data() + at;
                 const uint16_t left = Le16(e), right = Le16(e + 2);
-                if (left == 0xFFFF) continue;
-                if (left) pending.push_back(left);
-                if (right) pending.push_back(right);
+                if (left != 0xFFFF) pending.push_back(left);
+                if (right != 0xFFFF) pending.push_back(right);
+
                 const uint8_t attributes = e[12], length = e[13];
                 if (attributes & 0x10 || at + 14 + length > dir.size()) continue;   // a directory
 
@@ -143,11 +146,13 @@ namespace
 
         bool Read(const File& file, uint64_t offset, void* out, size_t size) override
         {
+            if (offset > file.size || size > file.size - offset) return false;
             if (open_ != file.name)
             {
                 stream_ = std::ifstream(root_ / install::FromUtf8(file.name), std::ios::binary);
                 open_ = file.name;
             }
+            if (!stream_) return false;
             stream_.clear();
             stream_.seekg(std::streamoff(offset));
             stream_.read(static_cast<char*>(out), std::streamsize(size));
@@ -164,7 +169,9 @@ namespace
     bool SameName(const std::string& a, const std::string& b)
     {
         return a.size() == b.size() &&
-               std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) { return std::tolower(x) == std::tolower(y); });
+               std::equal(a.begin(), a.end(), b.begin(), [](unsigned char x, unsigned char y) {
+                   return std::tolower(x) == std::tolower(y);
+               });
     }
 }
 
