@@ -38,10 +38,14 @@ jobs:
         run: |
           echo "Building ref: $GITHUB_REF"
           echo "Building commit: $GITHUB_SHA"
-          [ "$GITHUB_REF" = "refs/heads/feature/ios-launcher-ui" ] || {
-            echo "::error::Select feature/ios-launcher-ui in Run workflow; this branch contains the redesigned iOS launcher."
-            exit 1
-          }
+          case "$GITHUB_REF" in
+            refs/heads/feature/ios-launcher-ui|refs/heads/feature/ios-launcher-settings)
+              ;;
+            *)
+              echo "::error::Run this workflow from feature/ios-launcher-ui or feature/ios-launcher-settings."
+              exit 1
+              ;;
+          esac
           grep -q 'เริ่มเกม' runtime/ios/app.mm
           grep -q 'pes2017-launcher' runtime/ios/app.mm
           test -f runtime/ios/pes2017-launcher.jpg
