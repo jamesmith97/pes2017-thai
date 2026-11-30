@@ -1,10 +1,18 @@
 name: iOS Compile Check
 
 on:
-  push:
-    branches:
-      - feature/ios-launcher-settings
+  # Manual only while the current Google Drive source is quota-limited.
+  # This prevents every source fix from starting a build that cannot fetch the game.
   workflow_dispatch:
+    inputs:
+      game_url:
+        description: "Direct download URL for the verified PES 2017 Xbox 360 ISO/XEX/ZIP"
+        required: false
+        type: string
+      expected_xex_sha256:
+        description: "Optional expected SHA-256 of the extracted default.xex"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -22,7 +30,8 @@ jobs:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       CCACHE_MAXSIZE: 6G
       CCACHE_COMPRESS: "1"
-      GAME_URL: https://drive.google.com/file/d/1lyfGeyiBoq0a06VzwfTPyKjZJOcR-37T/view?usp=drivesdk
+      GAME_URL: ${{ inputs.game_url || 'https://drive.google.com/file/d/1lyfGeyiBoq0a06VzwfTPyKjZJOcR-37T/view?usp=drivesdk' }}
+      EXPECTED_XEX_SHA256: ${{ inputs.expected_xex_sha256 }}
     steps:
       - uses: actions/checkout@v4
 
@@ -49,7 +58,15 @@ jobs:
           test -s ../GAME/default.xex
           size=$(stat -f%z ../GAME/default.xex)
           test "$size" -gt 20000000
-          echo "XEX_SHA=$(shasum -a 256 ../GAME/default.xex | cut -d' ' -f1)" >> "$GITHUB_ENV"
+          actual_sha=$(shasum -a 256 ../GAME/default.xex | cut -d' ' -f1)
+          if [ -n "$EXPECTED_XEX_SHA256" ]; then
+            expected_sha=$(printf '%s' "$EXPECTED_XEX_SHA256" | tr '[:upper:]' '[:lower:]')
+            test "$actual_sha" = "$expected_sha" || {
+              echo "::error::Extracted default.xex SHA-256 does not match the supplied expected hash."
+              exit 1
+            }
+          fi
+          echo "XEX_SHA=$actual_sha" >> "$GITHUB_ENV"
 
       - name: Stage executable
         run: |
