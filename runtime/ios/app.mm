@@ -764,63 +764,104 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 - (void)viewDidLayoutSubviews
 {
     [super viewDidLayoutSubviews];
+
+    // Responsive landscape layout: preserve the same composition on every
+    // iPhone size while allowing the background to bleed to every screen edge.
     const CGRect bounds = _launcher.bounds;
     const CGFloat w = CGRectGetWidth(bounds), h = CGRectGetHeight(bounds);
-    const UIEdgeInsets safe = self.view.safeAreaInsets;
-    const CGFloat left = MAX(12, safe.left + 8);
-    const CGFloat right = MAX(12, safe.right + 8);
-    const CGFloat usableW = MAX(1, w - left - right);
-    const BOOL compact = h < 360 || w < 650;
+    if (w < 1 || h < 1) return;
 
-    _fps.frame = CGRectMake([NSUserDefaults.standardUserDefaults boolForKey:@"fps_top_right"] ? w - safe.right - 82 : safe.left + 8,
-                            safe.top + 6, 74, 22);
+    const UIEdgeInsets safe = self.view.safeAreaInsets;
+    const CGFloat referenceScale = MIN(w / 896.0, h / 414.0);
+    const CGFloat scale = MIN(1.45, MAX(0.72, referenceScale));
+    const BOOL compact = (h < 350 || w < 700);
+
+    // Keep controls inside the usable landscape area; the artwork itself stays
+    // full-bleed behind the safe areas.
+    const CGFloat edgeX = MAX(10.0 * scale, safe.left + 7.0 * scale);
+    const CGFloat edgeRight = MAX(10.0 * scale, safe.right + 7.0 * scale);
+    const CGFloat edgeTop = MAX(7.0 * scale, safe.top + 5.0 * scale);
+    const CGFloat edgeBottom = MAX(7.0 * scale, safe.bottom + 5.0 * scale);
+    const CGFloat usableW = MAX(1.0, w - edgeX - edgeRight);
+
     _poster.frame = bounds;
     _posterShade.frame = bounds;
+    _fps.frame = CGRectMake([NSUserDefaults.standardUserDefaults boolForKey:@"fps_top_right"]
+                            ? w - safe.right - 82.0 * scale : safe.left + 8.0 * scale,
+                            edgeTop, 74.0 * scale, 22.0 * scale);
 
-    _brand.frame = CGRectMake(left + usableW * 0.02, safe.top + 10, usableW * 0.42, compact ? 38 : 48);
+    _brand.font = [UIFont systemFontOfSize:MIN(52.0, MAX(27.0, 38.0 * scale))
+                                    weight:UIFontWeightBlack];
+    _brand.frame = CGRectMake(edgeX + usableW * 0.02, edgeTop,
+                              usableW * 0.42, 46.0 * scale);
     UILabel* subtitle = (UILabel*)[_launcher viewWithTag:1702];
-    subtitle.frame = CGRectMake(left + usableW * 0.025, CGRectGetMaxY(_brand.frame) - 2, usableW * 0.40, 20);
+    subtitle.font = [UIFont systemFontOfSize:MAX(9.0, 12.0 * scale) weight:UIFontWeightBold];
+    subtitle.frame = CGRectMake(edgeX + usableW * 0.025, CGRectGetMaxY(_brand.frame) - 2.0 * scale,
+                                usableW * 0.40, 19.0 * scale);
     UILabel* version = (UILabel*)[_launcher viewWithTag:1703];
-    version.frame = CGRectMake(w - right - usableW * 0.43, safe.top + 12, usableW * 0.43, 26);
+    version.font = [UIFont systemFontOfSize:MAX(8.0, 11.0 * scale) weight:UIFontWeightSemibold];
+    version.frame = CGRectMake(w - edgeRight - usableW * 0.43, edgeTop + 2.0 * scale,
+                               usableW * 0.43, 25.0 * scale);
 
     const CGFloat headerBottom = MAX(CGRectGetMaxY(subtitle.frame), CGRectGetMaxY(version.frame));
-    const CGFloat menuTop = headerBottom + 12;
-    const CGFloat menuH = MIN(compact ? 48 : 60, MAX(42, h * 0.105));
-    const CGFloat gap = MAX(8, usableW * 0.012);
-    const CGFloat menuW = (usableW - gap * 2) / 3;
-    _filesButton.frame = CGRectMake(left, menuTop, menuW, menuH);
-    _settingsButton.frame = CGRectMake(left + menuW + gap, menuTop, menuW, menuH);
-    _aboutButton.frame = CGRectMake(left + (menuW + gap) * 2, menuTop, menuW, menuH);
-    _playButton.frame = CGRectMake(w - right - MIN(150, usableW * 0.25), safe.top + 48, MIN(150, usableW * 0.25), 32);
+    const CGFloat menuTop = headerBottom + 10.0 * scale;
+    const CGFloat menuH = MIN(compact ? 45.0 * scale : 58.0 * scale,
+                              MAX(36.0 * scale, h * 0.105));
+    const CGFloat gap = MAX(6.0 * scale, usableW * 0.012);
+    const CGFloat menuW = (usableW - gap * 2.0) / 3.0;
 
-    const CGFloat panelTop = menuTop + menuH + 12;
-    const CGFloat panelH = MAX(150, h - panelTop - MAX(10, safe.bottom + 8));
-    _downloadPanel.frame = CGRectMake(left, panelTop, usableW, panelH);
+    _filesButton.frame = CGRectMake(edgeX, menuTop, menuW, menuH);
+    _settingsButton.frame = CGRectMake(edgeX + menuW + gap, menuTop, menuW, menuH);
+    _aboutButton.frame = CGRectMake(edgeX + (menuW + gap) * 2.0, menuTop, menuW, menuH);
+    _playButton.frame = CGRectMake(w - edgeRight - MIN(150.0 * scale, usableW * 0.25),
+                                   edgeTop + 47.0 * scale,
+                                   MIN(150.0 * scale, usableW * 0.25), 32.0 * scale);
 
-    const CGFloat pad = compact ? 9 : 14;
-    const CGFloat innerW = usableW - pad * 2;
-    const CGFloat titleH = compact ? 22 : 27;
-    ((UILabel*)[_downloadPanel viewWithTag:1710]).frame = CGRectMake(pad, 8, innerW, titleH);
-    _downloadInfo.frame = CGRectMake(pad, 8 + titleH, innerW, compact ? 28 : 34);
+    const CGFloat panelTop = menuTop + menuH + 10.0 * scale;
+    const CGFloat panelBottom = MAX(8.0 * scale, edgeBottom);
+    const CGFloat panelH = MAX(118.0 * scale, h - panelTop - panelBottom);
+    _downloadPanel.frame = CGRectMake(edgeX, panelTop, usableW, panelH);
 
-    const CGFloat controlsY = panelH - (compact ? 36 : 42) - 8;
-    const CGFloat controlGap = 7;
-    const CGFloat controlW = (innerW * 0.48 - controlGap * 2) / 3;
-    _pauseButton.frame = CGRectMake(pad + innerW - (controlW * 3 + controlGap * 2), controlsY, controlW, compact ? 30 : 36);
-    _resumeButton.frame = CGRectMake(CGRectGetMaxX(_pauseButton.frame) + controlGap, controlsY, controlW, compact ? 30 : 36);
-    _cancelButton.frame = CGRectMake(CGRectGetMaxX(_resumeButton.frame) + controlGap, controlsY, controlW, compact ? 30 : 36);
+    const CGFloat pad = (compact ? 9.0 : 13.0) * scale;
+    const CGFloat innerW = MAX(1.0, usableW - pad * 2.0);
+    const CGFloat titleH = (compact ? 20.0 : 25.0) * scale;
+    ((UILabel*)[_downloadPanel viewWithTag:1710]).font =
+        [UIFont systemFontOfSize:MAX(11.0, 17.0 * scale) weight:UIFontWeightBold];
+    ((UILabel*)[_downloadPanel viewWithTag:1710]).frame =
+        CGRectMake(pad, 7.0 * scale, innerW, titleH);
+    _downloadInfo.font = [UIFont systemFontOfSize:MAX(8.0, 11.0 * scale) weight:UIFontWeightMedium];
+    _downloadInfo.frame = CGRectMake(pad, 7.0 * scale + titleH, innerW,
+                                     (compact ? 25.0 : 32.0) * scale);
 
-    const CGFloat actionX = pad;
-    const CGFloat actionW = innerW * 0.48 - 6;
-    const CGFloat actionY = 8 + titleH + (compact ? 31 : 38);
-    _downloadMainButton.frame = CGRectMake(actionX, actionY, actionW, compact ? 38 : 46);
-    _downloadURLButton.frame = CGRectMake(actionX + actionW + 10, actionY, innerW - actionW - 10, compact ? 38 : 46);
-    _status.frame = CGRectMake(pad, actionY + (compact ? 42 : 51), innerW, compact ? 30 : 38);
-    _downloadProgress.frame = CGRectMake(pad, controlsY - 16, innerW, 8);
+    const CGFloat controlH = (compact ? 28.0 : 34.0) * scale;
+    const CGFloat controlsY = MAX(panelH - controlH - 7.0 * scale, panelH * 0.72);
+    const CGFloat controlGap = 6.0 * scale;
+    const CGFloat controlW = MAX(42.0 * scale, (innerW * 0.48 - controlGap * 2.0) / 3.0);
+    _pauseButton.frame = CGRectMake(pad + innerW - (controlW * 3.0 + controlGap * 2.0),
+                                    controlsY, controlW, controlH);
+    _resumeButton.frame = CGRectMake(CGRectGetMaxX(_pauseButton.frame) + controlGap,
+                                     controlsY, controlW, controlH);
+    _cancelButton.frame = CGRectMake(CGRectGetMaxX(_resumeButton.frame) + controlGap,
+                                     controlsY, controlW, controlH);
+
+    const CGFloat actionW = innerW * 0.48 - 5.0 * scale;
+    const CGFloat actionY = 7.0 * scale + titleH + (compact ? 28.0 : 35.0) * scale;
+    const CGFloat actionH = (compact ? 34.0 : 42.0) * scale;
+    _downloadMainButton.frame = CGRectMake(pad, actionY, actionW, actionH);
+    _downloadURLButton.frame = CGRectMake(pad + actionW + 10.0 * scale, actionY,
+                                          innerW - actionW - 10.0 * scale, actionH);
+    _downloadMainButton.titleLabel.font = [UIFont systemFontOfSize:MAX(9.0, 14.0 * scale)
+                                                              weight:UIFontWeightBold];
+    _downloadURLButton.titleLabel.font = [UIFont systemFontOfSize:MAX(9.0, 13.0 * scale)
+                                                             weight:UIFontWeightSemibold];
+    _status.font = [UIFont systemFontOfSize:MAX(8.0, 11.0 * scale) weight:UIFontWeightMedium];
+    _status.frame = CGRectMake(pad, actionY + actionH + 2.0 * scale,
+                               innerW, MAX(20.0 * scale, controlsY - actionY - actionH - 19.0 * scale));
+    _downloadProgress.frame = CGRectMake(pad, controlsY - 13.0 * scale, innerW, 7.0 * scale);
+
     _chooseISO.frame = CGRectZero;
     _modsButton.frame = CGRectZero;
 }
-
 - (void)launcherButtonDown:(UIButton*)button
 {
     [UIView animateWithDuration:0.09 delay:0 options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction animations:^{
