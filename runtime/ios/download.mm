@@ -17,7 +17,7 @@ static constexpr uint64_t kMaximumDownloadBytes = 20ull * 1024ull * 1024ull * 10
 @property(nonatomic, copy) PESDownloadProgress progressBlock;
 @property(nonatomic, copy) PESDownloadCompletion completionBlock;
 @property(nonatomic, strong) NSURL *destination;
-@property(nonatomic) BOOL paused;
+@property(nonatomic, readwrite, getter=isPaused) BOOL paused;
 @property(nonatomic) CFAbsoluteTime lastSampleTime;
 @property(nonatomic) int64_t lastSampleBytes;
 @property(nonatomic, readwrite, getter=isRunning) BOOL running;
