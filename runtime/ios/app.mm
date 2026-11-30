@@ -779,6 +779,31 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     (hasXex && cpk > 0 && hasNxeart) ? @"พบไฟล์หลัก" : @"ไฟล์เกมยังไม่ครบ", hasXex ? @"พบ" : @"ไม่พบ", (unsigned long)cpk, hasNxeart ? @"พบ" : @"ไม่พบ", double(total) / (1024.0 * 1024.0 * 1024.0), rows.count ? [rows componentsJoinedByString:@"\n"] : @"ยังไม่มีไฟล์เกมในโฟลเดอร์นี้"];
     UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"จัดการไฟล์เกม PES 2017" message:detail preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"DOWNLOAD GAME · ดาวน์โหลดเกม" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) { [self startGameDownload:[NSURL URLWithString:@"https://drive.google.com/uc?export=download&id=1lyfGeyiBoq0a06VzwfTPyKjZJOcR-37T"]]; }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"ดาวน์โหลดจาก URL ส่วนตัว" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
+        UIAlertController* input = [UIAlertController alertControllerWithTitle:@"ดาวน์โหลดจาก URL ส่วนตัว"
+            message:@"วางลิงก์ HTTPS ของไฟล์ ISO ที่ต้องการดาวน์โหลด" preferredStyle:UIAlertControllerStyleAlert];
+        [input addTextFieldWithConfigurationHandler:^(UITextField* field) {
+            field.placeholder = @"https://example.com/game.iso";
+            field.keyboardType = UIKeyboardTypeURL;
+            field.autocapitalizationType = UITextAutocapitalizationTypeNone;
+            field.autocorrectionType = UITextAutocorrectionTypeNo;
+            field.clearButtonMode = UITextFieldViewModeWhileEditing;
+        }];
+        [input addAction:[UIAlertAction actionWithTitle:@"ยกเลิก" style:UIAlertActionStyleCancel handler:nil]];
+        [input addAction:[UIAlertAction actionWithTitle:@"ดาวน์โหลด" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
+            NSString* raw = [input.textFields.firstObject.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+            NSURL* url = [NSURL URLWithString:raw];
+            if (!url || ![url.scheme.lowercaseString isEqualToString:@"https"] || !url.host.length) {
+                UIAlertController* error = [UIAlertController alertControllerWithTitle:@"URL ไม่ถูกต้อง"
+                    message:@"กรุณาใช้ลิงก์ HTTPS ที่มีชื่อโฮสต์ถูกต้อง" preferredStyle:UIAlertControllerStyleAlert];
+                [error addAction:[UIAlertAction actionWithTitle:@"ตกลง" style:UIAlertActionStyleDefault handler:nil]];
+                [self presentViewController:error animated:YES completion:nil];
+                return;
+            }
+            [self startGameDownload:url];
+        }]];
+        [self presentViewController:input animated:YES completion:nil];
+    }]];
     [alert addAction:[UIAlertAction actionWithTitle:@"นำเข้า / ติดตั้ง ISO" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) { [self chooseGameImage]; }]];
     [alert addAction:[UIAlertAction actionWithTitle:@"นำเข้า MOD / PATCH" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) { [self chooseMods]; }]];
     [alert addAction:[UIAlertAction actionWithTitle:@"ปิด" style:UIAlertActionStyleCancel handler:nil]];
