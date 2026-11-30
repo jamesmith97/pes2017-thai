@@ -12,6 +12,7 @@ typedef void (^PESDownloadCompletion)(NSURL * _Nullable fileURL, NSString * _Nul
 - (void)startURL:(NSURL *)url progress:(PESDownloadProgress)progress
       completion:(PESDownloadCompletion)completion;
 - (void)pause;
+- (void)resume;
 - (void)cancel;
 @end
 
