@@ -1597,6 +1597,9 @@ bool vk::Start()
     if (!window) return false;
 
     g.running = true;
+#if defined(PES17_IOS)
+    g.firstGameFrameReported.store(false, std::memory_order_relaxed);
+#endif
     g.worker = std::thread(Worker);
     while (!g.ready.load(std::memory_order_acquire)) std::this_thread::yield();
     return g.running.load();
