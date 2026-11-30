@@ -250,36 +250,8 @@
 			<key>Type</key>
 			<string>PSToggleSwitchSpecifier</string>
 		</dict>
-		<dict>
-			<key>Type</key>
-			<string>PSGroupSpecifier</string>
-			<key>Title</key>
-			<string>Performance and battery</string>
-			<key>FooterText</key>
-			<string>Balanced mode uses a less aggressive CPU scheduling priority to reduce unnecessary power use while keeping the game responsive. iOS still controls CPU frequency and thermal limits.</string>
-		</dict>
-		<dict>
-			<key>Type</key>
-			<string>PSMultiValueSpecifier</string>
-			<key>Title</key>
-			<string>CPU power mode</string>
-			<key>Key</key>
-			<string>power_mode</string>
-			<key>DefaultValue</key>
-			<string>balanced</string>
-			<key>Titles</key>
-			<array>
-				<string>Maximum performance</string>
-				<string>Balanced (recommended)</string>
-				<string>Battery saver</string>
-			</array>
-			<key>Values</key>
-			<array>
-				<string>performance</string>
-				<string>balanced</string>
-				<string>saver</string>
-			</array>
-		</dict>
+
+
 		<dict>
 			<key>FooterText</key>
 			<string>Button type must match the game's own Button Configuration (in-game Settings or Personal Data): the swipes stay where they are, and the buttons they press follow it. Swipe distance: how far the thumb must move on PASS, THROUGH or SHOOT to pick a swipe option rather than a plain press. Gesture window: how long the buttons wait for a swipe. Manual passing holds LT with every pass and shot (no aim assist). Full pad starts with the classic Xbox layout. Tap EDIT on screen to move, resize, hide or show any button. Automatic labels: the buttons show their attacking names while your team has the ball and their defending names (blue) while the other team has it; set My team to the side you play, and if the labels are the wrong way round, switch it.</string>
