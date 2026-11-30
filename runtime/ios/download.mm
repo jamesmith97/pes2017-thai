@@ -280,10 +280,25 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLReques
 }
 
 - (void)finish:(NSURL *)url digest:(NSString *)digest error:(NSError *)error {
+    // A terminal result must leave the manager in one unambiguous idle state.
+    // Clear the task before invalidating the session so late delegate callbacks
+    // from this transfer cannot update the next download's UI.
     self.running = NO;
+    self.paused = NO;
+    self.task = nil;
+
     PESDownloadCompletion completion = self.completionBlock;
     self.completionBlock = nil;
     self.progressBlock = nil;
+
+    NSURL *resumeURL = [NSURL fileURLWithPath:[NSTemporaryDirectory()
+        stringByAppendingPathComponent:@"pes17-download.resume"]];
+    [NSFileManager.defaultManager removeItemAtURL:resumeURL error:nil];
+
+    NSURLSession *finishedSession = self.session;
+    self.session = nil;
+    [finishedSession finishTasksAndInvalidate];
+
     if (completion) completion(url, digest, error);
 }
 
