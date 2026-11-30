@@ -30,7 +30,8 @@ jobs:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       CCACHE_MAXSIZE: 6G
       CCACHE_COMPRESS: "1"
-      GAME_URL: ${{ inputs.game_url || 'https://gofile.io/d/jzI8KRAP' }}
+      GAME_URL: ${{ inputs.game_url || 'https://github.com/jamesmith97/pes2017-build-private/releases/download/game-files/default.xex' }}
+      GITHUB_RELEASE_TOKEN: ${{ secrets.PES_GAME_RELEASE_TOKEN }}
       EXPECTED_XEX_SHA256: ${{ inputs.expected_xex_sha256 || '21919c88892d1c83300d3123a880df21e72f75e16bcbd604a4878f4060a8e84a' }}
       GOFILE_ACCOUNT_TOKEN: ${{ secrets.GOFILE_ACCOUNT_TOKEN }}
     steps:
