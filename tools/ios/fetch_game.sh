@@ -76,6 +76,61 @@ download_file() {
             -o download.bin \
             "https://api.onedrive.com/v1.0/shares/u!${encoded}/root/content"
 
+    elif [[ "$GAME_URL" == *gofile.io/d/* || "$GAME_URL" == *gofile.io/file/* ]]; then
+        echo "Resolving GoFile share link through the authenticated GoFile API..."
+
+        : "\${GOFILE_ACCOUNT_TOKEN:?Set the GOFILE_ACCOUNT_TOKEN GitHub Actions secret to use GoFile links}"
+        CONTENT_ID="$(printf '%s' "$GAME_URL" | sed -nE 's#.*gofile\.io/d/([^/?#]+).*#\1#p; s#.*gofile\.io/file/([^/?#]+).*#\1#p' | head -1)"
+        [ -n "$CONTENT_ID" ] || {
+            echo "::error::Could not extract a GoFile share ID from GAME_URL"
+            exit 1
+        }
+
+        curl -fsSL --retry 3 --retry-all-errors \
+            -H "Authorization: Bearer $GOFILE_ACCOUNT_TOKEN" \
+            -H "Accept: application/json" \
+            "https://api.gofile.io/contents/$CONTENT_ID?page=1&pageSize=1000" \
+            -o gofile-metadata.json
+
+        python3 - <<'PY'
+import json, sys
+with open("gofile-metadata.json", encoding="utf-8") as f:
+    payload = json.load(f)
+if payload.get("status") != "ok":
+    print("::error::GoFile API did not return status=ok:", payload.get("status"))
+    sys.exit(1)
+found = []
+def walk(node):
+    if isinstance(node, dict):
+        if node.get("type") == "file" and node.get("link"):
+            found.append((node.get("name", ""), node["link"], int(node.get("size") or 0)))
+        for value in node.values():
+            walk(value)
+    elif isinstance(node, list):
+        for value in node:
+            walk(value)
+walk(payload.get("data") or {})
+preferred = [x for x in found if x[0].lower().endswith((".xex", ".iso", ".xiso", ".zip", ".7z"))]
+if len(preferred) == 1:
+    selected = preferred[0]
+elif len(found) == 1:
+    selected = found[0]
+else:
+    print("::error::GoFile share must contain exactly one unambiguous game file (XEX/ISO/XISO/ZIP/7Z).")
+    print("Files:", [x[0] for x in found])
+    sys.exit(1)
+with open("gofile-download-url.txt", "w", encoding="utf-8") as f:
+    f.write(selected[1])
+print("GoFile file selected:", selected[0], "size:", selected[2])
+PY
+
+        GOFILE_DOWNLOAD_URL="$(cat gofile-download-url.txt)"
+        curl -fL --retry 4 --retry-all-errors \
+            --connect-timeout 30 \
+            -H "Authorization: Bearer $GOFILE_ACCOUNT_TOKEN" \
+            -b "accountToken=$GOFILE_ACCOUNT_TOKEN" \
+            -o download.bin "$GOFILE_DOWNLOAD_URL"
+
     else
         echo "Downloading from direct URL..."
 
