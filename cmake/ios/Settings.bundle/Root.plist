@@ -221,7 +221,6 @@
 			<array>
 				<string>60 fps</string>
 				<string>30 fps</string>
-				<string>30 fps + frame generation</string>
 			</array>
 			<key>Type</key>
 			<string>PSMultiValueSpecifier</string>
@@ -229,7 +228,6 @@
 			<array>
 				<string>60</string>
 				<string>30</string>
-				<string>framegen</string>
 			</array>
 		</dict>
 		<dict>
