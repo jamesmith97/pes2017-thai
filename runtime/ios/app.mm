@@ -851,18 +851,18 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         double mbps = speed / (1024.0 * 1024.0);
         if (expected > 0) {
             double percent = 100.0 * double(received) / double(expected);
-            self->_status.text = [NSString stringWithFormat:@"กำลังดาวน์โหลด PES 2017\\n%.1f%%  ·  %.2f / %.2f GB\\nความเร็ว %.2f MB/s",
+            self->_status.text = [NSString stringWithFormat:@"กำลังดาวน์โหลด PES 2017\n%.1f%%  ·  %.2f / %.2f GB\nความเร็ว %.2f MB/s",
                 percent, double(received) / 1e9, double(expected) / 1e9, mbps];
         } else {
-            self->_status.text = [NSString stringWithFormat:@"กำลังดาวน์โหลด PES 2017\\n%.1f MB\\nความเร็ว %.2f MB/s", mb, mbps];
+            self->_status.text = [NSString stringWithFormat:@"กำลังดาวน์โหลด PES 2017\n%.1f MB\nความเร็ว %.2f MB/s", mb, mbps];
         }
     } completion:^(NSURL* fileURL, NSString* sha256, NSError* error) {
         if (error || !fileURL) {
-            self->_status.text = [NSString stringWithFormat:@"ดาวน์โหลดไม่สำเร็จ\\n%@", error.localizedDescription ?: @"ไม่พบไฟล์ที่ดาวน์โหลด"];
+            self->_status.text = [NSString stringWithFormat:@"ดาวน์โหลดไม่สำเร็จ\n%@", error.localizedDescription ?: @"ไม่พบไฟล์ที่ดาวน์โหลด"];
             self->_status.hidden = NO;
             return;
         }
-        self->_status.text = [NSString stringWithFormat:@"ดาวน์โหลดเสร็จแล้ว · SHA-256\\n%@\\nกำลังตรวจสอบและติดตั้งเกม…", sha256];
+        self->_status.text = [NSString stringWithFormat:@"ดาวน์โหลดเสร็จแล้ว · SHA-256\n%@\nกำลังตรวจสอบและติดตั้งเกม…", sha256];
         self->_status.hidden = NO;
         g_installFailed.store(false);
         g_installing.store(true);
@@ -1104,7 +1104,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
                      copyError.localizedDescription.UTF8String);
             if (scoped) [modURL stopAccessingSecurityScopedResource];
         }
-        _status.text = [NSString stringWithFormat:@"นำเข้า MOD แล้ว %lu ไฟล์\\nเก็บไว้ที่ Documents/game/mods", (unsigned long)imported];
+        _status.text = [NSString stringWithFormat:@"นำเข้า MOD แล้ว %lu ไฟล์\nเก็บไว้ที่ Documents/game/mods", (unsigned long)imported];
         _status.hidden = NO;
         [_game bringSubviewToFront:_status];
         return;
