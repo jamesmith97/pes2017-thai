@@ -31,7 +31,8 @@ jobs:
       CCACHE_MAXSIZE: 6G
       CCACHE_COMPRESS: "1"
       GAME_URL: ${{ inputs.game_url || 'https://drive.google.com/file/d/1lyfGeyiBoq0a06VzwfTPyKjZJOcR-37T/view?usp=drivesdk' }}
-      EXPECTED_XEX_SHA256: ${{ inputs.expected_xex_sha256 }}
+      EXPECTED_XEX_SHA256: ${{ inputs.expected_xex_sha256 || '21919c88892d1c83300d3123a880df21e72f75e16bcbd604a4878f4060a8e84a' }}
+      GOFILE_ACCOUNT_TOKEN: ${{ secrets.GOFILE_ACCOUNT_TOKEN }}
     steps:
       - uses: actions/checkout@v4
 
