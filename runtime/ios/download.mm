@@ -20,6 +20,7 @@ static constexpr uint64_t kMaximumDownloadBytes = 20ull * 1024ull * 1024ull * 10
 @property(nonatomic, readwrite, getter=isPaused) BOOL paused;
 @property(nonatomic) CFAbsoluteTime lastSampleTime;
 @property(nonatomic) int64_t lastSampleBytes;
+@property(nonatomic) NSUInteger generation;
 @property(nonatomic, readwrite, getter=isRunning) BOOL running;
 @end
 
@@ -88,40 +89,41 @@ static constexpr uint64_t kMaximumDownloadBytes = 20ull * 1024ull * 1024ull * 10
 - (void)startURL:(NSURL *)url progress:(PESDownloadProgress)progress
       completion:(PESDownloadCompletion)completion {
     [self cancel];
+    NSUInteger generation = ++self.generation;
     self.progressBlock = progress;
     self.completionBlock = completion;
-    if (![self isSafeHTTPSURL:url]) {
-        completion(nil, nil, [self error:1 text:@"ลิงก์ต้องเป็น HTTPS และห้ามชี้ไปยังเครื่องหรือเครือข่ายภายใน"]);
-        return;
-    }
-    NSError *spaceError = nil;
-    NSDictionary *attrs = [NSFileManager.defaultManager attributesOfFileSystemForPath:
-        NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject
-        error:&spaceError];
-    unsigned long long freeBytes = [attrs[NSFileSystemFreeSize] unsignedLongLongValue];
-    if (spaceError || freeBytes < (512ull * 1024ull * 1024ull)) {
-        completion(nil, nil, [self error:2 text:@"พื้นที่ว่างในเครื่องไม่เพียงพอสำหรับเริ่มดาวน์โหลด"]);
-        return;
-    }
-    NSURLSessionConfiguration *configuration = NSURLSessionConfiguration.defaultSessionConfiguration;
-    configuration.timeoutIntervalForRequest = 60;
-    configuration.timeoutIntervalForResource = 24 * 60 * 60;
-    configuration.HTTPMaximumConnectionsPerHost = 1;
-    self.session = [NSURLSession sessionWithConfiguration:configuration delegate:self
-                                            delegateQueue:NSOperationQueue.mainQueue];
-    self.lastSampleTime = CFAbsoluteTimeGetCurrent();
-    self.lastSampleBytes = 0;
-    self.running = YES;
-    NSURL *resumeURL = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"pes17-download.resume"]];
-    NSData *resumeData = [NSData dataWithContentsOfURL:resumeURL];
-    if (resumeData.length) {
-        self.task = [self.session downloadTaskWithResumeData:resumeData];
-        [NSFileManager.defaultManager removeItemAtURL:resumeURL error:nil];
-    } else self.task = [self.session downloadTaskWithURL:url];
-    self.paused = NO;
-    [self.task resume];
+    // DNS resolution can block; perform URL safety checks off the UIKit thread.
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        BOOL safe = [self isSafeHTTPSURL:url];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (generation != self.generation) return;
+            if (!safe) {
+                [self finish:nil digest:nil error:[self error:1 text:@"ลิงก์ต้องเป็น HTTPS และต้องชี้ไปยัง IP สาธารณะเท่านั้น"]];
+                return;
+            }
+            NSError *spaceError = nil;
+            NSString *cachePath = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject;
+            NSDictionary *attrs = [NSFileManager.defaultManager attributesOfFileSystemForPath:cachePath error:&spaceError];
+            unsigned long long freeBytes = [attrs[NSFileSystemFreeSize] unsignedLongLongValue];
+            if (spaceError || freeBytes < (512ull * 1024ull * 1024ull)) {
+                [self finish:nil digest:nil error:[self error:2 text:@"พื้นที่ว่างในเครื่องไม่เพียงพอสำหรับเริ่มดาวน์โหลด"]];
+                return;
+            }
+            NSURLSessionConfiguration *configuration = NSURLSessionConfiguration.defaultSessionConfiguration;
+            configuration.timeoutIntervalForRequest = 60;
+            configuration.timeoutIntervalForResource = 24 * 60 * 60;
+            configuration.HTTPMaximumConnectionsPerHost = 1;
+            self.session = [NSURLSession sessionWithConfiguration:configuration delegate:self
+                                                    delegateQueue:NSOperationQueue.mainQueue];
+            self.lastSampleTime = CFAbsoluteTimeGetCurrent();
+            self.lastSampleBytes = 0;
+            self.running = YES;
+            self.task = [self.session downloadTaskWithURL:url];
+            self.paused = NO;
+            [self.task resume];
+        });
+    });
 }
-
 - (void)pause {
     NSURLSessionDownloadTask *task = self.task;
     if (!task) return;
@@ -150,6 +152,7 @@ static constexpr uint64_t kMaximumDownloadBytes = 20ull * 1024ull * 1024ull * 10
 }
 
 - (void)cancel {
+    self.generation++;
     [self.task cancel];
     self.task = nil;
     self.running = NO;
@@ -201,7 +204,7 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLReques
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
         BOOL safe = [self isSafeHTTPSURL:target];
         dispatch_async(dispatch_get_main_queue(), ^{
-            completionHandler(safe ? request : nil);
+            completionHandler((safe && task == self.task) ? request : nil);
         });
     });
 }
