@@ -1033,7 +1033,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     if (g_installFailed.load())
     {
         std::lock_guard lock(g_installLock);
-        _launcher.hidden = NO; _touch.hidden = YES; _chooseISO.hidden = YES;
+        _launcher.hidden = NO; _touch.hidden = YES; _chooseISO.hidden = NO;
         _status.hidden = NO;
         _status.text = [NSString stringWithUTF8String:g_installText.c_str()];
         [_game bringSubviewToFront:_status];
