@@ -164,6 +164,7 @@ static constexpr uint64_t kMaximumDownloadBytes = 20ull * 1024ull * 1024ull * 10
 - (void)URLSession:(NSURLSession *)session downloadTask:(NSURLSessionDownloadTask *)downloadTask
       didWriteData:(int64_t)bytesWritten totalBytesWritten:(int64_t)totalBytesWritten
  totalBytesExpectedToWrite:(int64_t)totalBytesExpectedToWrite {
+    if (downloadTask != self.task) return;
     if (totalBytesExpectedToWrite > (int64_t)kMaximumDownloadBytes ||
         totalBytesWritten > (int64_t)kMaximumDownloadBytes) {
         [downloadTask cancel];
@@ -195,6 +196,7 @@ static constexpr uint64_t kMaximumDownloadBytes = 20ull * 1024ull * 1024ull * 10
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task
 willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLRequest *)request
  completionHandler:(void (^)(NSURLRequest * _Nullable))completionHandler {
+    if (task != self.task) { completionHandler(nil); return; }
     NSURL *target = request.URL;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
         BOOL safe = [self isSafeHTTPSURL:target];
@@ -206,6 +208,7 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLReques
 
 - (void)URLSession:(NSURLSession *)session downloadTask:(NSURLSessionDownloadTask *)downloadTask
  didFinishDownloadingToURL:(NSURL *)location {
+    if (downloadTask != self.task) return;
     NSHTTPURLResponse *response = (NSHTTPURLResponse *)downloadTask.response;
     if (response.statusCode < 200 || response.statusCode >= 300) {
         [self finish:nil digest:nil error:[self error:3 text:
@@ -252,6 +255,7 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLReques
 
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task
  didCompleteWithError:(NSError *)error {
+    if (task != self.task) return;
     if (error && error.code != NSURLErrorCancelled) [self finish:nil digest:nil error:error];
     else if (error && !self.paused && self.completionBlock) [self finish:nil digest:nil error:[self error:9 text:@"ดาวน์โหลดถูกยกเลิก"]];
 }
