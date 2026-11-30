@@ -552,7 +552,6 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 @interface PESViewController : UIViewController <UIDocumentPickerDelegate>
 - (void)showLauncherSettingsCategory:(NSString*)category;
 - (void)showLauncherSettingChoice:(NSDictionary*)item category:(NSString*)category;
-- (void)showDownloadStore;
 - (void)startGameDownload:(NSURL*)url;
 @end
 
