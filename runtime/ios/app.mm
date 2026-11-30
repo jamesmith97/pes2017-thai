@@ -888,6 +888,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
             if (scoped) [modURL stopAccessingSecurityScopedResource];
         }
         _status.text = [NSString stringWithFormat:@"นำเข้า MOD แล้ว %lu ไฟล์\\nเก็บไว้ที่ Documents/game/mods", (unsigned long)imported];
+        _status.hidden = NO;
+        [_game bringSubviewToFront:_status];
         return;
     }
     NSURL* source = urls.firstObject;
@@ -905,9 +907,13 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     if (!copied)
     {
         _status.text = [NSString stringWithFormat:@"นำเข้าไฟล์ไม่สำเร็จ: %@", error.localizedDescription ?: @"unknown error"];
+        _status.hidden = NO;
+        [_game bringSubviewToFront:_status];
         return;
     }
     _status.text = [NSString stringWithFormat:@"เลือกไฟล์แล้ว: %@\nกำลังเตรียมติดตั้งเกม…", source.lastPathComponent];
+    _status.hidden = NO;
+    [_game bringSubviewToFront:_status];
     [self startWhenFilesAreThere];
 }
 
@@ -923,6 +929,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
             _chooseISO.hidden = YES;
             [_waitForFiles invalidate]; _waitForFiles = nil;
             _status.text = @"เกมพร้อมเล่น • กด PLAY GAME เพื่อเริ่ม";
+            _status.hidden = NO;
+            [_game bringSubviewToFront:_status];
             return;
         }
         _launcher.hidden = YES;
@@ -1003,6 +1011,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _touch.hidden = YES;
     _chooseISO.hidden = YES;
     _status.text = ios::l10n::Tr(ios::l10n::msg::kNeedFiles);
+    _status.hidden = NO;
+    [_game bringSubviewToFront:_status];
     if (!_waitForFiles)
         _waitForFiles = [NSTimer scheduledTimerWithTimeInterval:2.0 target:self
                                                        selector:@selector(startWhenFilesAreThere)
