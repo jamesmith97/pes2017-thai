@@ -95,7 +95,7 @@ jobs:
 
       - name: Compile runtime objects
         run: |
-          objects=$(ninja -C build-ios -t targets all | grep -o '^CMakeFiles/pes17\\.dir/[^:]*\\.o' | sort -u)
+          objects=$(ninja -C build-ios -t targets all | grep -o '^CMakeFiles/pes17\.dir/[^:]*\.o' | sort -u)
           test -n "$objects"
           ninja -C build-ios -k 0 $objects
 
