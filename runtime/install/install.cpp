@@ -330,7 +330,7 @@ namespace
         const fs::path installGuard = folder / ".installing";
         {
             std::ofstream guard(installGuard, std::ios::binary | std::ios::trunc);
-            guard << "PES2017 install in progress\\n";
+            guard << "PES2017 install in progress\n";
             guard.close();
             if (!guard) { error = "Cannot create install guard " + Utf8(installGuard); return false; }
         }
