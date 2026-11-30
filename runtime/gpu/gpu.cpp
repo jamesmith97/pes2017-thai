@@ -331,6 +331,10 @@ void gpu::Initialise()
 #endif
         if (!rendererReady) LOGW("gpu: no device came up to render on");
     }
+    else if (Rendering())
+    {
+        LOGW("gpu: renderer initialization skipped because the Vulkan presenter did not start");
+    }
     g.gpuPcr = kernel::CreateThreadBlock(0xF000);
     g.vblankPcr = kernel::CreateThreadBlock(0xF001);
     g.worker = std::thread(Worker);
