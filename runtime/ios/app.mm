@@ -31,6 +31,7 @@
 
 #include <pthread.h>
 #include <unistd.h>
+#include <sys/stat.h>
 
 #include <algorithm>
 #include <atomic>
@@ -123,6 +124,28 @@ namespace
             }
         }
         return {};
+    }
+
+    // An XEX alone is not an installed game. The launcher must not offer
+    // PLAY until at least one non-empty CPK archive is present as well.
+    bool IsGameInstalled()
+    {
+        const std::string xex = g_gameFolder + "/default.xex";
+        struct stat info{};
+        if (stat(xex.c_str(), &info) != 0 || !S_ISREG(info.st_mode) || info.st_size <= 0)
+            return false;
+
+        NSFileManager* manager = NSFileManager.defaultManager;
+        NSString* folder = [NSString stringWithUTF8String:g_gameFolder.c_str()];
+        NSArray<NSString*>* names = [manager contentsOfDirectoryAtPath:folder error:nil];
+        for (NSString* name in names)
+        {
+            if (![name.lowercaseString hasSuffix:@".cpk"]) continue;
+            NSString* path = [folder stringByAppendingPathComponent:name];
+            NSDictionary<NSFileAttributeKey, id>* attributes = [manager attributesOfItemAtPath:path error:nil];
+            if ([attributes[NSFileSize] unsignedLongLongValue] > 0) return true;
+        }
+        return false;
     }
 
     void* GameThread(void*)
@@ -981,8 +1004,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 
 - (void)startWhenFilesAreThere
 {
-    NSString* xex = [NSString stringWithUTF8String:(g_gameFolder + "/default.xex").c_str()];
-    if ([[NSFileManager defaultManager] fileExistsAtPath:xex])
+    if (IsGameInstalled())
     {
         if (!_playRequested)
         {
