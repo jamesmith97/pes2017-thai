@@ -1,0 +1,18 @@
+#pragma once
+#import <Foundation/Foundation.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+typedef void (^PESDownloadProgress)(int64_t received, int64_t expected, double bytesPerSecond);
+typedef void (^PESDownloadCompletion)(NSURL * _Nullable fileURL, NSString * _Nullable sha256,
+                                      NSError * _Nullable error);
+
+@interface PESDownloadManager : NSObject
+@property(nonatomic, readonly, getter=isRunning) BOOL running;
+- (void)startURL:(NSURL *)url progress:(PESDownloadProgress)progress
+      completion:(PESDownloadCompletion)completion;
+- (void)pause;
+- (void)cancel;
+@end
+
+NS_ASSUME_NONNULL_END
