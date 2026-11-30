@@ -1,0 +1,193 @@
+#import "download.h"
+#import "../install/crypto.h"
+
+#include <sys/stat.h>
+#include <arpa/inet.h>
+#include <algorithm>
+#include <cstdio>
+#include <fstream>
+
+static NSString * const PESDownloadErrorDomain = @"com.jpc.pes2017.download";
+static constexpr uint64_t kMaximumDownloadBytes = 20ull * 1024ull * 1024ull * 1024ull;
+
+@interface PESDownloadManager () <NSURLSessionDownloadDelegate, NSURLSessionTaskDelegate>
+@property(nonatomic, strong) NSURLSession *session;
+@property(nonatomic, strong) NSURLSessionDownloadTask *task;
+@property(nonatomic, copy) PESDownloadProgress progressBlock;
+@property(nonatomic, copy) PESDownloadCompletion completionBlock;
+@property(nonatomic, strong) NSURL *destination;
+@property(nonatomic) CFAbsoluteTime lastSampleTime;
+@property(nonatomic) int64_t lastSampleBytes;
+@property(nonatomic, readwrite, getter=isRunning) BOOL running;
+@end
+
+@implementation PESDownloadManager
+
+- (NSError *)error:(NSInteger)code text:(NSString *)text {
+    return [NSError errorWithDomain:PESDownloadErrorDomain code:code
+                            userInfo:@{NSLocalizedDescriptionKey:text}];
+}
+
+- (BOOL)isSafeHTTPSURL:(NSURL *)url {
+    if (![[url.scheme lowercaseString] isEqualToString:@"https"] || !url.host.length) return NO;
+    NSString *host = url.host.lowercaseString;
+    if ([host isEqualToString:@"localhost"] || [host hasSuffix:@".localhost"] ||
+        [host hasSuffix:@".local"] || [host isEqualToString:@"::1"]) return NO;
+    // Reject literal private, loopback, link-local and unspecified IP addresses.
+    struct in_addr v4;
+    if (inet_pton(AF_INET, host.UTF8String, &v4) == 1) {
+        uint32_t ip = ntohl(v4.s_addr);
+        if ((ip >> 24) == 10 || (ip >> 24) == 127 || (ip >> 24) == 0 ||
+            (ip >> 16) == 0xA9FE || (ip >> 20) == 0xAC1 ||
+            (ip >> 16) == 0xC0A8 || (ip >> 24) >= 224) return NO;
+    }
+    struct in6_addr v6;
+    if (inet_pton(AF_INET6, host.UTF8String, &v6) == 1) {
+        const uint8_t *b = v6.s6_addr;
+        if (IN6_IS_ADDR_LOOPBACK(&v6) || IN6_IS_ADDR_UNSPECIFIED(&v6) ||
+            (b[0] == 0xfe && (b[1] & 0xc0) == 0x80) ||
+            (b[0] & 0xfe) == 0xfc) return NO;
+    }
+    return YES;
+}
+
+- (void)startURL:(NSURL *)url progress:(PESDownloadProgress)progress
+      completion:(PESDownloadCompletion)completion {
+    [self cancel];
+    self.progressBlock = progress;
+    self.completionBlock = completion;
+    if (![self isSafeHTTPSURL:url]) {
+        completion(nil, nil, [self error:1 text:@"ลิงก์ต้องเป็น HTTPS และห้ามชี้ไปยังเครื่องหรือเครือข่ายภายใน"]);
+        return;
+    }
+    NSError *spaceError = nil;
+    NSDictionary *attrs = [NSFileManager.defaultManager attributesOfFileSystemForPath:
+        NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject
+        error:&spaceError];
+    unsigned long long freeBytes = [attrs[NSFileSystemFreeSize] unsignedLongLongValue];
+    if (spaceError || freeBytes < (512ull * 1024ull * 1024ull)) {
+        completion(nil, nil, [self error:2 text:@"พื้นที่ว่างในเครื่องไม่เพียงพอสำหรับเริ่มดาวน์โหลด"]);
+        return;
+    }
+    NSURLSessionConfiguration *configuration = NSURLSessionConfiguration.defaultSessionConfiguration;
+    configuration.timeoutIntervalForRequest = 60;
+    configuration.timeoutIntervalForResource = 24 * 60 * 60;
+    configuration.HTTPMaximumConnectionsPerHost = 1;
+    self.session = [NSURLSession sessionWithConfiguration:configuration delegate:self
+                                            delegateQueue:NSOperationQueue.mainQueue];
+    self.lastSampleTime = CFAbsoluteTimeGetCurrent();
+    self.lastSampleBytes = 0;
+    self.running = YES;
+    self.task = [self.session downloadTaskWithURL:url];
+    [self.task resume];
+}
+
+- (void)pause {
+    NSURLSessionDownloadTask *task = self.task;
+    if (!task) return;
+    [task cancelByProducingResumeData:^(NSData *resumeData) {
+        if (resumeData.length) {
+            NSURL *resumeURL = [NSURL fileURLWithPath:[NSTemporaryDirectory()
+                stringByAppendingPathComponent:@"pes17-download.resume"]];
+            [resumeData writeToURL:resumeURL atomically:YES];
+        }
+        self.running = NO;
+    }];
+}
+
+- (void)cancel {
+    [self.task cancel];
+    self.task = nil;
+    self.running = NO;
+    if (self.session) [self.session invalidateAndCancel];
+    self.session = nil;
+    NSURL *resume = [NSURL fileURLWithPath:[NSTemporaryDirectory()
+        stringByAppendingPathComponent:@"pes17-download.resume"]];
+    [NSFileManager.defaultManager removeItemAtURL:resume error:nil];
+}
+
+- (void)URLSession:(NSURLSession *)session downloadTask:(NSURLSessionDownloadTask *)downloadTask
+      didWriteData:(int64_t)bytesWritten totalBytesWritten:(int64_t)totalBytesWritten
+ totalBytesExpectedToWrite:(int64_t)totalBytesExpectedToWrite {
+    if (totalBytesExpectedToWrite > (int64_t)kMaximumDownloadBytes ||
+        totalBytesWritten > (int64_t)kMaximumDownloadBytes) {
+        [downloadTask cancel];
+        return;
+    }
+    CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+    double elapsed = now - self.lastSampleTime;
+    double speed = elapsed > 0.05 ? (totalBytesWritten - self.lastSampleBytes) / elapsed : 0;
+    if (elapsed > 0.5) {
+        self.lastSampleTime = now;
+        self.lastSampleBytes = totalBytesWritten;
+    }
+    if (self.progressBlock) self.progressBlock(totalBytesWritten, totalBytesExpectedToWrite, speed);
+}
+
+- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task
+willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLRequest *)request
+ completionHandler:(void (^)(NSURLRequest * _Nullable))completionHandler {
+    NSURL *target = request.URL;
+    completionHandler([self isSafeHTTPSURL:target] ? request : nil);
+}
+
+- (void)URLSession:(NSURLSession *)session downloadTask:(NSURLSessionDownloadTask *)downloadTask
+ didFinishDownloadingToURL:(NSURL *)location {
+    NSHTTPURLResponse *response = (NSHTTPURLResponse *)downloadTask.response;
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+        [self finish:nil digest:nil error:[self error:3 text:
+            [NSString stringWithFormat:@"เซิร์ฟเวอร์ตอบกลับ HTTP %ld", (long)response.statusCode]]];
+        return;
+    }
+    NSNumber *size = nil;
+    [location getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
+    if (!size || size.unsignedLongLongValue == 0 ||
+        size.unsignedLongLongValue > kMaximumDownloadBytes) {
+        [self finish:nil digest:nil error:[self error:4 text:@"ขนาดไฟล์ไม่ถูกต้องหรือเกินขีดจำกัด 20 GB"]];
+        return;
+    }
+    // Compute SHA-256 in bounded memory; the installer performs the authoritative
+    // XISO/XEX/CPK structure and title-hash validation before committing game files.
+    std::ifstream input(location.path.UTF8String, std::ios::binary);
+    if (!input) {
+        [self finish:nil digest:nil error:[self error:5 text:@"เปิดไฟล์ดาวน์โหลดเพื่อตรวจสอบไม่ได้"]];
+        return;
+    }
+    install::crypto::Sha256 hash;
+    char buffer[1 << 20];
+    while (input) {
+        input.read(buffer, sizeof(buffer));
+        std::streamsize count = input.gcount();
+        if (count > 0) hash.Update(buffer, (size_t)count);
+    }
+    if (!input.eof()) {
+        [self finish:nil digest:nil error:[self error:6 text:@"อ่านไฟล์ดาวน์โหลดไม่ครบ"]];
+        return;
+    }
+    NSString *digest = [NSString stringWithUTF8String:hash.FinalHex().c_str()];
+    NSURL *cache = [NSFileManager.defaultManager URLsForDirectory:NSCachesDirectory
+                                                        inDomains:NSUserDomainMask].firstObject;
+    NSString *name = [NSString stringWithFormat:@"PES2017-%@.iso", NSUUID.UUID.UUIDString];
+    NSURL *target = [cache URLByAppendingPathComponent:name];
+    NSError *moveError = nil;
+    if (![NSFileManager.defaultManager moveItemAtURL:location toURL:target error:&moveError]) {
+        [self finish:nil digest:nil error:moveError ?: [self error:7 text:@"ย้ายไฟล์เข้า Cache ไม่สำเร็จ"]];
+        return;
+    }
+    [self finish:target digest:digest error:nil];
+}
+
+- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task
+ didCompleteWithError:(NSError *)error {
+    if (error && error.code != NSURLErrorCancelled) [self finish:nil digest:nil error:error];
+}
+
+- (void)finish:(NSURL *)url digest:(NSString *)digest error:(NSError *)error {
+    self.running = NO;
+    PESDownloadCompletion completion = self.completionBlock;
+    self.completionBlock = nil;
+    self.progressBlock = nil;
+    if (completion) completion(url, digest, error);
+}
+
+@end
