@@ -238,8 +238,30 @@ namespace
             if (Sha256(bytes) != title.disc) { error = WrongDisc(title.xex, bytes); return false; }
 #endif
         }
+        // A valid PES 2017 disc must contain its content archives as well
+        // as the executable. Do not report a successful install of an XEX-only
+        // or truncated image: the game would start and then fail loading data.
+        size_t cpkCount = 0;
         for (const auto& file : source->Files())
+        {
+            std::string lower = file.name;
+            for (char& c : lower) c = char(std::tolower(uint8_t(c)));
+            if (lower.size() >= 4 && lower.compare(lower.size() - 4, 4, ".cpk") == 0)
+            {
+                if (file.size == 0)
+                {
+                    error = "The disc contains an empty content archive: " + file.name;
+                    return false;
+                }
+                ++cpkCount;
+            }
             if (IsGameFile(file.name)) files.push_back(&file);
+        }
+        if (cpkCount == 0)
+        {
+            error = "The disc has no CPK content archives. Choose the complete PES 2017 Xbox 360 disc image, not an XEX-only folder or incomplete dump.";
+            return false;
+        }
         for (const Title& title : kTitles)
             if (const auto* file = source->Find(title.xex)) files.push_back(file);
 
