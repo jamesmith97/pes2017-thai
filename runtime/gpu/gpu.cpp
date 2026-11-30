@@ -300,10 +300,37 @@ void gpu::Initialise()
 {
     if (g.running.exchange(true)) return;
     g.start = std::chrono::steady_clock::now();
-    vk::Start();
+#if defined(PES17_ANDROID) && defined(PES17_IOS)
+    android::SetStatus("Starting Vulkan presenter...");
+    LOGI("ios: startup stage=presenter-start begin");
+#endif
+    const bool presenterStarted = vk::Start();
+#if defined(PES17_ANDROID) && defined(PES17_IOS)
+    LOGI("ios: startup stage=presenter-start %s", presenterStarted ? "complete" : "failed");
+    if (!presenterStarted) android::SetStatus("Vulkan presenter failed; inspect Documents/pes17.log");
+#endif
     // Eagerly, not on the first draw: a renderer that comes up on the first
     // bind reports the whole opening burst as failures.
-    if (Rendering() && !vk::renderer::Initialise()) LOGW("gpu: no device came up to render on");
+    if (Rendering())
+    {
+#if defined(PES17_ANDROID) && defined(PES17_IOS)
+        const auto rendererStarted = std::chrono::steady_clock::now();
+        android::SetStatus("Initializing Vulkan game renderer...");
+        LOGI("ios: startup stage=game-renderer-init begin");
+#endif
+        const bool rendererReady = vk::renderer::Initialise();
+#if defined(PES17_ANDROID) && defined(PES17_IOS)
+        const auto rendererMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - rendererStarted).count();
+        LOGI("ios: startup stage=game-renderer-init %s elapsed_ms=%lld",
+             rendererReady ? "complete" : "failed", (long long)rendererMs);
+        if (!rendererReady)
+            android::SetStatus("Vulkan game renderer initialization failed; inspect Documents/pes17.log");
+        else
+            android::SetStatus("Vulkan renderer ready; waiting for the first game frame...");
+#endif
+        if (!rendererReady) LOGW("gpu: no device came up to render on");
+    }
     g.gpuPcr = kernel::CreateThreadBlock(0xF000);
     g.vblankPcr = kernel::CreateThreadBlock(0xF001);
     g.worker = std::thread(Worker);
