@@ -824,7 +824,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     if (_downloadManager.isRunning) {
         [alert addAction:[UIAlertAction actionWithTitle:@"พักการดาวน์โหลด" style:UIAlertActionStyleDefault
             handler:^(UIAlertAction*) { [self->_downloadManager pause]; self->_status.text = @"พักการดาวน์โหลดแล้ว"; }]];
-    } else if (_downloadManager) {
+    } else if (_downloadManager.isPaused) {
         [alert addAction:[UIAlertAction actionWithTitle:@"ดาวน์โหลดต่อ" style:UIAlertActionStyleDefault
             handler:^(UIAlertAction*) { [self->_downloadManager resume]; }]];
     }
