@@ -12,6 +12,7 @@ on:
   push:
     branches:
       - feature/ios-launcher-ui
+      - feature/ios-launcher-settings
 
 concurrency:
   group: ios-${{ github.ref }}
