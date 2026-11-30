@@ -1,0 +1,142 @@
+name: PES2017 ISO Deep Audit
+
+on:
+  workflow_dispatch:
+    inputs:
+      drive_file_id:
+        description: "Google Drive file ID (public link)"
+        required: true
+        default: "1lyfGeyiBoq0a06VzwfTPyKjZJOcR-37T"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pes2017-iso-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Free runner disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost
+          df -h /
+
+      - name: Download ISO from Google Drive
+        env:
+          DRIVE_FILE_ID: ${{ inputs.drive_file_id }}
+        run: |
+          set -euo pipefail
+          python3 -m pip install --user --disable-pip-version-check 'gdown==5.2.0'
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          mkdir -p audit
+          gdown --id "$DRIVE_FILE_ID" --fuzzy --continue -O audit/game.iso
+          test -s audit/game.iso
+          if head -c 1024 audit/game.iso | grep -Eiq '<html|<!doctype'; then
+            echo "::error::Google Drive returned an HTML page, not the ISO. Check link access."
+            exit 1
+          fi
+          echo "ISO_SIZE=$(stat -c%s audit/game.iso)" >> "$GITHUB_ENV"
+          sha256sum audit/game.iso | tee audit/iso-sha256.txt
+          file audit/game.iso | tee audit/file-type.txt
+          df -h /
+
+      - name: Audit XDVDFS structure and game files
+        id: audit
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, importlib.util, os, pathlib, sys
+          iso = pathlib.Path("audit/game.iso")
+          spec = importlib.util.spec_from_file_location("xdvdfs", "tools/xdvdfs.py")
+          mod = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(mod)
+          report = []
+          def add(s=""): report.append(str(s))
+          add("PES 2017 ISO DEEP AUDIT")
+          add("=======================")
+          add(f"ISO size: {iso.stat().st_size:,} bytes")
+          h = hashlib.sha256()
+          with iso.open("rb") as f:
+              for chunk in iter(lambda: f.read(8 * 1024 * 1024), b""):
+                  h.update(chunk)
+          add(f"ISO SHA-256: {h.hexdigest()}")
+          fs = mod.XDvdFs(str(iso))
+          entries = sorted(fs.walk(), key=lambda x: x[0].lower())
+          files = [e for e in entries if not e[4]]
+          dirs = [e for e in entries if e[4]]
+          add(f"XDVDFS: VALID (descriptor and directory tree parsed)")
+          add(f"Partition base: 0x{fs.base:X}")
+          add(f"Root directory: sector {fs.root_sector}, {fs.root_size} bytes")
+          add(f"Entries: {len(entries)} total; {len(dirs)} directories; {len(files)} files")
+          add("")
+          add("KEY FILES")
+          add("---------")
+          matches = []
+          for e in files:
+              name, sector, size, attr, isdir = e
+              low = name.lower()
+              if low.endswith("default.xex") or low.endswith(".cpk") or "nxeart" in low:
+                  matches.append(e)
+          for name, sector, size, attr, _ in matches:
+              add(f"{size:>14,} bytes | sector {sector:>10} | {name}")
+          xex = [e for e in files if pathlib.PurePosixPath(e[0]).name.lower() == "default.xex"]
+          if not xex:
+              add("ERROR: default.xex not found")
+          else:
+              # Prefer root-level default.xex, otherwise first deterministic match.
+              xex.sort(key=lambda e: (e[0].count("/"), e[0].lower()))
+              name, sector, size, _, _ = xex[0]
+              dest = pathlib.Path("audit/default.xex")
+              fs.extract(sector, size, str(dest))
+              hx = hashlib.sha256(dest.read_bytes()).hexdigest()
+              add("")
+              add("DEFAULT.XEX")
+              add("-----------")
+              add(f"Path: {name}")
+              add(f"Extracted size: {dest.stat().st_size:,} bytes")
+              add(f"SHA-256: {hx}")
+              if dest.stat().st_size < 1_000_000:
+                  add("ERROR: executable is unexpectedly small")
+          cpks = [e for e in files if e[0].lower().endswith(".cpk")]
+          add("")
+          add(f"CPK count: {len(cpks)}")
+          for name, sector, size, _, _ in cpks:
+              add(f"CPK | {size:,} bytes | {name}")
+          nxe = [e for e in files if "nxeart" in e[0].lower()]
+          add(f"NXEART matches: {len(nxe)}")
+          for name, sector, size, _, _ in nxe:
+              add(f"NXEART | {size:,} bytes | {name}")
+          add("")
+          add("ALL FILES")
+          add("---------")
+          for name, sector, size, _, _ in files:
+              add(f"{size:>14,} | {sector:>10} | {name}")
+          pathlib.Path("audit/report.txt").write_text("\n".join(report) + "\n", encoding="utf-8")
+          print("\n".join(report[:80]))
+          if not xex or (xex and xex[0][2] < 1_000_000):
+              sys.exit(2)
+          PY
+
+      - name: Upload audit report only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: PES2017-ISO-audit-report
+          path: |
+            audit/report.txt
+            audit/iso-sha256.txt
+            audit/file-type.txt
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Cleanup ISO and extracted executable
+        if: always()
+        run: rm -f audit/game.iso audit/default.xex
