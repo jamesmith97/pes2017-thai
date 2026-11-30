@@ -137,6 +137,18 @@ static constexpr uint64_t kMaximumDownloadBytes = 20ull * 1024ull * 1024ull * 10
         [self finish:nil digest:nil error:[self error:8 text:@"ไฟล์มีขนาดเกินขีดจำกัด 20 GB"]];
         return;
     }
+    if (totalBytesExpectedToWrite > 0) {
+        NSError *spaceError = nil;
+        NSString *cachePath = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject;
+        NSDictionary *space = [NSFileManager.defaultManager attributesOfFileSystemForPath:cachePath error:&spaceError];
+        unsigned long long freeBytes = [space[NSFileSystemFreeSize] unsignedLongLongValue];
+        unsigned long long remaining = (unsigned long long)MAX((int64_t)0, totalBytesExpectedToWrite - totalBytesWritten);
+        if (spaceError || freeBytes < remaining) {
+            [downloadTask cancel];
+            [self finish:nil digest:nil error:[self error:10 text:@"พื้นที่ว่างไม่พอสำหรับไฟล์ดาวน์โหลดทั้งหมด"]];
+            return;
+        }
+    }
     CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
     double elapsed = now - self.lastSampleTime;
     double speed = elapsed > 0.05 ? (totalBytesWritten - self.lastSampleBytes) / elapsed : 0;
