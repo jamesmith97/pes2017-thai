@@ -3,6 +3,7 @@
 
 #include <sys/stat.h>
 #include <arpa/inet.h>
+#include <netdb.h>
 #include <algorithm>
 #include <cstdio>
 #include <fstream>
@@ -49,7 +50,39 @@ static constexpr uint64_t kMaximumDownloadBytes = 20ull * 1024ull * 1024ull * 10
             (b[0] == 0xfe && (b[1] & 0xc0) == 0x80) ||
             (b[0] & 0xfe) == 0xfc) return NO;
     }
-    return YES;
+    // Resolve every advertised address and reject the hostname if any answer
+    // is private/reserved. This check is also applied to each redirect target.
+    struct addrinfo hints{};
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    struct addrinfo *addresses = nullptr;
+    if (getaddrinfo(host.UTF8String, nullptr, &hints, &addresses) != 0) return NO;
+    BOOL found = NO, safe = YES;
+    for (struct addrinfo *entry = addresses; entry; entry = entry->ai_next) {
+        if (entry->ai_family == AF_INET) {
+            found = YES;
+            const auto *address = reinterpret_cast<const struct sockaddr_in*>(entry->ai_addr);
+            uint32_t ip = ntohl(address->sin_addr.s_addr);
+            if ((ip >> 24) == 0 || (ip >> 24) == 10 || (ip >> 24) == 127 ||
+                (ip >> 24) >= 224 || (ip >> 16) == 0xA9FE ||
+                (ip >> 20) == 0xAC1 || (ip >> 16) == 0xC0A8 ||
+                (ip >> 22) == 0x191 || (ip >> 16) == 0xC000 ||
+                (ip >> 16) == 0xC633 || (ip >> 16) == 0xCB00) safe = NO;
+        } else if (entry->ai_family == AF_INET6) {
+            found = YES;
+            const auto *address = reinterpret_cast<const struct sockaddr_in6*>(entry->ai_addr);
+            const struct in6_addr *v6address = &address->sin6_addr;
+            const uint8_t *bytes = v6address->s6_addr;
+            if (IN6_IS_ADDR_LOOPBACK(v6address) || IN6_IS_ADDR_UNSPECIFIED(v6address) ||
+                (bytes[0] == 0xfe && (bytes[1] & 0xc0) == 0x80) ||
+                (bytes[0] & 0xfe) == 0xfc ||
+                (IN6_IS_ADDR_V4MAPPED(v6address) &&
+                 (bytes[12] == 10 || bytes[12] == 127 || bytes[12] == 0 ||
+                  bytes[12] == 192 || bytes[12] == 172 || bytes[12] == 169))) safe = NO;
+        }
+    }
+    freeaddrinfo(addresses);
+    return found && safe;
 }
 
 - (void)startURL:(NSURL *)url progress:(PESDownloadProgress)progress
@@ -163,7 +196,12 @@ static constexpr uint64_t kMaximumDownloadBytes = 20ull * 1024ull * 1024ull * 10
 willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLRequest *)request
  completionHandler:(void (^)(NSURLRequest * _Nullable))completionHandler {
     NSURL *target = request.URL;
-    completionHandler([self isSafeHTTPSURL:target] ? request : nil);
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        BOOL safe = [self isSafeHTTPSURL:target];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            completionHandler(safe ? request : nil);
+        });
+    });
 }
 
 - (void)URLSession:(NSURLSession *)session downloadTask:(NSURLSessionDownloadTask *)downloadTask
