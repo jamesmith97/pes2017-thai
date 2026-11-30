@@ -189,6 +189,13 @@ Two layouts, switched with the **PAD / GEST** button at the top:
 
 **Display, graphics and performance** can be changed directly from **Launcher → Settings** before you start a match. The choices are saved and applied to the game Runtime before its first frame. This includes resolution (Performance / Native 720p / Sharp with FSR), widescreen, anti-aliasing, dynamic resolution, crowd, texture filtering, FSR sharpness, colour, brightness, ball size, compressed textures, and FPS limit.
 
+For phones that struggle to keep a steady frame rate, choose **Settings → Performance → Graphics quality preset**:
+- **Low:** 960×540 performance resolution, anti-aliasing off, dynamic resolution on, crowd off, 4× texture filtering and 30 FPS.
+- **Medium:** native 720p, anti-aliasing off, dynamic resolution on, crowd on, 8× texture filtering and 30 FPS.
+- **High:** 720p with FSR, 2× anti-aliasing, dynamic resolution off, crowd on, 16× texture filtering and 60 FPS.
+
+Choosing any individual graphics/performance option changes the preset to **Custom**. Compressed textures remain enabled in all three presets to reduce memory use. These are launch-time profiles; they are not a guarantee of a particular FPS on every iPhone.
+
 The more detailed **touch-control** options (button mapping, swipe actions, gesture timing, joystick and button layout) remain in the iPhone's **Settings app → PES 2017**. Changes made there are read when the app starts, so close the app fully (swipe it away) and reopen it after changing those options.
 
 ### Picture
