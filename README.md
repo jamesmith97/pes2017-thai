@@ -119,7 +119,7 @@ need to extract anything on a PC first.
    - Or download it on the phone and move it there in Files.
 2. Open the app. It finds the ISO, checks it is the right version and installs the game (about 6.5 GB) into
    `game/`. A progress message shows on screen; this takes a few minutes.
-3. The game starts when the install is finished.
+3. When installation finishes, the Launcher shows **Game ready**. Tap **เริ่มเกม / PLAY GAME** to start.
 4. Once it works, you can **delete the `.iso`** in Files to get the space back. The app keeps the ISO
    otherwise, so a reinstall can use it again.
 
