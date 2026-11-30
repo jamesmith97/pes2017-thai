@@ -9,6 +9,7 @@ typedef void (^PESDownloadCompletion)(NSURL * _Nullable fileURL, NSString * _Nul
 
 @interface PESDownloadManager : NSObject
 @property(nonatomic, readonly, getter=isRunning) BOOL running;
+@property(nonatomic, readonly, getter=isPaused) BOOL paused;
 - (void)startURL:(NSURL *)url progress:(PESDownloadProgress)progress
       completion:(PESDownloadCompletion)completion;
 - (void)pause;
