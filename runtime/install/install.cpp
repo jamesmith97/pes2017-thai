@@ -318,6 +318,17 @@ namespace
             return false;
         }
 
+        // Mark the game folder as incomplete before the first write. If the
+        // app is interrupted or the disk fills mid-install, the launcher must
+        // not mistake a mixture of old and newly copied files for a ready game.
+        const fs::path installGuard = folder / ".installing";
+        {
+            std::ofstream guard(installGuard, std::ios::binary | std::ios::trunc);
+            guard << "PES2017 install in progress\\n";
+            guard.close();
+            if (!guard) { error = "Cannot create install guard " + Utf8(installGuard); return false; }
+        }
+
         std::vector<uint8_t> buffer(8 << 20);
         for (const auto* file : copy)
         {
@@ -369,6 +380,10 @@ namespace
             if (ec) { error = "Cannot rename " + Utf8(partial) + ": " + ec.message(); return false; }
             cleaner.disarmed = true;
         }
+        // The guard is removed only after every required file has been copied
+        // and atomically renamed into place.
+        fs::remove(installGuard, ec);
+        if (ec) { error = "Cannot finalize installation: " + ec.message(); return false; }
         return true;
     }
 
