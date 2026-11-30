@@ -1478,7 +1478,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         if (!_status.hidden) [_game bringSubviewToFront:_status];
         [_game bringSubviewToFront:_fps];
     }
-    if (_statusGone || !g_started.load()) return;
+    if (_statusGone) return;
     const std::string status = android::Status();
     if (status.rfind("Game frame ready:", 0) == 0)
     {
