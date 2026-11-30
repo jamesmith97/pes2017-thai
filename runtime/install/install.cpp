@@ -556,15 +556,61 @@ bool install::Prepare(int, char**, Launch& launch, int& exitCode)
 
 bool install::LoadImageFile(const fs::path& path, std::vector<uint8_t>& image)
 {
+#if defined(PES17_ANDROID) && defined(PES17_IOS)
+    const auto readStarted = std::chrono::steady_clock::now();
+    android::SetStatus("Loading XEX file...");
+    LOGI("ios: startup stage=xex-read begin path=%s", Utf8(path).c_str());
+#endif
     std::ifstream in(path, std::ios::binary);
-    if (!in) { LOGE("cannot open image %s", Utf8(path).c_str()); return false; }
+    if (!in)
+    {
+        LOGE("cannot open image %s", Utf8(path).c_str());
+#if defined(PES17_ANDROID) && defined(PES17_IOS)
+        android::SetStatus("XEX file could not be opened; check Documents/game/default.xex");
+        LOGE("ios: startup stage=xex-read failed");
+#endif
+        return false;
+    }
     std::vector<uint8_t> file(std::istreambuf_iterator<char>(in), {});
+#if defined(PES17_ANDROID) && defined(PES17_IOS)
+    const auto readMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - readStarted).count();
+    LOGI("ios: startup stage=xex-read complete bytes=%zu elapsed_ms=%lld",
+         file.size(), (long long)readMs);
+#endif
     if (file.size() >= 4 && std::memcmp(file.data(), "XEX2", 4) == 0)
     {
         std::string error;
-        if (!xex::Image(file, image, error)) { LOGE("%s: %s", Utf8(path).c_str(), error.c_str()); return false; }
+#if defined(PES17_ANDROID) && defined(PES17_IOS)
+        const auto decodeStarted = std::chrono::steady_clock::now();
+        android::SetStatus("Decoding XEX (decrypt/decompress)...");
+        LOGI("ios: startup stage=xex-decode begin bytes=%zu", file.size());
+#endif
+        if (!xex::Image(file, image, error))
+        {
+            LOGE("%s: %s", Utf8(path).c_str(), error.c_str());
+#if defined(PES17_ANDROID) && defined(PES17_IOS)
+            const auto decodeMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - decodeStarted).count();
+            LOGE("ios: startup stage=xex-decode failed elapsed_ms=%lld error=%s",
+                 (long long)decodeMs, error.c_str());
+            android::SetStatus(("XEX decode failed: " + error).c_str());
+#endif
+            return false;
+        }
+#if defined(PES17_ANDROID) && defined(PES17_IOS)
+        const auto decodeMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - decodeStarted).count();
+        LOGI("ios: startup stage=xex-decode complete image_bytes=%zu elapsed_ms=%lld",
+             image.size(), (long long)decodeMs);
+        android::SetStatus("XEX loaded; preparing game runtime...");
+#endif
         return true;
     }
+#if defined(PES17_ANDROID) && defined(PES17_IOS)
+    LOGW("ios: startup stage=xex-decode skipped; input is not an XEX2 container");
+    android::SetStatus("Executable is not an XEX2 file");
+#endif
     image = std::move(file);
     return true;
 }
