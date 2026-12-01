@@ -672,6 +672,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _playButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [_playButton setTitle:@"▶  PLAY GAME" forState:UIControlStateNormal];
     [_playButton addTarget:self action:@selector(playGame) forControlEvents:UIControlEventTouchUpInside];
+    _playButton.hidden = YES; // shown only after a complete game install is verified
     [self styleLauncherButton:_playButton primary:YES];
     [_launcher addSubview:_playButton];
 
