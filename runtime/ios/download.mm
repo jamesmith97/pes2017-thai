@@ -113,8 +113,15 @@ static constexpr uint64_t kMaximumDownloadBytes = 20ull * 1024ull * 1024ull * 10
             configuration.timeoutIntervalForRequest = 60;
             configuration.timeoutIntervalForResource = 24 * 60 * 60;
             configuration.HTTPMaximumConnectionsPerHost = 1;
+            // Keep large-file transfer callbacks and SHA-256 work off the
+            // UIKit main thread. A multi-GB ISO hash on the main queue can
+            // trigger the iOS watchdog and make the app appear to exit.
+            NSOperationQueue *delegateQueue = [NSOperationQueue new];
+            delegateQueue.name = @"com.pes2017.download.delegate";
+            delegateQueue.maxConcurrentOperationCount = 1;
+            delegateQueue.qualityOfService = NSQualityOfServiceUtility;
             self.session = [NSURLSession sessionWithConfiguration:configuration delegate:self
-                                                    delegateQueue:NSOperationQueue.mainQueue];
+                                                    delegateQueue:delegateQueue];
             self.lastSampleTime = CFAbsoluteTimeGetCurrent();
             self.lastSampleBytes = 0;
             self.running = YES;
@@ -209,7 +216,15 @@ static constexpr uint64_t kMaximumDownloadBytes = 20ull * 1024ull * 1024ull * 10
         self.lastSampleTime = now;
         self.lastSampleBytes = totalBytesWritten;
     }
-    if (self.progressBlock) self.progressBlock(totalBytesWritten, totalBytesExpectedToWrite, speed);
+    PESDownloadProgress progress = self.progressBlock;
+    if (progress) {
+        int64_t received = totalBytesWritten;
+        int64_t expected = totalBytesExpectedToWrite;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (self.task == downloadTask && progress == self.progressBlock)
+                progress(received, expected, speed);
+        });
+    }
 }
 
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task
@@ -352,7 +367,11 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLReques
     self.session = nil;
     [finishedSession finishTasksAndInvalidate];
 
-    if (completion) completion(url, digest, error);
+    if (completion) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            completion(url, digest, error);
+        });
+    }
 }
 
 @end
