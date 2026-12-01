@@ -821,14 +821,17 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _filesButton.frame = CGRectMake(edgeX, menuTop, menuW, menuH);
     _settingsButton.frame = CGRectMake(edgeX + menuW + gap, menuTop, menuW, menuH);
     _aboutButton.frame = CGRectMake(edgeX + (menuW + gap) * 2.0, menuTop, menuW, menuH);
-    _playButton.frame = CGRectMake(w - edgeRight - MIN(150.0 * scale, usableW * 0.25),
-                                   edgeTop + 47.0 * scale,
-                                   MIN(150.0 * scale, usableW * 0.25), 32.0 * scale);
-
     const CGFloat panelTop = menuTop + menuH + 10.0 * scale;
     const CGFloat panelBottom = MAX(8.0 * scale, edgeBottom);
     const CGFloat panelH = MAX(118.0 * scale, h - panelTop - panelBottom);
     _downloadPanel.frame = CGRectMake(edgeX, panelTop, usableW, panelH);
+    // Put a larger PLAY button in the open lower-right area of the panel,
+    // matching the requested blue-marked location and avoiding the progress bar.
+    const CGFloat playW = MIN(190.0 * scale, usableW * 0.30);
+    const CGFloat playH = 46.0 * scale;
+    _playButton.frame = CGRectMake(edgeX + usableW - playW - 14.0 * scale,
+                                   panelTop + panelH - 88.0 * scale,
+                                   playW, playH);
 
     const CGFloat pad = (compact ? 9.0 : 13.0) * scale;
     const CGFloat innerW = MAX(1.0, usableW - pad * 2.0);
@@ -1393,10 +1396,15 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
             _launcher.hidden = NO;
             _touch.hidden = YES;
             _chooseISO.hidden = YES;
+            _downloadMainButton.hidden = YES;
+            _downloadBackupButton.hidden = YES;
+            _downloadURLButton.hidden = YES;
+            _playButton.hidden = NO;
             [_waitForFiles invalidate]; _waitForFiles = nil;
-            _status.text = @"เกมพร้อมเล่น • กด PLAY GAME เพื่อเริ่ม";
+            _status.text = @"🟢 ไฟล์เกมพร้อมแล้ว · กด PLAY GAME เพื่อเริ่ม";
+            _status.textColor = [UIColor colorWithRed:0.35 green:1.0 blue:0.48 alpha:1.0];
             _status.hidden = NO;
-            [_game bringSubviewToFront:_status];
+            [_downloadPanel bringSubviewToFront:_status];
             return;
         }
         // Keep the launcher visible while the renderer boots. Hiding it here
@@ -1472,11 +1480,14 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
             std::string error;
             LOGI("ios: installing from %s", image.c_str());
             const bool ok = install::InstallFrom(image, error, &InstallReport, nullptr);
-            // The image is kept: a test build installed over the app keeps the
-            // installed files anyway, and a fresh install can use the image again
-            // without downloading it. It is only read when game/default.xex is
-            // missing, so keeping it costs space and nothing else.
-            if (ok) LOGI("ios: installed; the disc image is left where it is (delete it in Files to free its space)");
+            // Remove the imported ISO only after the installer reports success.
+            if (ok) {
+                if (std::remove(image.c_str()) == 0)
+                    LOGI("ios: installed successfully; source ISO removed");
+                else
+                    LOGW("ios: install succeeded but source ISO could not be removed");
+                g_selectedDiscImage.clear();
+            }
             else
             {
                 std::lock_guard lock(g_installLock);
@@ -1494,9 +1505,14 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _launcher.hidden = NO;
     _touch.hidden = YES;
     _chooseISO.hidden = YES;
-    _status.text = ios::l10n::Tr(ios::l10n::msg::kNeedFiles);
+    _downloadMainButton.hidden = NO;
+    _downloadBackupButton.hidden = NO;
+    _downloadURLButton.hidden = NO;
+    _playButton.hidden = YES;
+    _status.text = @"🔴 ตรวจไม่พบไฟล์เกม · เลือกดาวน์โหลดหรือนำเข้า ISO";
+    _status.textColor = UIColor.whiteColor;
     _status.hidden = NO;
-    [_game bringSubviewToFront:_status];
+    [_downloadPanel bringSubviewToFront:_status];
     if (!_waitForFiles)
         _waitForFiles = [NSTimer scheduledTimerWithTimeInterval:2.0 target:self
                                                        selector:@selector(startWhenFilesAreThere)
