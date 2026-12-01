@@ -957,10 +957,10 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 
 - (void)downloadBackupGame
 {
-    // GoFile is a share page, not a direct ISO URL. Open it so the user can
-    // choose the file; a direct-download URL can be pasted into URL ของฉัน.
+    // Pass the GoFile share page to the download manager. It follows HTTP
+    // redirects and attempts to resolve a static file URL from the landing page.
     NSURL* url = [NSURL URLWithString:@"https://gofile.io/d/JlFYY36n"];
-    if (url) [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
+    if (url) [self startGameDownload:url];
 }
 
 - (void)downloadCustomURL
