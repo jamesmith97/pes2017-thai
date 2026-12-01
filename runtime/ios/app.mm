@@ -696,7 +696,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     [_downloadPanel addSubview:_downloadInfo];
 
     _downloadMainButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    [_downloadMainButton setTitle:@"⬇  เปิดลิงก์ดาวน์โหลดเกม · GoFile" forState:UIControlStateNormal];
+    [_downloadMainButton setTitle:@"⬇  ดาวน์โหลดเกม (ลิงก์หลัก) · Google Drive" forState:UIControlStateNormal];
     [_downloadMainButton addTarget:self action:@selector(downloadMainGame) forControlEvents:UIControlEventTouchUpInside];
     [self styleLauncherButton:_downloadMainButton primary:YES];
     _downloadMainButton.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightBold];
@@ -935,12 +935,12 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     // GoFile share URLs are web pages, not direct ISO file URLs. Open the
     // share page in the browser; the user can then save the ISO to Files
     // and import it with "จัดการไฟล์เกม".
-    NSURL* url = [NSURL URLWithString:@"https://gofile.io/d/JlFYY36n"];
+    NSURL* url = [NSURL URLWithString:@"https://drive.google.com/file/d/1lyfGeyiBoq0a06VzwfTPyKjZJOcR-37T/view?usp=drivesdk"];
     if (!url) return;
     [UIApplication.sharedApplication openURL:url options:@{} completionHandler:^(BOOL success) {
         if (!success) {
             UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"เปิดลิงก์ไม่สำเร็จ"
-                message:@"ลองเปิด Safari แล้วไปที่ https://gofile.io/d/JlFYY36n" preferredStyle:UIAlertControllerStyleAlert];
+                message:@"ลองเปิด Safari แล้วไปที่ https://drive.google.com/file/d/1lyfGeyiBoq0a06VzwfTPyKjZJOcR-37T/view?usp=drivesdk" preferredStyle:UIAlertControllerStyleAlert];
             [alert addAction:[UIAlertAction actionWithTitle:@"ตกลง" style:UIAlertActionStyleDefault handler:nil]];
             [self presentViewController:alert animated:YES completion:nil];
         }
