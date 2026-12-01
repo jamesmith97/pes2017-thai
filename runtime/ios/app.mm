@@ -948,9 +948,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 
 - (void)downloadMainGame
 {
-    // GoFile share URLs are web pages, not direct ISO file URLs. Open the
-    // share page in the browser; the user can then save the ISO to Files
-    // and import it with "จัดการไฟล์เกม".
+    // Use the configured Google Drive direct-download endpoint. The downloader
+    // follows redirects and resolves supported confirmation/landing pages.
     NSURL* url = [NSURL URLWithString:@"https://drive.usercontent.google.com/download?id=1lyfGeyiBoq0a06VzwfTPyKjZJOcR-37T&export=download&authuser=0"];
     if (url) [self startGameDownload:url];
 }
