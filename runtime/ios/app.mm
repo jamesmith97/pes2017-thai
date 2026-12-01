@@ -696,7 +696,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     [_downloadPanel addSubview:_downloadInfo];
 
     _downloadMainButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    [_downloadMainButton setTitle:@"⬇  ดาวน์โหลดเกม (ลิงก์หลัก) · Google Drive" forState:UIControlStateNormal];
+    [_downloadMainButton setTitle:@"⬇  เปิดลิงก์ดาวน์โหลดเกม · GoFile" forState:UIControlStateNormal];
     [_downloadMainButton addTarget:self action:@selector(downloadMainGame) forControlEvents:UIControlEventTouchUpInside];
     [self styleLauncherButton:_downloadMainButton primary:YES];
     _downloadMainButton.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightBold];
@@ -932,8 +932,19 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 
 - (void)downloadMainGame
 {
-    NSURL* url = [NSURL URLWithString:@"https://drive.google.com/uc?export=download&id=1lyfGeyiBoq0a06VzwfTPyKjZJOcR-37T"];
-    [self startGameDownload:url];
+    // GoFile share URLs are web pages, not direct ISO file URLs. Open the
+    // share page in the browser; the user can then save the ISO to Files
+    // and import it with "จัดการไฟล์เกม".
+    NSURL* url = [NSURL URLWithString:@"https://gofile.io/d/JlFYY36n"];
+    if (!url) return;
+    [UIApplication.sharedApplication openURL:url options:@{} completionHandler:^(BOOL success) {
+        if (!success) {
+            UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"เปิดลิงก์ไม่สำเร็จ"
+                message:@"ลองเปิด Safari แล้วไปที่ https://gofile.io/d/JlFYY36n" preferredStyle:UIAlertControllerStyleAlert];
+            [alert addAction:[UIAlertAction actionWithTitle:@"ตกลง" style:UIAlertActionStyleDefault handler:nil]];
+            [self presentViewController:alert animated:YES completion:nil];
+        }
+    }];
 }
 
 - (void)downloadCustomURL
@@ -1118,11 +1129,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         handler:^(UIAlertAction*) { [self showLauncherSettingsCategory:@"graphics"]; }]];
     [alert addAction:[UIAlertAction actionWithTitle:@"ประสิทธิภาพ" style:UIAlertActionStyleDefault
         handler:^(UIAlertAction*) { [self showLauncherSettingsCategory:@"performance"]; }]];
-    [alert addAction:[UIAlertAction actionWithTitle:@"การควบคุมเพิ่มเติม" style:UIAlertActionStyleDefault
-        handler:^(UIAlertAction*) {
-            NSURL* url = [NSURL URLWithString:UIApplicationOpenSettingsURLString];
-            if (url) [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
-        }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"การควบคุม" style:UIAlertActionStyleDefault
+        handler:^(UIAlertAction*) { [self showLauncherSettingsCategory:@"controls"]; }]];
     [alert addAction:[UIAlertAction actionWithTitle:@"ปิด" style:UIAlertActionStyleCancel handler:nil]];
     if (alert.popoverPresentationController) {
         alert.popoverPresentationController.sourceView = _settingsButton;
@@ -1173,7 +1181,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
             @{@"key":@"astc", @"title":@"บีบอัด Texture", @"options":@[
                 @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]}
         ];
-    } else {
+    } else if ([category isEqualToString:@"performance"]) {
         heading = @"ประสิทธิภาพ";
         items = @[
             @{@"key":@"quality_preset", @"title":@"พรีเซ็ตคุณภาพกราฟิก", @"options":@[
@@ -1187,6 +1195,18 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
                 @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]},
             @{@"key":@"fps_top_right", @"title":@"ตำแหน่งตัวเลข FPS", @"options":@[
                 @{@"title":@"มุมซ้ายบน", @"value":@NO}, @{@"title":@"มุมขวาบน", @"value":@YES}]}
+        ];
+    } else {
+        heading = @"การควบคุม";
+        items = @[
+            @{@"key":@"haptics", @"title":@"การสั่นตอบสนอง", @"options":@[
+                @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]},
+            @{@"key":@"manual_pass", @"title":@"ส่งบอลแบบกำหนดทิศทาง", @"options":@[
+                @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]},
+            @{@"key":@"full_pad", @"title":@"แสดงปุ่มควบคุมเต็มรูปแบบ", @"options":@[
+                @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]},
+            @{@"key":@"pause_on_leave", @"title":@"พักเกมเมื่อสลับแอป", @"options":@[
+                @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]}
         ];
     }
 
