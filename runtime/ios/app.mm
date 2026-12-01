@@ -1084,9 +1084,9 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 - (void)showLauncherSettings
 {
     UIViewController* page = [UIViewController new];
-    page.modalPresentationStyle = UIModalPresentationFormSheet;
-    page.view.backgroundColor = [UIColor colorWithRed:0.055 green:0.065 blue:0.085 alpha:1.0];
-    page.preferredContentSize = CGSizeMake(760, 620);
+    page.modalPresentationStyle = UIModalPresentationPageSheet;
+    page.view.backgroundColor = UIColor.systemGroupedBackgroundColor;
+    page.preferredContentSize = CGSizeMake(760, 720);
     _settingsController = page;
     UIStackView* root = [[UIStackView alloc] initWithFrame:CGRectZero];
     root.axis = UILayoutConstraintAxisVertical; root.spacing = 12; root.translatesAutoresizingMaskIntoConstraints = NO;
@@ -1112,10 +1112,10 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     for (NSDictionary* item in categories) {
         UIButton* row = [UIButton buttonWithType:UIButtonTypeSystem];
         row.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
-        row.backgroundColor = [UIColor colorWithWhite:1 alpha:0.07]; row.layer.cornerRadius = 12;
+        row.backgroundColor = UIColor.secondarySystemGroupedBackgroundColor; row.layer.cornerRadius = 12;
         row.contentEdgeInsets = UIEdgeInsetsMake(13, 16, 13, 16);
         [row setTitle:[NSString stringWithFormat:@"%@    ›\n%@", item[@"title"], item[@"detail"]] forState:UIControlStateNormal];
-        [row setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+        [row setTitleColor:UIColor.labelColor forState:UIControlStateNormal];
         row.titleLabel.numberOfLines = 2; row.titleLabel.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
         [row addAction:[UIAction actionWithHandler:^(__kindof UIAction* action) {
             [page dismissViewControllerAnimated:YES completion:^{ [self showLauncherSettingsCategory:item[@"key"]]; }];
@@ -1201,9 +1201,9 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     }
 
     UIViewController* page = [UIViewController new];
-    page.modalPresentationStyle = UIModalPresentationFormSheet;
-    page.view.backgroundColor = [UIColor colorWithRed:0.055 green:0.065 blue:0.085 alpha:1.0];
-    page.preferredContentSize = CGSizeMake(760, 620); _settingsController = page;
+    page.modalPresentationStyle = UIModalPresentationPageSheet;
+    page.view.backgroundColor = UIColor.systemGroupedBackgroundColor;
+    page.preferredContentSize = CGSizeMake(760, 720); _settingsController = page;
     UIStackView* root = [[UIStackView alloc] initWithFrame:CGRectZero];
     root.axis = UILayoutConstraintAxisVertical; root.spacing = 10; root.translatesAutoresizingMaskIntoConstraints = NO;
     [page.view addSubview:root];
