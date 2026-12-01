@@ -706,15 +706,15 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     [_downloadPanel addSubview:_downloadMainButton];
 
     _downloadURLButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    [_downloadURLButton setTitle:@"↗  URL ของฉัน" forState:UIControlStateNormal];
-    [_downloadURLButton addTarget:self action:@selector(downloadCustomURL) forControlEvents:UIControlEventTouchUpInside];
+    [_downloadURLButton setTitle:@"⬇  ดาวน์โหลดสำรอง 2 · Pixeldrain" forState:UIControlStateNormal];
+    [_downloadURLButton addTarget:self action:@selector(downloadBackupGame) forControlEvents:UIControlEventTouchUpInside];
     [self styleLauncherButton:_downloadURLButton primary:NO];
     _downloadURLButton.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
     [_downloadPanel addSubview:_downloadURLButton];
 
     _downloadBackupButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    [_downloadBackupButton setTitle:@"สำรอง · GoFile" forState:UIControlStateNormal];
-    [_downloadBackupButton addTarget:self action:@selector(downloadBackupGame) forControlEvents:UIControlEventTouchUpInside];
+    [_downloadBackupButton setTitle:@"⬇  ดาวน์โหลดสำรอง 3 · GoFile" forState:UIControlStateNormal];
+    [_downloadBackupButton addTarget:self action:@selector(downloadCustomURL) forControlEvents:UIControlEventTouchUpInside];
     [self styleLauncherButton:_downloadBackupButton primary:NO];
     _downloadBackupButton.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
     [_downloadPanel addSubview:_downloadBackupButton];
@@ -956,76 +956,18 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 
 - (void)downloadBackupGame
 {
-    // Pass the GoFile share page to the download manager. It follows HTTP
-    // redirects and attempts to resolve a static file URL from the landing page.
-    NSURL* url = [NSURL URLWithString:@"https://gofile.io/d/JlFYY36n"];
+    // Pixeldrain file API endpoint. The /u/ URL is a viewer page; /api/file/
+    // returns the file stream and ?download requests attachment disposition.
+    NSURL* url = [NSURL URLWithString:@"https://pixeldrain.com/api/file/eQgC27e9?download"];
     if (url) [self startGameDownload:url];
 }
 
 - (void)downloadCustomURL
 {
-    UIAlertController* input = [UIAlertController alertControllerWithTitle:@"ดาวน์โหลดจาก URL ส่วนตัว"
-        message:@"วางลิงก์ HTTPS ของไฟล์ ISO ที่ต้องการดาวน์โหลด" preferredStyle:UIAlertControllerStyleAlert];
-    [input addTextFieldWithConfigurationHandler:^(UITextField* field) {
-        field.placeholder = @"https://example.com/game.iso";
-        field.keyboardType = UIKeyboardTypeURL;
-        field.autocapitalizationType = UITextAutocapitalizationTypeNone;
-        field.autocorrectionType = UITextAutocorrectionTypeNo;
-        field.clearButtonMode = UITextFieldViewModeWhileEditing;
-    }];
-    [input addAction:[UIAlertAction actionWithTitle:@"ยกเลิก" style:UIAlertActionStyleCancel handler:nil]];
-    [input addAction:[UIAlertAction actionWithTitle:@"ดาวน์โหลด" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
-        NSString* raw = [input.textFields.firstObject.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-        NSURL* url = [NSURL URLWithString:raw];
-        if (!url || ![url.scheme.lowercaseString isEqualToString:@"https"] || !url.host.length) {
-            UIAlertController* error = [UIAlertController alertControllerWithTitle:@"URL ไม่ถูกต้อง"
-                message:@"กรุณาใช้ลิงก์ HTTPS ที่มีชื่อโฮสต์ถูกต้อง" preferredStyle:UIAlertControllerStyleAlert];
-            [error addAction:[UIAlertAction actionWithTitle:@"ตกลง" style:UIAlertActionStyleDefault handler:nil]];
-            [self presentViewController:error animated:YES completion:nil];
-            return;
-        }
-        [self startGameDownload:url];
-    }]];
-    [self presentViewController:input animated:YES completion:nil];
-}
-
-- (void)pauseGameDownload
-{
-    [_downloadManager pause];
-    _status.text = @"กำลังพักดาวน์โหลดและบันทึกข้อมูลสำหรับดาวน์โหลดต่อ…";
-    _pauseButton.enabled = NO;
-    _resumeButton.enabled = YES;
-}
-- (void)resumeGameDownload
-{
-    [_downloadManager resume];
-    if (_downloadManager.isRunning) {
-        _status.text = @"กำลังดาวน์โหลดต่อ…";
-        _pauseButton.enabled = YES;
-        _resumeButton.enabled = NO;
-    } else {
-        _status.text = @"ไม่สามารถดาวน์โหลดต่อได้ ข้อมูล Resume อาจหมดอายุหรือเซิร์ฟเวอร์ไม่รองรับ";
-    }
-}
-- (void)cancelGameDownload
-{
-    [_downloadManager cancel];
-    _downloadProgress.progress = 0;
-    _status.text = @"ยกเลิกการดาวน์โหลดแล้ว";
-    _downloadMainButton.enabled = YES;
-    _downloadURLButton.enabled = YES;
-    _pauseButton.enabled = NO;
-    _resumeButton.enabled = NO;
-    _cancelButton.enabled = NO;
-}
-
-- (void)showAbout
-{
-    UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"PES2017 Launcher v1.3.1 (Thai)"
-        message:@"PES 2017 · iOS Native Port\nจัดการไฟล์เกม ดาวน์โหลด ISO และนำเข้า MOD / PATCH"
-        preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"ปิด" style:UIAlertActionStyleDefault handler:nil]];
-    [self presentViewController:alert animated:YES completion:nil];
+    // GoFile share page. The downloader follows redirects and resolves supported
+    // static file URLs; JavaScript/token-only pages may still require a resolver.
+    NSURL* url = [NSURL URLWithString:@"https://gofile.io/d/JlFYY36n"];
+    if (url) [self startGameDownload:url];
 }
 
 - (void)startGameDownload:(NSURL*)url
