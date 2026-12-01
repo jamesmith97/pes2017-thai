@@ -229,6 +229,59 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLReques
  didFinishDownloadingToURL:(NSURL *)location {
     if (downloadTask != self.task) return;
     NSHTTPURLResponse *response = (NSHTTPURLResponse *)downloadTask.response;
+    NSString *mime = response.MIMEType.lowercaseString ?: @"";
+    // URLSession follows HTTP 30x redirects automatically. Some hosts (notably
+    // Drive share/confirmation pages) first return HTML containing the actual
+    // file URL. Resolve that landing page and resume the same download flow.
+    if ([mime containsString:@"text/html"] || [mime containsString:@"application/xhtml"]) {
+        NSNumber *htmlSize = nil;
+        [location getResourceValue:&htmlSize forKey:NSURLFileSizeKey error:nil];
+        if (htmlSize.unsignedLongLongValue > 3 * 1024 * 1024) {
+            [self finish:nil digest:nil error:[self error:13 text:@"ปลายทางส่งหน้าเว็บแทนไฟล์ดาวน์โหลด และหน้าเว็บมีขนาดใหญ่เกินตรวจสอบ"]]; return;
+        }
+        NSData *htmlData = [NSData dataWithContentsOfURL:location];
+        NSString *html = htmlData ? [[NSString alloc] initWithData:htmlData encoding:NSUTF8StringEncoding] : nil;
+        if (!html) html = htmlData ? [[NSString alloc] initWithData:htmlData encoding:NSISOLatin1StringEncoding] : nil;
+        NSMutableArray<NSString*> *candidates = [NSMutableArray array];
+        if (html.length) {
+            NSArray<NSString*> *patterns = @[
+                @"(?i)href\\s*=\\s*[\"'](https?://[^\"'<> ]+)[\"']",
+                @"(?i)(?:window\\.location(?:\\.href)?|location\\.replace)\\s*\\(?\\s*[\"'](https?://[^\"']+)[\"']",
+                @"(?i)content\\s*=\\s*[\"'][^;\"']*;\\s*url=(https?://[^\"']+)"
+            ];
+            for (NSString *pattern in patterns) {
+                NSRegularExpression *regex = [NSRegularExpression regularExpressionWithPattern:pattern options:0 error:nil];
+                for (NSTextCheckingResult *match in [regex matchesInString:html options:0 range:NSMakeRange(0, html.length)]) {
+                    if (match.numberOfRanges < 2) continue;
+                    NSString *value = [[html substringWithRange:[match rangeAtIndex:1]] stringByReplacingOccurrencesOfString:@"&amp;" withString:@"&"];
+                    NSString *lower = value.lowercaseString;
+                    if ([lower containsString:@".iso"] || [lower containsString:@".xiso"] ||
+                        [lower containsString:@".zip"] || [lower containsString:@"drive.usercontent.google.com/download"] ||
+                        [lower containsString:@"gofile.io/download"] || [lower containsString:@"store"] && [lower containsString:@"gofile"]) {
+                        if (![candidates containsObject:value]) [candidates addObject:value];
+                    }
+                }
+            }
+        }
+        [NSFileManager.defaultManager removeItemAtURL:location error:nil];
+        if (candidates.count == 0) {
+            [self finish:nil digest:nil error:[self error:14 text:@"เปิดหน้าเว็บปลายทางแล้ว แต่ยังไม่พบลิงก์ไฟล์โดยตรงอัตโนมัติ ลิงก์นี้อาจต้องผ่าน JavaScript หรือยืนยันสิทธิ์บนหน้าเว็บ"]]; return;
+        }
+        NSURL *nextURL = [NSURL URLWithString:candidates.firstObject];
+        if (!nextURL) { [self finish:nil digest:nil error:[self error:15 text:@"ลิงก์ดาวน์โหลดที่พบไม่ถูกต้อง"]]; return; }
+        NSUInteger generation = self.generation;
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+            BOOL safe = [self isSafeHTTPSURL:nextURL];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (generation != self.generation || !self.completionBlock) return;
+                if (!safe) { [self finish:nil digest:nil error:[self error:16 text:@"ลิงก์ไฟล์ปลายทางไม่ปลอดภัยหรือไม่ใช่ HTTPS"]]; return; }
+                self.lastSampleTime = CFAbsoluteTimeGetCurrent(); self.lastSampleBytes = 0;
+                self.task = [self.session downloadTaskWithURL:nextURL];
+                [self.task resume];
+            });
+        });
+        return;
+    }
     if (response.statusCode < 200 || response.statusCode >= 300) {
         [self finish:nil digest:nil error:[self error:3 text:
             [NSString stringWithFormat:@"เซิร์ฟเวอร์ตอบกลับ HTTP %ld", (long)response.statusCode]]];
