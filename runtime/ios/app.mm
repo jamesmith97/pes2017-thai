@@ -595,6 +595,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     UIButton* _pauseButton;
     UIButton* _resumeButton;
     UIButton* _cancelButton;
+    UIViewController* _settingsController;
 }
 
 - (void)loadView
@@ -1135,25 +1136,52 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 
 - (void)showLauncherSettings
 {
-    UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"ตั้งค่า PES 2017"
-        message:@"ปรับค่าก่อนเริ่มเกม ค่ากราฟิกจะถูกนำไปใช้กับเกมจริงเมื่อกดเริ่มเกม"
-        preferredStyle:UIAlertControllerStyleActionSheet];
-    [alert addAction:[UIAlertAction actionWithTitle:@"การแสดงผล" style:UIAlertActionStyleDefault
-        handler:^(UIAlertAction*) { [self showLauncherSettingsCategory:@"display"]; }]];
-    [alert addAction:[UIAlertAction actionWithTitle:@"กราฟิก" style:UIAlertActionStyleDefault
-        handler:^(UIAlertAction*) { [self showLauncherSettingsCategory:@"graphics"]; }]];
-    [alert addAction:[UIAlertAction actionWithTitle:@"ประสิทธิภาพ" style:UIAlertActionStyleDefault
-        handler:^(UIAlertAction*) { [self showLauncherSettingsCategory:@"performance"]; }]];
-    [alert addAction:[UIAlertAction actionWithTitle:@"การควบคุม" style:UIAlertActionStyleDefault
-        handler:^(UIAlertAction*) { [self showLauncherSettingsCategory:@"controls"]; }]];
-    [alert addAction:[UIAlertAction actionWithTitle:@"ปิด" style:UIAlertActionStyleCancel handler:nil]];
-    if (alert.popoverPresentationController) {
-        alert.popoverPresentationController.sourceView = _settingsButton;
-        alert.popoverPresentationController.sourceRect = _settingsButton.bounds;
+    UIViewController* page = [UIViewController new];
+    page.modalPresentationStyle = UIModalPresentationFormSheet;
+    page.view.backgroundColor = [UIColor colorWithRed:0.055 green:0.065 blue:0.085 alpha:1.0];
+    page.preferredContentSize = CGSizeMake(760, 620);
+    _settingsController = page;
+    UIStackView* root = [[UIStackView alloc] initWithFrame:CGRectZero];
+    root.axis = UILayoutConstraintAxisVertical; root.spacing = 12; root.translatesAutoresizingMaskIntoConstraints = NO;
+    [page.view addSubview:root];
+    [NSLayoutConstraint activateConstraints:@[
+        [root.leadingAnchor constraintEqualToAnchor:page.view.leadingAnchor constant:24],
+        [root.trailingAnchor constraintEqualToAnchor:page.view.trailingAnchor constant:-24],
+        [root.topAnchor constraintEqualToAnchor:page.view.topAnchor constant:20],
+        [root.bottomAnchor constraintEqualToAnchor:page.view.bottomAnchor constant:-20]
+    ]];
+    UILabel* title = [UILabel new]; title.text = @"การตั้งค่า PES 2017";
+    title.font = [UIFont systemFontOfSize:25 weight:UIFontWeightBold]; title.textColor = UIColor.whiteColor;
+    [root addArrangedSubview:title];
+    UILabel* subtitle = [UILabel new]; subtitle.text = @"เลือกหมวดหมู่ แล้วแตะรายการเพื่อเปลี่ยนค่า";
+    subtitle.font = [UIFont systemFontOfSize:14]; subtitle.textColor = UIColor.secondaryLabelColor;
+    [root addArrangedSubview:subtitle];
+    NSArray<NSDictionary*>* categories = @[
+        @{@"title":@"การแสดงผล", @"detail":@"ความละเอียดและอัตราส่วน", @"key":@"display"},
+        @{@"title":@"กราฟิก", @"detail":@"คุณภาพภาพ สี และ Texture", @"key":@"graphics"},
+        @{@"title":@"ประสิทธิภาพ", @"detail":@"FPS และพรีเซ็ตเครื่อง", @"key":@"performance"},
+        @{@"title":@"การควบคุม", @"detail":@"ปุ่มบังคับและการตอบสนอง", @"key":@"controls"}
+    ];
+    for (NSDictionary* item in categories) {
+        UIButton* row = [UIButton buttonWithType:UIButtonTypeSystem];
+        row.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+        row.backgroundColor = [UIColor colorWithWhite:1 alpha:0.07]; row.layer.cornerRadius = 12;
+        row.contentEdgeInsets = UIEdgeInsetsMake(13, 16, 13, 16);
+        [row setTitle:[NSString stringWithFormat:@"%@    ›\n%@", item[@"title"], item[@"detail"]] forState:UIControlStateNormal];
+        [row setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+        row.titleLabel.numberOfLines = 2; row.titleLabel.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
+        [row addAction:[UIAction actionWithHandler:^(__kindof UIAction* action) {
+            [page dismissViewControllerAnimated:YES completion:^{ [self showLauncherSettingsCategory:item[@"key"]]; }];
+        }] forControlEvents:UIControlEventTouchUpInside];
+        [root addArrangedSubview:row]; [row.heightAnchor constraintGreaterThanOrEqualToConstant:66].active = YES;
     }
-    [self presentViewController:alert animated:YES completion:nil];
+    UIButton* close = [UIButton buttonWithType:UIButtonTypeSystem];
+    [close setTitle:@"ปิด" forState:UIControlStateNormal]; [close setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+    close.backgroundColor = [UIColor colorWithRed:0.55 green:0.08 blue:0.08 alpha:1]; close.layer.cornerRadius = 11;
+    [close addAction:[UIAction actionWithHandler:^(__kindof UIAction* action) { [page dismissViewControllerAnimated:YES completion:nil]; }] forControlEvents:UIControlEventTouchUpInside];
+    [root addArrangedSubview:close];
+    [self presentViewController:page animated:YES completion:nil];
 }
-
 - (void)showLauncherSettingsCategory:(NSString*)category
 {
     NSArray<NSDictionary*>* items = @[];
@@ -1225,19 +1253,60 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         ];
     }
 
-    UIAlertController* alert = [UIAlertController alertControllerWithTitle:heading
-        message:@"เลือกหัวข้อที่ต้องการปรับ" preferredStyle:UIAlertControllerStyleActionSheet];
+    UIViewController* page = [UIViewController new];
+    page.modalPresentationStyle = UIModalPresentationFormSheet;
+    page.view.backgroundColor = [UIColor colorWithRed:0.055 green:0.065 blue:0.085 alpha:1.0];
+    page.preferredContentSize = CGSizeMake(760, 620); _settingsController = page;
+    UIStackView* root = [[UIStackView alloc] initWithFrame:CGRectZero];
+    root.axis = UILayoutConstraintAxisVertical; root.spacing = 10; root.translatesAutoresizingMaskIntoConstraints = NO;
+    [page.view addSubview:root];
+    [NSLayoutConstraint activateConstraints:@[
+        [root.leadingAnchor constraintEqualToAnchor:page.view.leadingAnchor constant:22],
+        [root.trailingAnchor constraintEqualToAnchor:page.view.trailingAnchor constant:-22],
+        [root.topAnchor constraintEqualToAnchor:page.view.topAnchor constant:18],
+        [root.bottomAnchor constraintEqualToAnchor:page.view.bottomAnchor constant:-18]
+    ]];
+    UIButton* back = [UIButton buttonWithType:UIButtonTypeSystem];
+    [back setTitle:@"‹  ตั้งค่า" forState:UIControlStateNormal]; back.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+    [back setTitleColor:[UIColor colorWithRed:0.25 green:0.62 blue:1 alpha:1] forState:UIControlStateNormal];
+    [back addAction:[UIAction actionWithHandler:^(__kindof UIAction* action) {
+        [page dismissViewControllerAnimated:YES completion:^{ [self showLauncherSettings]; }];
+    }] forControlEvents:UIControlEventTouchUpInside];
+    [root addArrangedSubview:back];
+    UILabel* title = [UILabel new]; title.text = heading; title.font = [UIFont systemFontOfSize:24 weight:UIFontWeightBold];
+    title.textColor = UIColor.whiteColor; [root addArrangedSubview:title];
+    UIScrollView* scroll = [UIScrollView new]; scroll.translatesAutoresizingMaskIntoConstraints = NO; [root addArrangedSubview:scroll];
+    UIStackView* rows = [[UIStackView alloc] initWithFrame:CGRectZero];
+    rows.axis = UILayoutConstraintAxisVertical; rows.spacing = 7; rows.translatesAutoresizingMaskIntoConstraints = NO;
+    [scroll addSubview:rows];
+    [NSLayoutConstraint activateConstraints:@[
+        [rows.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor],
+        [rows.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor],
+        [rows.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor],
+        [rows.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor],
+        [rows.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor]
+    ]];
+    NSUserDefaults* defaults = NSUserDefaults.standardUserDefaults;
     for (NSDictionary* item in items) {
-        [alert addAction:[UIAlertAction actionWithTitle:item[@"title"] style:UIAlertActionStyleDefault
-            handler:^(UIAlertAction*) { [self showLauncherSettingChoice:item category:category]; }]];
+        id current = [defaults objectForKey:item[@"key"]]; NSString* valueTitle = @"ยังไม่กำหนด";
+        for (NSDictionary* option in item[@"options"]) if (current && [current isEqual:option[@"value"]]) { valueTitle = option[@"title"]; break; }
+        UIButton* row = [UIButton buttonWithType:UIButtonTypeSystem];
+        row.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+        row.backgroundColor = [UIColor colorWithWhite:1 alpha:0.07]; row.layer.cornerRadius = 10;
+        row.contentEdgeInsets = UIEdgeInsetsMake(12, 14, 12, 14);
+        [row setTitle:[NSString stringWithFormat:@"%@\n%@", item[@"title"], valueTitle] forState:UIControlStateNormal];
+        [row setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+        row.titleLabel.numberOfLines = 2; row.titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightMedium];
+        [row addAction:[UIAction actionWithHandler:^(__kindof UIAction* action) {
+            [page dismissViewControllerAnimated:YES completion:^{ [self showLauncherSettingChoice:item category:category]; }];
+        }] forControlEvents:UIControlEventTouchUpInside];
+        [rows addArrangedSubview:row]; [row.heightAnchor constraintGreaterThanOrEqualToConstant:58].active = YES;
     }
-    [alert addAction:[UIAlertAction actionWithTitle:@"ย้อนกลับ" style:UIAlertActionStyleCancel
-        handler:^(UIAlertAction*) { [self showLauncherSettings]; }]];
-    if (alert.popoverPresentationController) {
-        alert.popoverPresentationController.sourceView = _settingsButton;
-        alert.popoverPresentationController.sourceRect = _settingsButton.bounds;
-    }
-    [self presentViewController:alert animated:YES completion:nil];
+    UIButton* close = [UIButton buttonWithType:UIButtonTypeSystem);
+    [close setTitle:@"ปิด" forState:UIControlStateNormal]; [close setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+    [close addAction:[UIAction actionWithHandler:^(__kindof UIAction* action) { [page dismissViewControllerAnimated:YES completion:nil]; }] forControlEvents:UIControlEventTouchUpInside];
+    [root addArrangedSubview:close];
+    [self presentViewController:page animated:YES completion:nil];
 }
 
 - (void)showLauncherSettingChoice:(NSDictionary*)item category:(NSString*)category
