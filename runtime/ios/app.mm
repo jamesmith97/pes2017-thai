@@ -1271,7 +1271,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     }] forControlEvents:UIControlEventTouchUpInside];
     [root addArrangedSubview:back];
     UILabel* title = [UILabel new]; title.text = heading; title.font = [UIFont systemFontOfSize:24 weight:UIFontWeightBold];
-    title.textColor = UIColor.whiteColor; [root addArrangedSubview:title];
+    title.textColor = UIColor.labelColor; [root addArrangedSubview:title];
     UIScrollView* scroll = [UIScrollView new]; scroll.translatesAutoresizingMaskIntoConstraints = NO; [root addArrangedSubview:scroll];
     UIStackView* rows = [[UIStackView alloc] initWithFrame:CGRectZero];
     rows.axis = UILayoutConstraintAxisVertical; rows.spacing = 7; rows.translatesAutoresizingMaskIntoConstraints = NO;
@@ -1289,10 +1289,10 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         for (NSDictionary* option in item[@"options"]) if (current && [current isEqual:option[@"value"]]) { valueTitle = option[@"title"]; break; }
         UIButton* row = [UIButton buttonWithType:UIButtonTypeSystem];
         row.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
-        row.backgroundColor = [UIColor colorWithWhite:1 alpha:0.07]; row.layer.cornerRadius = 10;
+        row.backgroundColor = UIColor.secondarySystemGroupedBackgroundColor; row.layer.cornerRadius = 10;
         row.contentEdgeInsets = UIEdgeInsetsMake(12, 14, 12, 14);
         [row setTitle:[NSString stringWithFormat:@"%@\n%@", item[@"title"], valueTitle] forState:UIControlStateNormal];
-        [row setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+        [row setTitleColor:UIColor.labelColor forState:UIControlStateNormal];
         row.titleLabel.numberOfLines = 2; row.titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightMedium];
         [row addAction:[UIAction actionWithHandler:^(__kindof UIAction* action) {
             [page dismissViewControllerAnimated:YES completion:^{ [self showLauncherSettingChoice:item category:category]; }];
@@ -1335,9 +1335,9 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 - (void)showLauncherSettingChoice:(NSDictionary*)item category:(NSString*)category
 {
     UIViewController* page = [UIViewController new];
-    page.modalPresentationStyle = UIModalPresentationFormSheet;
-    page.view.backgroundColor = [UIColor colorWithRed:0.055 green:0.065 blue:0.085 alpha:1.0];
-    page.preferredContentSize = CGSizeMake(700, 560);
+    page.modalPresentationStyle = UIModalPresentationPageSheet;
+    page.view.backgroundColor = UIColor.systemGroupedBackgroundColor;
+    page.preferredContentSize = CGSizeMake(700, 640);
     _settingsController = page;
     UIStackView* root = [[UIStackView alloc] initWithFrame:CGRectZero];
     root.axis = UILayoutConstraintAxisVertical; root.spacing = 10; root.translatesAutoresizingMaskIntoConstraints = NO;
