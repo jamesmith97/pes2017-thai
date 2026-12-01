@@ -397,6 +397,7 @@ jobs:
             --notes "Built from ${{ github.repository }}@${{ github.sha }} (run ${{ github.run_id }})."
 
           echo "IPA released as $tag with asset $IPA_NAME; retaining local copy for workflow artifact"
+          ls -lh "$IPA_NAME"
 
       - uses: actions/upload-artifact@v4
         with:
