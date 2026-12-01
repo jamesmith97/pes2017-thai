@@ -675,7 +675,6 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     [_playButton addTarget:self action:@selector(playGame) forControlEvents:UIControlEventTouchUpInside];
     _playButton.hidden = YES; // shown only after a complete game install is verified
     [self styleLauncherButton:_playButton primary:YES];
-    [_launcher addSubview:_playButton];
 
     _downloadPanel = [[UIView alloc] initWithFrame:CGRectZero];
     _downloadPanel.backgroundColor = [UIColor colorWithRed:0.015 green:0.035 blue:0.075 alpha:0.94];
@@ -683,6 +682,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _downloadPanel.layer.borderWidth = 1.2;
     _downloadPanel.layer.borderColor = [UIColor colorWithRed:0.10 green:0.55 blue:0.95 alpha:0.85].CGColor;
     [_launcher addSubview:_downloadPanel];
+    // Keep PLAY inside the panel hierarchy so the panel cannot cover its hit area.
+    [_downloadPanel addSubview:_playButton];
 
     UILabel* gameTitle = [[UILabel alloc] initWithFrame:CGRectZero];
     gameTitle.text = @"PES 2017 (Xbox 360 ISO)";
@@ -831,9 +832,10 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     // matching the requested blue-marked location and avoiding the progress bar.
     const CGFloat playW = MIN(190.0 * scale, usableW * 0.30);
     const CGFloat playH = 46.0 * scale;
-    _playButton.frame = CGRectMake(edgeX + usableW - playW - 14.0 * scale,
-                                   panelTop + panelH - 88.0 * scale,
+    _playButton.frame = CGRectMake(usableW - playW - 18.0 * scale,
+                                   panelH - 92.0 * scale,
                                    playW, playH);
+    [_downloadPanel bringSubviewToFront:_playButton];
 
     const CGFloat pad = (compact ? 9.0 : 13.0) * scale;
     const CGFloat innerW = MAX(1.0, usableW - pad * 2.0);
@@ -862,8 +864,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     const CGFloat actionGap = 7.0 * scale;
     const CGFloat actionW = (innerW - actionGap * 2.0) / 3.0;
     _downloadMainButton.frame = CGRectMake(pad, actionY, actionW, actionH);
-    _downloadBackupButton.frame = CGRectMake(pad + actionW + actionGap, actionY, actionW, actionH);
-    _downloadURLButton.frame = CGRectMake(pad + (actionW + actionGap) * 2.0, actionY, actionW, actionH);
+    _downloadURLButton.frame = CGRectMake(pad + actionW + actionGap, actionY, actionW, actionH);
+    _downloadBackupButton.frame = CGRectMake(pad + (actionW + actionGap) * 2.0, actionY, actionW, actionH);
     _downloadMainButton.titleLabel.font = [UIFont systemFontOfSize:MAX(9.0, 14.0 * scale)
                                                               weight:UIFontWeightBold];
     _downloadURLButton.titleLabel.font = [UIFont systemFontOfSize:MAX(8.0, 12.0 * scale)
@@ -979,6 +981,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _downloadProgress.progress = 0;
     _downloadMainButton.enabled = NO;
     _downloadURLButton.enabled = NO;
+    _downloadBackupButton.enabled = NO;
     [_downloadManager startURL:url progress:^(int64_t received, int64_t expected, double speed) {
         double mb = double(received) / (1024.0 * 1024.0);
         double mbps = speed / (1024.0 * 1024.0);
@@ -999,6 +1002,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
             self->_status.text = [NSString stringWithFormat:@"ดาวน์โหลดไม่สำเร็จ\n%@", error.localizedDescription ?: @"ไม่พบไฟล์ที่ดาวน์โหลด"];
             self->_downloadMainButton.enabled = YES;
             self->_downloadURLButton.enabled = YES;
+            self->_downloadBackupButton.enabled = YES;
             self->_pauseButton.enabled = NO;
             self->_resumeButton.enabled = NO;
             self->_cancelButton.enabled = NO;
@@ -1006,6 +1010,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         }
         self->_downloadMainButton.enabled = YES;
         self->_downloadURLButton.enabled = YES;
+        self->_downloadBackupButton.enabled = YES;
         self->_pauseButton.enabled = NO;
         self->_resumeButton.enabled = NO;
         self->_cancelButton.enabled = NO;
@@ -1033,6 +1038,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
                                         : [NSString stringWithUTF8String:g_installText.c_str()];
                 strongSelf->_downloadMainButton.enabled = YES;
                 strongSelf->_downloadURLButton.enabled = YES;
+                strongSelf->_downloadBackupButton.enabled = YES;
                 [strongSelf startWhenFilesAreThere];
             });
         }).detach();
