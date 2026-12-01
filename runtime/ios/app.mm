@@ -589,6 +589,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     UIView* _downloadPanel;
     UIButton* _downloadMainButton;
     UIButton* _downloadURLButton;
+    UIButton* _downloadBackupButton;
     UIProgressView* _downloadProgress;
     UILabel* _downloadInfo;
     UIButton* _pauseButton;
@@ -643,7 +644,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     [_launcher addSubview:subtitle];
 
     UILabel* version = [[UILabel alloc] initWithFrame:CGRectZero];
-    version.text = @"●  JPC Launcher v1.3.1 (Thai)   ·   iOS";
+    version.text = @"●  PES2017 Launcher v1.3.1 (Thai)   ·   iOS";
     version.textColor = UIColor.whiteColor;
     version.font = [UIFont systemFontOfSize:11 weight:UIFontWeightSemibold];
     version.textAlignment = NSTextAlignmentRight;
@@ -703,11 +704,18 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     [_downloadPanel addSubview:_downloadMainButton];
 
     _downloadURLButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    [_downloadURLButton setTitle:@"↗  ดาวน์โหลดด้วย URL ของคุณ" forState:UIControlStateNormal];
+    [_downloadURLButton setTitle:@"↗  URL ของฉัน" forState:UIControlStateNormal];
     [_downloadURLButton addTarget:self action:@selector(downloadCustomURL) forControlEvents:UIControlEventTouchUpInside];
     [self styleLauncherButton:_downloadURLButton primary:NO];
     _downloadURLButton.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
     [_downloadPanel addSubview:_downloadURLButton];
+
+    _downloadBackupButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_downloadBackupButton setTitle:@"สำรอง · GoFile" forState:UIControlStateNormal];
+    [_downloadBackupButton addTarget:self action:@selector(downloadBackupGame) forControlEvents:UIControlEventTouchUpInside];
+    [self styleLauncherButton:_downloadBackupButton primary:NO];
+    _downloadBackupButton.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+    [_downloadPanel addSubview:_downloadBackupButton];
 
     _status = [[UILabel alloc] initWithFrame:CGRectZero];
     _status.numberOfLines = 2;
@@ -844,16 +852,19 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _cancelButton.frame = CGRectMake(CGRectGetMaxX(_resumeButton.frame) + controlGap,
                                      controlsY, controlW, controlH);
 
-    const CGFloat actionW = innerW * 0.48 - 5.0 * scale;
     const CGFloat actionY = 7.0 * scale + titleH + (compact ? 28.0 : 35.0) * scale;
     const CGFloat actionH = (compact ? 34.0 : 42.0) * scale;
+    const CGFloat actionGap = 7.0 * scale;
+    const CGFloat actionW = (innerW - actionGap * 2.0) / 3.0;
     _downloadMainButton.frame = CGRectMake(pad, actionY, actionW, actionH);
-    _downloadURLButton.frame = CGRectMake(pad + actionW + 10.0 * scale, actionY,
-                                          innerW - actionW - 10.0 * scale, actionH);
+    _downloadBackupButton.frame = CGRectMake(pad + actionW + actionGap, actionY, actionW, actionH);
+    _downloadURLButton.frame = CGRectMake(pad + (actionW + actionGap) * 2.0, actionY, actionW, actionH);
     _downloadMainButton.titleLabel.font = [UIFont systemFontOfSize:MAX(9.0, 14.0 * scale)
                                                               weight:UIFontWeightBold];
-    _downloadURLButton.titleLabel.font = [UIFont systemFontOfSize:MAX(9.0, 13.0 * scale)
+    _downloadURLButton.titleLabel.font = [UIFont systemFontOfSize:MAX(8.0, 12.0 * scale)
                                                              weight:UIFontWeightSemibold];
+    _downloadBackupButton.titleLabel.font = [UIFont systemFontOfSize:MAX(8.0, 12.0 * scale)
+                                                               weight:UIFontWeightSemibold];
     _status.font = [UIFont systemFontOfSize:MAX(8.0, 11.0 * scale) weight:UIFontWeightMedium];
     _status.frame = CGRectMake(pad, actionY + actionH + 2.0 * scale,
                                innerW, MAX(20.0 * scale, controlsY - actionY - actionH - 19.0 * scale));
@@ -935,16 +946,16 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     // GoFile share URLs are web pages, not direct ISO file URLs. Open the
     // share page in the browser; the user can then save the ISO to Files
     // and import it with "จัดการไฟล์เกม".
-    NSURL* url = [NSURL URLWithString:@"https://drive.google.com/file/d/1lyfGeyiBoq0a06VzwfTPyKjZJOcR-37T/view?usp=drivesdk"];
-    if (!url) return;
-    [UIApplication.sharedApplication openURL:url options:@{} completionHandler:^(BOOL success) {
-        if (!success) {
-            UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"เปิดลิงก์ไม่สำเร็จ"
-                message:@"ลองเปิด Safari แล้วไปที่ https://drive.google.com/file/d/1lyfGeyiBoq0a06VzwfTPyKjZJOcR-37T/view?usp=drivesdk" preferredStyle:UIAlertControllerStyleAlert];
-            [alert addAction:[UIAlertAction actionWithTitle:@"ตกลง" style:UIAlertActionStyleDefault handler:nil]];
-            [self presentViewController:alert animated:YES completion:nil];
-        }
-    }];
+    NSURL* url = [NSURL URLWithString:@"https://drive.usercontent.google.com/download?id=1lyfGeyiBoq0a06VzwfTPyKjZJOcR-37T&export=download&authuser=0"];
+    if (url) [self startGameDownload:url];
+}
+
+- (void)downloadBackupGame
+{
+    // GoFile is a share page, not a direct ISO URL. Open it so the user can
+    // choose the file; a direct-download URL can be pasted into URL ของฉัน.
+    NSURL* url = [NSURL URLWithString:@"https://gofile.io/d/JlFYY36n"];
+    if (url) [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
 }
 
 - (void)downloadCustomURL
@@ -1006,7 +1017,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 
 - (void)showAbout
 {
-    UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"JPC Launcher v1.3.1 (Thai)"
+    UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"PES2017 Launcher v1.3.1 (Thai)"
         message:@"PES 2017 · iOS Native Port\nจัดการไฟล์เกม ดาวน์โหลด ISO และนำเข้า MOD / PATCH"
         preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"ปิด" style:UIAlertActionStyleDefault handler:nil]];
