@@ -9,7 +9,10 @@ on:
         description: "Recompiler profile (safe, balanced, aggressive)"
         default: balanced
         required: false
-  # Push builds are temporarily disabled while launcher changes are being completed.
+  push:
+    branches:
+      - feature/ios-launcher-settings
+  # Keep the explicit workflow_dispatch option for manual profile selection.
 
 concurrency:
   group: ios-${{ github.ref }}
