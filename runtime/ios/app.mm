@@ -1309,58 +1309,99 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     [self presentViewController:page animated:YES completion:nil];
 }
 
-- (void)showLauncherSettingChoice:(NSDictionary*)item category:(NSString*)category
+- (void)applyLauncherSettingValue:(id)value item:(NSDictionary*)item category:(NSString*)category
 {
     NSString* key = item[@"key"];
     NSUserDefaults* defaults = NSUserDefaults.standardUserDefaults;
-    id current = [defaults objectForKey:key];
-    UIAlertController* alert = [UIAlertController alertControllerWithTitle:item[@"title"]
-        message:@"ค่าที่เลือกจะถูกบันทึกและใช้เมื่อเริ่มเกม" preferredStyle:UIAlertControllerStyleActionSheet];
+    [defaults setObject:value forKey:key];
+    NSSet<NSString*>* profileKeys = [NSSet setWithArray:@[
+        @"resolution", @"aa_level", @"dynamic_res", @"crowd", @"aniso", @"astc", @"framerate"
+    ]];
+    if ([profileKeys containsObject:key]) [defaults setObject:@"custom" forKey:@"quality_preset"];
+    ApplyUserSettings();
+    if ([key isEqualToString:@"show_fps"]) {
+        const BOOL show = [defaults boolForKey:@"show_fps"];
+        if (show && !_fps) {
+            _fps = [[UILabel alloc] initWithFrame:CGRectZero];
+            _fps.font = [UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightBold];
+            _fps.textColor = UIColor.whiteColor; _fps.textAlignment = NSTextAlignmentCenter;
+            _fps.backgroundColor = [UIColor colorWithWhite:0 alpha:0.45];
+            _fps.layer.cornerRadius = 6; _fps.layer.masksToBounds = YES; _fps.userInteractionEnabled = NO;
+            [_game addSubview:_fps];
+        } else if (!show && _fps) { [_fps removeFromSuperview]; _fps = nil; }
+    }
+    if ([key isEqualToString:@"fps_top_right"] || [key isEqualToString:@"show_fps"])
+        [self viewDidLayoutSubviews];
+    [self showLauncherSettingsCategory:category];
+}
+
+- (void)showLauncherSettingChoice:(NSDictionary*)item category:(NSString*)category
+{
+    UIViewController* page = [UIViewController new];
+    page.modalPresentationStyle = UIModalPresentationFormSheet;
+    page.view.backgroundColor = [UIColor colorWithRed:0.055 green:0.065 blue:0.085 alpha:1.0];
+    page.preferredContentSize = CGSizeMake(700, 560);
+    _settingsController = page;
+    UIStackView* root = [[UIStackView alloc] initWithFrame:CGRectZero];
+    root.axis = UILayoutConstraintAxisVertical; root.spacing = 10; root.translatesAutoresizingMaskIntoConstraints = NO;
+    [page.view addSubview:root];
+    [NSLayoutConstraint activateConstraints:@[
+        [root.leadingAnchor constraintEqualToAnchor:page.view.leadingAnchor constant:22],
+        [root.trailingAnchor constraintEqualToAnchor:page.view.trailingAnchor constant:-22],
+        [root.topAnchor constraintEqualToAnchor:page.view.topAnchor constant:18],
+        [root.bottomAnchor constraintEqualToAnchor:page.view.bottomAnchor constant:-18]
+    ]];
+    UIButton* back = [UIButton buttonWithType:UIButtonTypeSystem];
+    [back setTitle:@"‹  กลับไปหมวดเดิม" forState:UIControlStateNormal];
+    back.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+    [back setTitleColor:[UIColor colorWithRed:0.25 green:0.62 blue:1 alpha:1] forState:UIControlStateNormal];
+    [back addAction:[UIAction actionWithHandler:^(__kindof UIAction* action) {
+        [page dismissViewControllerAnimated:YES completion:^{ [self showLauncherSettingsCategory:category]; }];
+    }] forControlEvents:UIControlEventTouchUpInside];
+    [root addArrangedSubview:back];
+    UILabel* title = [UILabel new]; title.text = item[@"title"];
+    title.font = [UIFont systemFontOfSize:23 weight:UIFontWeightBold]; title.textColor = UIColor.whiteColor;
+    [root addArrangedSubview:title];
+    UILabel* hint = [UILabel new]; hint.text = @"เลือกค่าที่ต้องการ ระบบจะบันทึกให้อัตโนมัติ";
+    hint.font = [UIFont systemFontOfSize:14]; hint.textColor = UIColor.secondaryLabelColor;
+    [root addArrangedSubview:hint];
+    UIScrollView* scroll = [UIScrollView new]; scroll.translatesAutoresizingMaskIntoConstraints = NO;
+    [root addArrangedSubview:scroll];
+    UIStackView* rows = [[UIStackView alloc] initWithFrame:CGRectZero];
+    rows.axis = UILayoutConstraintAxisVertical; rows.spacing = 8; rows.translatesAutoresizingMaskIntoConstraints = NO;
+    [scroll addSubview:rows];
+    [NSLayoutConstraint activateConstraints:@[
+        [rows.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor],
+        [rows.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor],
+        [rows.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor],
+        [rows.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor],
+        [rows.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor]
+    ]];
+    id current = [NSUserDefaults.standardUserDefaults objectForKey:item[@"key"]];
     for (NSDictionary* option in item[@"options"]) {
         id value = option[@"value"];
-        NSString* title = option[@"title"];
-        if (current && [current isEqual:value]) title = [NSString stringWithFormat:@"✓ %@", title];
-        [alert addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault
-            handler:^(UIAlertAction*) {
-                [defaults setObject:value forKey:key];
-                // Only changes that alter the graphics profile make it Custom.
-                // HUD-only options (FPS display/position) must not discard Low/Medium/High.
-                NSSet<NSString*>* profileKeys = [NSSet setWithArray:@[
-                    @"resolution", @"aa_level", @"dynamic_res", @"crowd", @"aniso",
-                    @"astc", @"framerate"
-                ]];
-                if ([profileKeys containsObject:key])
-                    [defaults setObject:@"custom" forKey:@"quality_preset"];
-                ApplyUserSettings();
-                if ([key isEqualToString:@"show_fps"]) {
-                    const BOOL show = [defaults boolForKey:@"show_fps"];
-                    if (show && !self->_fps) {
-                        self->_fps = [[UILabel alloc] initWithFrame:CGRectZero];
-                        self->_fps.font = [UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightBold];
-                        self->_fps.textColor = UIColor.whiteColor;
-                        self->_fps.textAlignment = NSTextAlignmentCenter;
-                        self->_fps.backgroundColor = [UIColor colorWithWhite:0 alpha:0.45];
-                        self->_fps.layer.cornerRadius = 6;
-                        self->_fps.layer.masksToBounds = YES;
-                        self->_fps.userInteractionEnabled = NO;
-                        [self->_game addSubview:self->_fps];
-                    } else if (!show && self->_fps) {
-                        [self->_fps removeFromSuperview];
-                        self->_fps = nil;
-                    }
-                }
-                if ([key isEqualToString:@"fps_top_right"] || [key isEqualToString:@"show_fps"])
-                    [self viewDidLayoutSubviews];
-                [self showLauncherSettingsCategory:category];
-            }]];
+        BOOL selected = current && [current isEqual:value];
+        UIButton* row = [UIButton buttonWithType:UIButtonTypeSystem];
+        row.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+        row.backgroundColor = selected ? [UIColor colorWithRed:0.08 green:0.30 blue:0.52 alpha:0.65] : [UIColor colorWithWhite:1 alpha:0.07];
+        row.layer.cornerRadius = 11; row.contentEdgeInsets = UIEdgeInsetsMake(15, 16, 15, 16);
+        [row setTitle:[NSString stringWithFormat:@"%@  %@", selected ? @"✓" : @"○", option[@"title"]] forState:UIControlStateNormal];
+        [row setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+        row.titleLabel.font = [UIFont systemFontOfSize:17 weight:selected ? UIFontWeightBold : UIFontWeightMedium];
+        [row addAction:[UIAction actionWithHandler:^(__kindof UIAction* action) {
+            [page dismissViewControllerAnimated:YES completion:^{
+                [self applyLauncherSettingValue:value item:item category:category];
+            }];
+        }] forControlEvents:UIControlEventTouchUpInside];
+        [rows addArrangedSubview:row]; [row.heightAnchor constraintGreaterThanOrEqualToConstant:58].active = YES;
     }
-    [alert addAction:[UIAlertAction actionWithTitle:@"ย้อนกลับ" style:UIAlertActionStyleCancel
-        handler:^(UIAlertAction*) { [self showLauncherSettingsCategory:category]; }]];
-    if (alert.popoverPresentationController) {
-        alert.popoverPresentationController.sourceView = _settingsButton;
-        alert.popoverPresentationController.sourceRect = _settingsButton.bounds;
-    }
-    [self presentViewController:alert animated:YES completion:nil];
+    UIButton* close = [UIButton buttonWithType:UIButtonTypeSystem];
+    [close setTitle:@"ปิด" forState:UIControlStateNormal]; [close setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+    [close addAction:[UIAction actionWithHandler:^(__kindof UIAction* action) {
+        [page dismissViewControllerAnimated:YES completion:nil];
+    }] forControlEvents:UIControlEventTouchUpInside];
+    [root addArrangedSubview:close];
+    [self presentViewController:page animated:YES completion:nil];
 }
 
 - (void)chooseMods
