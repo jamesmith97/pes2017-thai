@@ -1302,7 +1302,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         }] forControlEvents:UIControlEventTouchUpInside];
         [rows addArrangedSubview:row]; [row.heightAnchor constraintGreaterThanOrEqualToConstant:58].active = YES;
     }
-    UIButton* close = [UIButton buttonWithType:UIButtonTypeSystem);
+    UIButton* close = [UIButton buttonWithType:UIButtonTypeSystem];
     [close setTitle:@"ปิด" forState:UIControlStateNormal]; [close setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
     [close addAction:[UIAction actionWithHandler:^(__kindof UIAction* action) { [page dismissViewControllerAnimated:YES completion:nil]; }] forControlEvents:UIControlEventTouchUpInside];
     [root addArrangedSubview:close];
