@@ -396,11 +396,9 @@ jobs:
             --title "PES 2017 v$IPA_VERSION" \
             --notes "Built from ${{ github.repository }}@${{ github.sha }} (run ${{ github.run_id }})."
 
-          rm -f "$IPA_NAME"
-          echo "IPA released as $tag with asset $IPA_NAME"
+          echo "IPA released as $tag with asset $IPA_NAME; retaining local copy for workflow artifact"
 
       - uses: actions/upload-artifact@v4
-        if: env.PRIVATE_REPO == 'true' || github.ref == 'refs/heads/feature/ios-launcher-ui'
         with:
           name: PES2017v${{ env.IPA_VERSION }}-ipa
           path: ${{ env.IPA_NAME }}
