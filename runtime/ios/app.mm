@@ -1403,12 +1403,16 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     if (g_installing.load())
     {
         std::lock_guard lock(g_installLock);
-        // Keep installation status visible instead of exposing the home screen.
-        _launcher.hidden = YES;
+        // The status label belongs to the launcher download panel. Never hide
+        // its parent during installation: doing so leaves the CAMetalLayer's
+        // black background as the only visible content (the original black
+        // screen on cold launch when an ISO is present).
+        _launcher.hidden = NO;
         _touch.hidden = YES;
         _status.hidden = NO;
         _status.text = [NSString stringWithUTF8String:g_installText.c_str()];
-        [_game bringSubviewToFront:_status];
+        [_downloadPanel bringSubviewToFront:_status];
+        LOGI("ios: launcher kept visible during ISO installation");
         return;
     }
     const std::string image = FindDiscImage();
@@ -1419,11 +1423,15 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
             std::lock_guard lock(g_installLock);
             g_installText = ios::l10n::T(ios::l10n::msg::kInstalling);
         }
-        _launcher.hidden = YES;
+        // Show the launcher while auto-installing. The progress/status view
+        // is nested inside _downloadPanel, which itself is inside _launcher.
+        // Hiding _launcher here made startup appear completely black.
+        _launcher.hidden = NO;
         _touch.hidden = YES;
         _status.hidden = NO;
         _status.text = ios::l10n::Tr(ios::l10n::msg::kInstalling);
-        [_game bringSubviewToFront:_status];
+        [_downloadPanel bringSubviewToFront:_status];
+        LOGI("ios: auto-install started; launcher remains visible");
         if (!_waitForFiles)
             _waitForFiles = [NSTimer scheduledTimerWithTimeInterval:0.5 target:self
                                                            selector:@selector(startWhenFilesAreThere)
