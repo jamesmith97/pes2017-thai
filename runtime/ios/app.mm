@@ -584,7 +584,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 
 // In-app download popup. Hosts such as GoFile and Google Drive require JavaScript,
 // cookies and user interaction; a WKWebView keeps that flow inside the launcher.
-@interface PESDownloadWebViewController : UIViewController <WKNavigationDelegate>
+@interface PESDownloadWebViewController : UIViewController <WKNavigationDelegate, WKUIDelegate>
 @property(nonatomic, copy) void (^onDirectURL)(NSURL* url);
 @property(nonatomic, strong) WKWebView* webView;
 @property(nonatomic, strong) UILabel* hintLabel;
@@ -598,6 +598,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     WKWebViewConfiguration* config = [WKWebViewConfiguration new];
     self.webView = [[WKWebView alloc] initWithFrame:CGRectZero configuration:config];
     self.webView.navigationDelegate = self;
+    self.webView.UIDelegate = self;
     self.webView.translatesAutoresizingMaskIntoConstraints = NO;
     self.webView.backgroundColor = UIColor.blackColor;
     [root addSubview:self.webView];
@@ -629,6 +630,17 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 }
 - (void)loadShareURL:(NSURL*)url { [self loadViewIfNeeded]; [self.webView loadRequest:[NSURLRequest requestWithURL:url]]; }
 - (void)closePopup { [self dismissViewControllerAnimated:YES completion:nil]; }
+- (WKWebView*)webView:(WKWebView*)webView createWebViewWithConfiguration:(WKWebViewConfiguration*)configuration
+ forNavigationAction:(WKNavigationAction*)navigationAction windowFeatures:(WKWindowFeatures*)windowFeatures
+{
+    // GoFile and Google Drive may open the actual download in target=_blank.
+    // Keep that navigation inside this popup instead of silently dropping it
+    // or handing it to Safari.
+    if (!navigationAction.targetFrame || !navigationAction.targetFrame.isMainFrame) {
+        [webView loadRequest:navigationAction.request];
+    }
+    return nil;
+}
 - (void)webView:(WKWebView*)webView decidePolicyForNavigationResponse:(WKNavigationResponse*)navigationResponse decisionHandler:(void (^)(WKNavigationResponsePolicy))decisionHandler {
     NSURLResponse* response = navigationResponse.response;
     NSString* mime = response.MIMEType.lowercaseString ?: @"";
@@ -1635,26 +1647,36 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _playRequested = false; // importing a disc installs it; PLAY GAME starts it later
     g_installFailed.store(false);
     BOOL access = [source startAccessingSecurityScopedResource];
-    NSError* error = nil;
     NSString* destinationFolder = [NSString stringWithUTF8String:g_paths.external.c_str()];
     NSString* destination = UniqueImportDestination(destinationFolder, source.lastPathComponent);
-    NSFileManager* fm = NSFileManager.defaultManager;
-    BOOL copied = [fm copyItemAtURL:source toURL:[NSURL fileURLWithPath:destination] error:&error];
-    if (access) [source stopAccessingSecurityScopedResource];
-    if (!copied)
-    {
-        _status.text = [NSString stringWithFormat:@"นำเข้าไฟล์ไม่สำเร็จ: %@", error.localizedDescription ?: @"unknown error"];
-        _status.hidden = NO;
-        [_game bringSubviewToFront:_status];
-        return;
-    }
-    g_selectedDiscImage = destination.UTF8String ?: "";
-    // A newly selected image is an explicit retry after an earlier failure.
-    g_installFailed.store(false);
-    _status.text = [NSString stringWithFormat:@"เลือกไฟล์แล้ว: %@\nกำลังเตรียมติดตั้งเกม…", source.lastPathComponent];
+    // ISO files are several gigabytes. Copying on the main thread freezes the
+    // launcher and makes the picker appear to have done nothing. Keep the
+    // security-scoped access alive while copying on a utility queue, then
+    // publish the imported path and start installation on the main queue.
+    _status.text = [NSString stringWithFormat:@"กำลังนำเข้าไฟล์ %@…\\nไฟล์ขนาดใหญ่อาจใช้เวลาสักครู่", source.lastPathComponent];
     _status.hidden = NO;
     [_game bringSubviewToFront:_status];
-    [self startWhenFilesAreThere];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        NSError* copyError = nil;
+        BOOL copied = [NSFileManager.defaultManager copyItemAtURL:source
+            toURL:[NSURL fileURLWithPath:destination] error:&copyError];
+        if (access) [source stopAccessingSecurityScopedResource];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!copied) {
+                self->_status.text = [NSString stringWithFormat:@"นำเข้าไฟล์ไม่สำเร็จ: %@", copyError.localizedDescription ?: @"unknown error"];
+                self->_status.hidden = NO;
+                [self->_game bringSubviewToFront:self->_status];
+                return;
+            }
+            g_selectedDiscImage = destination.UTF8String ?: "";
+            // A newly selected image is an explicit retry after an earlier failure.
+            g_installFailed.store(false);
+            self->_status.text = [NSString stringWithFormat:@"นำเข้า %@ สำเร็จ\\nกำลังตรวจสอบและติดตั้งเกม…", source.lastPathComponent];
+            self->_status.hidden = NO;
+            [self->_game bringSubviewToFront:self->_status];
+            [self startWhenFilesAreThere];
+        });
+    });
 }
 
 - (void)startWhenFilesAreThere
