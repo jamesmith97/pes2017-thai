@@ -624,10 +624,17 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     NSURLResponse* response = navigationResponse.response;
     NSString* mime = response.MIMEType.lowercaseString ?: @"";
     NSString* path = response.URL.path.lowercaseString ?: @"";
+    NSHTTPURLResponse* httpResponse = [response isKindOfClass:NSHTTPURLResponse.class]
+        ? (NSHTTPURLResponse*)response : nil;
+    BOOL successfulHTTPS = [response.URL.scheme.lowercaseString isEqualToString:@"https"] &&
+        response.URL.host.length > 0 && httpResponse &&
+        httpResponse.statusCode >= 200 && httpResponse.statusCode < 300;
     BOOL likelyFile = ![mime containsString:@"html"] &&
         ([path hasSuffix:@".iso"] || [path hasSuffix:@".xiso"] || [path hasSuffix:@".zip"] ||
          [mime containsString:@"octet-stream"] || [mime containsString:@"application/zip"]);
-    if (navigationResponse.canShowMIMEType == NO || likelyFile) {
+    // Do not hijack HTTP errors, redirects, or non-HTTPS responses as downloads.
+    // Let the provider page render its own error/login/challenge response.
+    if (successfulHTTPS && (navigationResponse.canShowMIMEType == NO || likelyFile)) {
         NSURL* directURL = response.URL;
         decisionHandler(WKNavigationResponsePolicyCancel);
         if (directURL && self.onDirectURL) {
