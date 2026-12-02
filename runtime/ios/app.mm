@@ -1342,24 +1342,25 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 - (void)showLauncherSettings
 {
     UIViewController* page = [UIViewController new];
-    page.modalPresentationStyle = UIModalPresentationPageSheet;
+    page.modalPresentationStyle = UIModalPresentationFullScreen;
     page.view.backgroundColor = UIColor.systemGroupedBackgroundColor;
-    page.preferredContentSize = CGSizeMake(760, 720);
+    const CGFloat shortSide = MIN(self.view.bounds.size.width, self.view.bounds.size.height);
+    const CGFloat uiScale = MIN(1.12, MAX(0.86, shortSide / 390.0));
     _settingsController = page;
     UIStackView* root = [[UIStackView alloc] initWithFrame:CGRectZero];
-    root.axis = UILayoutConstraintAxisVertical; root.spacing = 12; root.translatesAutoresizingMaskIntoConstraints = NO;
+    root.axis = UILayoutConstraintAxisVertical; root.spacing = 12 * uiScale; root.translatesAutoresizingMaskIntoConstraints = NO;
     [page.view addSubview:root];
     [NSLayoutConstraint activateConstraints:@[
-        [root.leadingAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.leadingAnchor constant:24],
-        [root.trailingAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.trailingAnchor constant:-24],
-        [root.topAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.topAnchor constant:20],
-        [root.bottomAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.bottomAnchor constant:-20]
+        [root.leadingAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.leadingAnchor constant:20 * uiScale],
+        [root.trailingAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.trailingAnchor constant:-20 * uiScale],
+        [root.topAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.topAnchor constant:14 * uiScale],
+        [root.bottomAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.bottomAnchor constant:-14 * uiScale]
     ]];
     UILabel* title = [UILabel new]; title.text = @"การตั้งค่า PES 2017";
-    title.font = [UIFont systemFontOfSize:25 weight:UIFontWeightBold]; title.textColor = UIColor.labelColor;
+    title.font = [UIFont systemFontOfSize:25 * uiScale weight:UIFontWeightBold]; title.textColor = UIColor.labelColor;
     [root addArrangedSubview:title];
     UILabel* subtitle = [UILabel new]; subtitle.text = @"เลือกหมวดหมู่ แล้วแตะรายการเพื่อเปลี่ยนค่า";
-    subtitle.font = [UIFont systemFontOfSize:14]; subtitle.textColor = UIColor.secondaryLabelColor;
+    subtitle.font = [UIFont systemFontOfSize:14 * uiScale]; subtitle.textColor = UIColor.secondaryLabelColor;
     [root addArrangedSubview:subtitle];
     NSArray<NSDictionary*>* categories = @[
         @{@"title":@"การแสดงผล", @"detail":@"ความละเอียดและอัตราส่วน", @"key":@"display"},
@@ -1389,15 +1390,15 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         UIButton* row = [UIButton buttonWithType:UIButtonTypeSystem];
         row.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
         row.backgroundColor = UIColor.secondarySystemGroupedBackgroundColor; row.layer.cornerRadius = 12;
-        row.contentEdgeInsets = UIEdgeInsetsMake(13, 16, 13, 16);
+        row.contentEdgeInsets = UIEdgeInsetsMake(11 * uiScale, 14 * uiScale, 11 * uiScale, 14 * uiScale);
         [row setTitle:[NSString stringWithFormat:@"%@    ›\n%@", item[@"title"], item[@"detail"]] forState:UIControlStateNormal];
         [row setTitleColor:UIColor.labelColor forState:UIControlStateNormal];
-        row.titleLabel.numberOfLines = 2; row.titleLabel.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
+        row.titleLabel.numberOfLines = 2; row.titleLabel.font = [UIFont systemFontOfSize:17 * uiScale weight:UIFontWeightSemibold];
         [row addAction:[UIAction actionWithHandler:^(__kindof UIAction* action) {
             [page dismissViewControllerAnimated:YES completion:^{ [self showLauncherSettingsCategory:item[@"key"]]; }];
         }] forControlEvents:UIControlEventTouchUpInside];
         [categoryRows addArrangedSubview:row];
-        [row.heightAnchor constraintGreaterThanOrEqualToConstant:66].active = YES;
+        [row.heightAnchor constraintGreaterThanOrEqualToConstant:62 * uiScale].active = YES;
     }
     UIButton* close = [UIButton buttonWithType:UIButtonTypeSystem];
     [close setTitle:@"ปิด" forState:UIControlStateNormal]; [close setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
@@ -1478,17 +1479,18 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     }
 
     UIViewController* page = [UIViewController new];
-    page.modalPresentationStyle = UIModalPresentationPageSheet;
+    page.modalPresentationStyle = UIModalPresentationFullScreen;
     page.view.backgroundColor = UIColor.systemGroupedBackgroundColor;
-    page.preferredContentSize = CGSizeMake(760, 720); _settingsController = page;
+    const CGFloat shortSide = MIN(self.view.bounds.size.width, self.view.bounds.size.height);
+    const CGFloat uiScale = MIN(1.12, MAX(0.86, shortSide / 390.0)); _settingsController = page;
     UIStackView* root = [[UIStackView alloc] initWithFrame:CGRectZero];
-    root.axis = UILayoutConstraintAxisVertical; root.spacing = 10; root.translatesAutoresizingMaskIntoConstraints = NO;
+    root.axis = UILayoutConstraintAxisVertical; root.spacing = 9 * uiScale; root.translatesAutoresizingMaskIntoConstraints = NO;
     [page.view addSubview:root];
     [NSLayoutConstraint activateConstraints:@[
-        [root.leadingAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.leadingAnchor constant:22],
-        [root.trailingAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.trailingAnchor constant:-22],
-        [root.topAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.topAnchor constant:18],
-        [root.bottomAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.bottomAnchor constant:-18]
+        [root.leadingAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.leadingAnchor constant:18 * uiScale],
+        [root.trailingAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.trailingAnchor constant:-18 * uiScale],
+        [root.topAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.topAnchor constant:12 * uiScale],
+        [root.bottomAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.bottomAnchor constant:-12 * uiScale]
     ]];
     UIButton* back = [UIButton buttonWithType:UIButtonTypeSystem];
     [back setTitle:@"‹  ตั้งค่า" forState:UIControlStateNormal]; back.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
@@ -1498,7 +1500,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     }] forControlEvents:UIControlEventTouchUpInside];
     [root addArrangedSubview:back];
     UILabel* title = [UILabel new]; title.text = heading; title.font = [UIFont systemFontOfSize:24 weight:UIFontWeightBold];
-    title.textColor = UIColor.labelColor; [root addArrangedSubview:title];
+    title.textColor = UIColor.labelColor; title.font = [UIFont systemFontOfSize:22 * uiScale weight:UIFontWeightBold]; [root addArrangedSubview:title];
     UIScrollView* scroll = [UIScrollView new]; scroll.translatesAutoresizingMaskIntoConstraints = NO; [root addArrangedSubview:scroll];
     UIStackView* rows = [[UIStackView alloc] initWithFrame:CGRectZero];
     rows.axis = UILayoutConstraintAxisVertical; rows.spacing = 7; rows.translatesAutoresizingMaskIntoConstraints = NO;
@@ -1517,14 +1519,14 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         UIButton* row = [UIButton buttonWithType:UIButtonTypeSystem];
         row.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
         row.backgroundColor = UIColor.secondarySystemGroupedBackgroundColor; row.layer.cornerRadius = 10;
-        row.contentEdgeInsets = UIEdgeInsetsMake(12, 14, 12, 14);
+        row.contentEdgeInsets = UIEdgeInsetsMake(10 * uiScale, 12 * uiScale, 10 * uiScale, 12 * uiScale);
         [row setTitle:[NSString stringWithFormat:@"%@\n%@", item[@"title"], valueTitle] forState:UIControlStateNormal];
         [row setTitleColor:UIColor.labelColor forState:UIControlStateNormal];
-        row.titleLabel.numberOfLines = 2; row.titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightMedium];
+        row.titleLabel.numberOfLines = 2; row.titleLabel.font = [UIFont systemFontOfSize:16 * uiScale weight:UIFontWeightMedium];
         [row addAction:[UIAction actionWithHandler:^(__kindof UIAction* action) {
             [page dismissViewControllerAnimated:YES completion:^{ [self showLauncherSettingChoice:item category:category]; }];
         }] forControlEvents:UIControlEventTouchUpInside];
-        [rows addArrangedSubview:row]; [row.heightAnchor constraintGreaterThanOrEqualToConstant:58].active = YES;
+        [rows addArrangedSubview:row]; [row.heightAnchor constraintGreaterThanOrEqualToConstant:54 * uiScale].active = YES;
     }
     UIButton* close = [UIButton buttonWithType:UIButtonTypeSystem];
     [close setTitle:@"ปิด" forState:UIControlStateNormal]; [close setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
@@ -1565,18 +1567,19 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 - (void)showLauncherSettingChoice:(NSDictionary*)item category:(NSString*)category
 {
     UIViewController* page = [UIViewController new];
-    page.modalPresentationStyle = UIModalPresentationPageSheet;
+    page.modalPresentationStyle = UIModalPresentationFullScreen;
     page.view.backgroundColor = UIColor.systemGroupedBackgroundColor;
-    page.preferredContentSize = CGSizeMake(700, 640);
+    const CGFloat shortSide = MIN(self.view.bounds.size.width, self.view.bounds.size.height);
+    const CGFloat uiScale = MIN(1.12, MAX(0.86, shortSide / 390.0));
     _settingsController = page;
     UIStackView* root = [[UIStackView alloc] initWithFrame:CGRectZero];
-    root.axis = UILayoutConstraintAxisVertical; root.spacing = 10; root.translatesAutoresizingMaskIntoConstraints = NO;
+    root.axis = UILayoutConstraintAxisVertical; root.spacing = 9 * uiScale; root.translatesAutoresizingMaskIntoConstraints = NO;
     [page.view addSubview:root];
     [NSLayoutConstraint activateConstraints:@[
-        [root.leadingAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.leadingAnchor constant:22],
-        [root.trailingAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.trailingAnchor constant:-22],
-        [root.topAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.topAnchor constant:18],
-        [root.bottomAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.bottomAnchor constant:-18]
+        [root.leadingAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.leadingAnchor constant:18 * uiScale],
+        [root.trailingAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.trailingAnchor constant:-18 * uiScale],
+        [root.topAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.topAnchor constant:12 * uiScale],
+        [root.bottomAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.bottomAnchor constant:-12 * uiScale]
     ]];
     UIButton* back = [UIButton buttonWithType:UIButtonTypeSystem];
     [back setTitle:@"‹  กลับไปหมวดเดิม" forState:UIControlStateNormal];
@@ -1587,10 +1590,10 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     }] forControlEvents:UIControlEventTouchUpInside];
     [root addArrangedSubview:back];
     UILabel* title = [UILabel new]; title.text = item[@"title"];
-    title.font = [UIFont systemFontOfSize:23 weight:UIFontWeightBold]; title.textColor = UIColor.labelColor;
+    title.font = [UIFont systemFontOfSize:23 * uiScale weight:UIFontWeightBold]; title.textColor = UIColor.labelColor;
     [root addArrangedSubview:title];
     UILabel* hint = [UILabel new]; hint.text = @"เลือกค่าที่ต้องการ ระบบจะบันทึกให้อัตโนมัติ";
-    hint.font = [UIFont systemFontOfSize:14]; hint.textColor = UIColor.secondaryLabelColor;
+    hint.font = [UIFont systemFontOfSize:14 * uiScale]; hint.textColor = UIColor.secondaryLabelColor;
     [root addArrangedSubview:hint];
     UIScrollView* scroll = [UIScrollView new]; scroll.translatesAutoresizingMaskIntoConstraints = NO;
     [root addArrangedSubview:scroll];
@@ -1611,16 +1614,16 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         UIButton* row = [UIButton buttonWithType:UIButtonTypeSystem];
         row.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
         row.backgroundColor = selected ? [UIColor colorWithRed:0.08 green:0.30 blue:0.52 alpha:0.65] : [UIColor colorWithWhite:1 alpha:0.07];
-        row.layer.cornerRadius = 11; row.contentEdgeInsets = UIEdgeInsetsMake(15, 16, 15, 16);
+        row.layer.cornerRadius = 11; row.contentEdgeInsets = UIEdgeInsetsMake(12 * uiScale, 14 * uiScale, 12 * uiScale, 14 * uiScale);
         [row setTitle:[NSString stringWithFormat:@"%@  %@", selected ? @"✓" : @"○", option[@"title"]] forState:UIControlStateNormal];
         [row setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-        row.titleLabel.font = [UIFont systemFontOfSize:17 weight:selected ? UIFontWeightBold : UIFontWeightMedium];
+        row.titleLabel.font = [UIFont systemFontOfSize:17 * uiScale weight:selected ? UIFontWeightBold : UIFontWeightMedium];
         [row addAction:[UIAction actionWithHandler:^(__kindof UIAction* action) {
             [page dismissViewControllerAnimated:YES completion:^{
                 [self applyLauncherSettingValue:value item:item category:category];
             }];
         }] forControlEvents:UIControlEventTouchUpInside];
-        [rows addArrangedSubview:row]; [row.heightAnchor constraintGreaterThanOrEqualToConstant:58].active = YES;
+        [rows addArrangedSubview:row]; [row.heightAnchor constraintGreaterThanOrEqualToConstant:54 * uiScale].active = YES;
     }
     UIButton* close = [UIButton buttonWithType:UIButtonTypeSystem];
     [close setTitle:@"ปิด" forState:UIControlStateNormal]; [close setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
