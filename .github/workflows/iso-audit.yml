@@ -20,21 +20,18 @@ permissions:
 
 concurrency:
   group: pes2017-iso-audit
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   audit:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 45
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
 
-      - name: Free runner disk space
-        run: |
-          df -h /
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost
-          df -h /
+      - name: Check runner disk space
+        run: df -h /
 
       - name: Download ISO from Google Drive
         env:
