@@ -645,9 +645,16 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLReques
                 if (!safe) { [self finish:nil digest:nil error:[self error:16 text:@"ลิงก์ไฟล์ปลายทางไม่ปลอดภัยหรือไม่ใช่ HTTPS"]]; return; }
                 self.lastSampleTime = CFAbsoluteTimeGetCurrent(); self.lastSampleBytes = 0;
                 NSMutableURLRequest *nextRequest = [NSMutableURLRequest requestWithURL:nextURL cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:60];
+                // Static manager properties are lost if iOS relaunches the app
+                // for a background-session callback. Recover only the headers
+                // belonging to this exact task; never use a global cookie jar.
+                NSDictionary<NSString *, NSString *> *savedHeaders =
+                    self.requestHeaders ?: downloadTask.originalRequest.allHTTPHeaderFields ?: @{};
+                NSString *originHost = self.initialRequestHost.length
+                    ? self.initialRequestHost : downloadTask.originalRequest.URL.host.lowercaseString;
                 NSString *nextHost = nextURL.host.lowercaseString ?: @"";
-                BOOL sameOriginHost = self.initialRequestHost.length && [nextHost isEqualToString:self.initialRequestHost];
-                [self.requestHeaders enumerateKeysAndObjectsUsingBlock:^(NSString *key, NSString *value, BOOL *stop) {
+                BOOL sameOriginHost = originHost.length && [nextHost isEqualToString:originHost];
+                [savedHeaders enumerateKeysAndObjectsUsingBlock:^(NSString *key, NSString *value, BOOL *stop) {
                     NSString *lowerKey = key.lowercaseString;
                     if (!key.length || !value.length || [lowerKey isEqualToString:@"host"] ||
                         [lowerKey isEqualToString:@"content-length"] ||
