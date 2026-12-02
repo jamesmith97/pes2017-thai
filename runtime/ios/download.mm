@@ -34,6 +34,7 @@ static NSURL *PESResumeDataURL(void) {
 @property(nonatomic) NSUInteger generation;
 @property(nonatomic, readwrite, getter=isRunning) BOOL running;
 @property(nonatomic, copy) void (^backgroundEventsCompletion)(void);
+@property(nonatomic) BOOL backgroundEventsFinished;
 @end
 
 @implementation PESDownloadManager
@@ -87,24 +88,43 @@ static NSURL *PESResumeDataURL(void) {
 }
 
 - (void)setBackgroundEventsCompletionHandler:(void (^)(void))completion {
-    self.backgroundEventsCompletion = [completion copy];
+    if (!completion) return;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        // Be defensive about callback ordering: if the session has already
+        // drained its queued events, the app-delegate completion must still run.
+        if (self.backgroundEventsFinished) {
+            self.backgroundEventsFinished = NO;
+            completion();
+        } else {
+            self.backgroundEventsCompletion = [completion copy];
+        }
+    });
 }
 
 - (void)URLSessionDidFinishEventsForBackgroundURLSession:(NSURLSession *)session {
     dispatch_async(dispatch_get_main_queue(), ^{
         void (^completion)(void) = self.backgroundEventsCompletion;
         self.backgroundEventsCompletion = nil;
-        if (completion) completion();
+        self.backgroundEventsFinished = YES;
+        if (completion) {
+            self.backgroundEventsFinished = NO;
+            completion();
+        }
     });
 }
 
 - (BOOL)isCurrentDownloadTask:(NSURLSessionTask *)candidate {
-    if (!candidate || ![candidate.taskDescription isEqualToString:@"pes2017-game-download"]) return NO;
-    // getTasksWithCompletionHandler is asynchronous. A relaunched background
-    // session can deliver a delegate callback before that enumeration finishes;
-    // adopt only our explicitly tagged task instead of dropping its file.
-    if (!self.task) self.task = (NSURLSessionDownloadTask *)candidate;
-    return self.task == candidate;
+    if (!candidate) return NO;
+    // The task may already have been adopted by getTasksWithCompletionHandler.
+    // Accept that exact object even if iOS did not retain taskDescription.
+    if (self.task == candidate) return YES;
+    // If a delegate callback beats task enumeration after relaunch, only adopt
+    // our explicitly tagged task; never mistake another session task for PES.
+    if (!self.task && [candidate.taskDescription isEqualToString:@"pes2017-game-download"]) {
+        self.task = (NSURLSessionDownloadTask *)candidate;
+        return YES;
+    }
+    return NO;
 }
 
 - (NSError *)error:(NSInteger)code text:(NSString *)text {
