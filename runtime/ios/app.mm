@@ -603,6 +603,9 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _game = [[PESGameView alloc] initWithFrame:UIScreen.mainScreen.bounds];
     _game.backgroundColor = UIColor.blackColor;
     self.view = _game;
+    // Attach to the process-wide coordinator before observing restoration events.
+    // Otherwise a task restored at launch can notify while this ivar is still nil.
+    _downloadManager = [PESDownloadManager sharedManager];
 
     _touch = [[PESTouchControls alloc] initWithFrame:_game.bounds];
     _touch.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
@@ -769,6 +772,19 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
             self->_pauseButton.enabled = running && !paused;
             self->_resumeButton.enabled = paused && !running;
             self->_cancelButton.enabled = running || paused;
+            self->_downloadMainButton.enabled = !running && !paused;
+            self->_downloadURLButton.enabled = !running && !paused;
+            self->_downloadBackupButton.enabled = !running && !paused;
+            int64_t received = [note.userInfo[@"received"] longLongValue];
+            int64_t expected = [note.userInfo[@"expected"] longLongValue];
+            if (expected > 0) {
+                double fraction = std::max(0.0, std::min(1.0, double(received) / double(expected)));
+                self->_downloadProgress.progress = (float)fraction;
+                self->_status.text = [NSString stringWithFormat:@"%.1f%%  ·  %.2f / %.2f GB",
+                    100.0 * fraction, double(received) / 1e9, double(expected) / 1e9];
+            } else if (note.userInfo[@"restored"]) {
+                self->_status.text = @"กู้คืนรายการดาวน์โหลดแล้ว · กำลังตรวจสอบข้อมูล…";
+            }
             if (paused) self->_status.text = @"พักดาวน์โหลดแล้ว · สามารถกด ต่อ เพื่อดาวน์โหลดต่อ";
         }];
 
