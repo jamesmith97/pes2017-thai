@@ -25,13 +25,13 @@ namespace install
     public:
         struct File
         {
-            std::string name;       // as the disc spells it; the root holds all the title reads
+            std::string name;       // UTF-8 path relative to the disc root, using "/" separators
             uint64_t size = 0;
             uint64_t offset = 0;    // in the image; unused for a folder
         };
 
         virtual ~Source() = default;
-        // The files at the root of the disc.
+        // All regular files in the disc, recursively, with paths relative to its root.
         virtual const std::vector<File>& Files() const = 0;
         // Reads `size` bytes of `file` from `offset` into `out`.
         virtual bool Read(const File& file, uint64_t offset, void* out, size_t size) = 0;
