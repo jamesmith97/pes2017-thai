@@ -1,6 +1,7 @@
 #import "download.h"
 #import "../install/crypto.h"
 #import <UserNotifications/UserNotifications.h>
+#import <PESLiveActivity/PESLiveActivity-Swift.h>
 
 #include <sys/stat.h>
 #include <arpa/inet.h>
@@ -341,6 +342,9 @@ static NSURL *PESResumeDataURL(void) {
             self.task = [self.session downloadTaskWithURL:url];
             self.task.taskDescription = PESDownloadTaskTag(self.downloadIdentifier);
             self.paused = NO;
+            if (@available(iOS 16.1, *)) {
+                [PESLiveActivityManager startWithFileName:(url.lastPathComponent.length ? url.lastPathComponent : @"PES2017.iso") received:0 expected:0 paused:NO];
+            }
             [self.task resume];
         });
     });
@@ -351,6 +355,10 @@ static NSURL *PESResumeDataURL(void) {
     // Mark the task paused before asking NSURLSession for resume data so its
     // cancellation callback cannot be mistaken for a user cancellation.
     self.paused = YES;
+    if (@available(iOS 16.1, *)) {
+        NSString *name = task.originalRequest.URL.lastPathComponent ?: @"PES2017.iso";
+        [PESLiveActivityManager updateWithFileName:name received:task.countOfBytesReceived expected:task.countOfBytesExpectedToReceive paused:YES];
+    }
     [self postDownloadNotificationWithTitle:@"พักการดาวน์โหลด PES 2017" body:@"การดาวน์โหลดถูกพักไว้ สามารถกลับมาโหลดต่อในแอปได้" ongoing:YES];
     [self ignoreDownloadTask:task];
     [task cancelByProducingResumeData:^(NSData *resumeData) {
@@ -387,6 +395,10 @@ static NSURL *PESResumeDataURL(void) {
     if (self.task && self.task.state == NSURLSessionTaskStateSuspended) {
         self.running = YES;
         self.paused = NO;
+        if (@available(iOS 16.1, *)) {
+            NSString *name = self.task.originalRequest.URL.lastPathComponent ?: @"PES2017.iso";
+            [PESLiveActivityManager updateWithFileName:name received:self.task.countOfBytesReceived expected:self.task.countOfBytesExpectedToReceive paused:NO];
+        }
         [self postDownloadNotificationWithTitle:@"กำลังดาวน์โหลด PES 2017" body:@"กลับมาดาวน์โหลดต่อแล้ว" ongoing:YES];
         [self.task resume];
         [NSNotificationCenter.defaultCenter postNotificationName:PESDownloadStateDidChangeNotification
@@ -404,6 +416,9 @@ static NSURL *PESResumeDataURL(void) {
     self.paused = NO;
     [self postDownloadNotificationWithTitle:@"กำลังดาวน์โหลด PES 2017" body:@"กลับมาดาวน์โหลดต่อแล้ว" ongoing:YES];
     self.task = [self.session downloadTaskWithResumeData:resumeData];
+    if (@available(iOS 16.1, *)) {
+        [PESLiveActivityManager updateWithFileName:@"PES2017.iso" received:0 expected:0 paused:NO];
+    }
     self.task.taskDescription = PESDownloadTaskTag(self.downloadIdentifier);
     [NSFileManager.defaultManager removeItemAtURL:resumeURL error:nil];
     [self.task resume];
@@ -414,6 +429,9 @@ static NSURL *PESResumeDataURL(void) {
     self.completionBlock = nil;
     self.progressBlock = nil;
     NSURLSessionDownloadTask *cancelledTask = self.task;
+    if (cancelledTask || self.paused) {
+        if (@available(iOS 16.1, *)) [PESLiveActivityManager endWithFileName:(cancelledTask.originalRequest.URL.lastPathComponent ?: @"PES2017.iso") success:NO];
+    }
     if (cancelledTask || self.paused) [self postDownloadNotificationWithTitle:@"ยกเลิกการดาวน์โหลด PES 2017" body:@"ยกเลิกการดาวน์โหลดแล้ว" ongoing:NO];
     [self ignoreDownloadTask:cancelledTask];
     [cancelledTask cancel];
@@ -490,6 +508,10 @@ static NSURL *PESResumeDataURL(void) {
             object:self userInfo:@{@"running": @YES, @"paused": @NO,
                                    @"received": @(received), @"expected": @(expected)}];
         [self updateDownloadNotificationForBytes:received expected:expected force:NO];
+        if (@available(iOS 16.1, *)) {
+            NSString *name = self.task.originalRequest.URL.lastPathComponent ?: @"PES2017.iso";
+            [PESLiveActivityManager updateWithFileName:name received:received expected:expected paused:NO];
+        }
         if (progress == self.progressBlock && progress) progress(received, expected, speed);
     });
 }
@@ -686,6 +708,9 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLReques
     self.redirectCount = 0;
     [self.visitedRedirectURLs removeAllObjects];
 
+    if (@available(iOS 16.1, *)) {
+        [PESLiveActivityManager endWithFileName:(url.lastPathComponent ?: @"PES2017.iso") success:(url != nil)];
+    }
     if (url) {
         [self postDownloadNotificationWithTitle:@"ดาวน์โหลด PES 2017 เสร็จแล้ว" body:@"ไฟล์เกมดาวน์โหลดและตรวจสอบเรียบร้อย พร้อมติดตั้ง" ongoing:NO];
     } else if (error) {
