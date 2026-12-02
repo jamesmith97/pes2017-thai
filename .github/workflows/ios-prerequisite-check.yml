@@ -1,0 +1,63 @@
+name: iOS Prerequisite Check
+
+on:
+  push:
+    branches:
+      - feature/ios-launcher-settings
+    paths:
+      - '.github/workflows/ios-prerequisite-check.yml'
+      - 'runtime/ios/liveactivity/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-prerequisite-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  live-activity-build:
+    name: Build Live Activity prerequisites (no game download)
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Verify Apple build tools
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Generate Xcode project
+        working-directory: runtime/ios/liveactivity
+        run: xcodegen generate --spec project.yml
+
+      - name: Verify generated project and schemes
+        run: |
+          test -f runtime/ios/liveactivity/PESLiveActivity.xcodeproj/project.pbxproj
+          xcodebuild -list -project runtime/ios/liveactivity/PESLiveActivity.xcodeproj
+
+      - name: Build Live Activity framework and extension
+        run: |
+          xcodebuild \
+            -project runtime/ios/liveactivity/PESLiveActivity.xcodeproj \
+            -scheme PESDownloadActivity \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$GITHUB_WORKSPACE/build-liveactivity" \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Verify build products
+        run: |
+          products="$GITHUB_WORKSPACE/build-liveactivity/Build/Products/Release-iphoneos"
+          test -d "$products/PESLiveActivity.framework"
+          test -f "$products/PESLiveActivity.framework/Headers/PESLiveActivity-Swift.h"
+          test -d "$products/PESDownloadActivity.appex"
+          echo "PASS: framework and extension compiled for iOS device SDK."
