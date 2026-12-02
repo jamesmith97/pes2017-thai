@@ -125,11 +125,11 @@ jobs:
               sys.exit(2)
           if len(cpks) != 31:
               add(f"ERROR: expected 31 CPK archives, found {len(cpks)}")
-              pathlib.Path("audit/report.txt").write_text("\\n".join(report) + "\\n", encoding="utf-8")
+              pathlib.Path("audit/report.txt").write_text("\n".join(report) + "\n", encoding="utf-8")
               sys.exit(2)
           if len(nxe) != 1 or nxe[0][2] == 0:
               add(f"ERROR: expected exactly one non-empty NXEART, found {len(nxe)}")
-              pathlib.Path("audit/report.txt").write_text("\\n".join(report) + "\\n", encoding="utf-8")
+              pathlib.Path("audit/report.txt").write_text("\n".join(report) + "\n", encoding="utf-8")
               sys.exit(2)
           PY
 
