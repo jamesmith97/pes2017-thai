@@ -35,12 +35,12 @@ class XdvdfsPointerTests(unittest.TestCase):
         # Volume descriptor at sector 32; root table at sector 33.
         vd = memoryview(data)[32 * SECTOR:33 * SECTOR]
         vd[:20] = MAGIC
-        struct.pack_into("<II", vd, 0x14, 33, 36)
+        struct.pack_into("<II", vd, 0x14, 33, 40)
         vd[0x7EC:0x800] = MAGIC
 
         # The root's right child is at DWORD offset 5 (byte offset 20).
         # Zero is used for absent child pointers in retail XDVDFS images.
-        root = memoryview(data)[33 * SECTOR:33 * SECTOR + 36]
+        root = memoryview(data)[33 * SECTOR:33 * SECTOR + 40]
         first = make_entry(0, 5, 34, 4, 0x80, "A.BIN")
         second = make_entry(0, 0, 35, 4, 0x80, "B.BIN")
         root[:len(first)] = first
