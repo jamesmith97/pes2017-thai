@@ -37,6 +37,15 @@ jobs:
       - name: Run synthetic XDVDFS regression tests
         run: python3 -m unittest discover -s tools/tests -v
 
+      - name: Compile and run native C++ XDVDFS regression tests
+        run: |
+          set -euo pipefail
+          g++ -std=c++20 -O2 -Wall -Wextra \
+            -I launcher \
+            launcher/disc.cpp tools/tests/xdvdfs_cpp_audit.cpp \
+            -o /tmp/xdvdfs_cpp_audit
+          /tmp/xdvdfs_cpp_audit --self-test
+
       - name: Inspect required implementation points
         shell: bash
         run: |
