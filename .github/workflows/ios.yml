@@ -91,7 +91,7 @@ jobs:
             wait
           fi
           df -h / | tail -1
-          brew install ninja ccache zstd >/dev/null
+          brew install ninja ccache zstd xcodegen >/dev/null
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
 
@@ -277,6 +277,22 @@ jobs:
           }
           echo "FETCHCONTENT_SOURCE_DIR_FFMPEG_XMA=$dir" >> "$GITHUB_ENV"
 
+      - name: Build Live Activity and Dynamic Island extension
+        run: |
+          xcodegen generate --spec runtime/ios/liveactivity/project.yml --project runtime/ios/liveactivity/PESLiveActivity.xcodeproj
+          xcodebuild -project runtime/ios/liveactivity/PESLiveActivity.xcodeproj \
+            -scheme PESDownloadActivity \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$GITHUB_WORKSPACE/build-liveactivity" \
+            CODE_SIGNING_ALLOWED=NO build
+          products="$GITHUB_WORKSPACE/build-liveactivity/Build/Products/Release-iphoneos"
+          test -d "$products/PESLiveActivity.framework"
+          test -d "$products/PESDownloadActivity.appex"
+          echo "PES_LIVE_ACTIVITY_FRAMEWORK_DIR=$products" >> "$GITHUB_ENV"
+          echo "PES_LIVE_ACTIVITY_EXTENSION=$products/PESDownloadActivity.appex" >> "$GITHUB_ENV"
+
       - name: Configure for iOS
         run: |
           cmake -S . -B build-ios -G Ninja \
@@ -291,6 +307,7 @@ jobs:
             -DCMAKE_OBJCXX_COMPILER_LAUNCHER=ccache \
             -DPES17_DIAGNOSTICS=OFF \
             -DPES17_VULKAN_INCLUDE="$MOLTENVK_INCLUDE" \
+            -DPES_LIVE_ACTIVITY_FRAMEWORK_DIR="$PES_LIVE_ACTIVITY_FRAMEWORK_DIR" \
             ${PPC_PREBUILT:+-DPES17_PREBUILT_PPC="$PPC_PREBUILT"} \
             -DFETCHCONTENT_SOURCE_DIR_FFMPEG_XMA="$FETCHCONTENT_SOURCE_DIR_FFMPEG_XMA"
 
@@ -355,6 +372,11 @@ jobs:
           app=build-ios/PES2017.app
           ls -la "$app"
           mkdir -p "$app/Frameworks"
+          cp -R "$PES_LIVE_ACTIVITY_FRAMEWORK_DIR/PESLiveActivity.framework" "$app/Frameworks/"
+          mkdir -p "$app/PlugIns"
+          cp -R "$PES_LIVE_ACTIVITY_EXTENSION" "$app/PlugIns/"
+          mkdir -p "$app/PlugIns/PESDownloadActivity.appex/Frameworks"
+          cp -R "$PES_LIVE_ACTIVITY_FRAMEWORK_DIR/PESLiveActivity.framework" "$app/PlugIns/PESDownloadActivity.appex/Frameworks/"
           rm -rf "$app/Frameworks/MoltenVK.framework"
           cp -R "$MOLTENVK_FRAMEWORK" "$app/Frameworks/"
           cp cmake/ios/icon/*.png "$app/"
@@ -376,6 +398,9 @@ jobs:
           plutil -lint "$app"/Settings.bundle/*.plist || true
 
           codesign --force --sign - "$app/Frameworks/MoltenVK.framework" || true
+          codesign --force --sign - "$app/Frameworks/PESLiveActivity.framework" || true
+          codesign --force --sign - "$app/PlugIns/PESDownloadActivity.appex/Frameworks/PESLiveActivity.framework" || true
+          codesign --force --sign - "$app/PlugIns/PESDownloadActivity.appex" || true
           codesign --force --sign - --entitlements cmake/ios/entitlements.plist "$app" || true
 
           codesign -d --entitlements - "$app" || true
