@@ -718,8 +718,12 @@ const fs::path& install::GameFolder() { return g_gameFolder; }
 
 bool install::Installed()
 {
+    // Keep launcher status consistent with Prepare(): an interrupted install
+    // must never be presented as a ready game while its guard is present.
     std::error_code ec;
-    return fs::is_regular_file(g_gameFolder / kXex, ec);
+    const fs::path guard = g_gameFolder / ".installing";
+    if (fs::exists(guard, ec) || ec) return false;
+    return fs::is_regular_file(g_gameFolder / kXex, ec) && !ec;
 }
 
 void install::CancelInstall()
