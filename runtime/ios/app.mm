@@ -736,7 +736,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     [_downloadPanel addSubview:_downloadInfo];
 
     _downloadMainButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    [_downloadMainButton setTitle:@"⬇  ดาวน์โหลดเกม (ลิงก์หลัก) · Google Drive" forState:UIControlStateNormal];
+    [_downloadMainButton setTitle:@"⬇  ดาวน์โหลดเกม (ลิงก์หลัก) · GoFile" forState:UIControlStateNormal];
     [_downloadMainButton addTarget:self action:@selector(downloadMainGame) forControlEvents:UIControlEventTouchUpInside];
     [self styleLauncherButton:_downloadMainButton primary:YES];
     _downloadMainButton.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightBold];
@@ -750,7 +750,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     [_downloadPanel addSubview:_downloadURLButton];
 
     _downloadBackupButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    [_downloadBackupButton setTitle:@"⬇  ดาวน์โหลดสำรอง 3 · GoFile" forState:UIControlStateNormal];
+    [_downloadBackupButton setTitle:@"⬇  ดาวน์โหลดสำรอง 3 · Google Drive" forState:UIControlStateNormal];
     [_downloadBackupButton addTarget:self action:@selector(downloadCustomURL) forControlEvents:UIControlEventTouchUpInside];
     [self styleLauncherButton:_downloadBackupButton primary:NO];
     _downloadBackupButton.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
@@ -1071,22 +1071,6 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 
 - (void)downloadMainGame
 {
-    // Use the configured Google Drive direct-download endpoint. The downloader
-    // follows redirects and resolves supported confirmation/landing pages.
-    NSURL* url = [NSURL URLWithString:@"https://drive.usercontent.google.com/download?id=1lyfGeyiBoq0a06VzwfTPyKjZJOcR-37T&export=download&authuser=0"];
-    if (url) [self startGameDownload:url];
-}
-
-- (void)downloadBackupGame
-{
-    // Pixeldrain file API endpoint. The /u/ URL is a viewer page; /api/file/
-    // returns the file stream and ?download requests attachment disposition.
-    NSURL* url = [NSURL URLWithString:@"https://pixeldrain.com/api/file/eQgC27e9?download"];
-    if (url) [self startGameDownload:url];
-}
-
-- (void)downloadCustomURL
-{
     // Resolve the public GoFile share code through its content API first.
     // This keeps the user inside the launcher; never open Safari for a share page.
     _status.text = @"กำลังค้นหาลิงก์ไฟล์จาก GoFile…";
@@ -1142,6 +1126,24 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         }];
     [task resume];
 }
+
+
+- (void)downloadBackupGame
+{
+    // Pixeldrain file API endpoint. The /u/ URL is a viewer page; /api/file/
+    // returns the file stream and ?download requests attachment disposition.
+    NSURL* url = [NSURL URLWithString:@"https://pixeldrain.com/api/file/eQgC27e9?download"];
+    if (url) [self startGameDownload:url];
+}
+
+- (void)downloadCustomURL
+{
+    // Use the configured Google Drive direct-download endpoint. The downloader
+    // follows redirects and resolves supported confirmation/landing pages.
+    NSURL* url = [NSURL URLWithString:@"https://drive.usercontent.google.com/download?id=1lyfGeyiBoq0a06VzwfTPyKjZJOcR-37T&export=download&authuser=0"];
+    if (url) [self startGameDownload:url];
+}
+
 
 - (void)startGameDownload:(NSURL*)url
 {
