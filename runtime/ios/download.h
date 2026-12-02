@@ -3,6 +3,8 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+FOUNDATION_EXPORT NSNotificationName const PESDownloadStateDidChangeNotification;
+
 typedef void (^PESDownloadProgress)(int64_t received, int64_t expected, double bytesPerSecond);
 typedef void (^PESDownloadCompletion)(NSURL * _Nullable fileURL, NSString * _Nullable sha256,
                                       NSError * _Nullable error);
