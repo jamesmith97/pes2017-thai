@@ -4,11 +4,17 @@ import Foundation
 @available(iOS 16.1, *)
 public final class PESLiveActivityManager: NSObject {
     private static var activity: Activity<PESDownloadAttributes>?
+    private static var lastReceivedBytes: Int64 = 0
+    private static var lastExpectedBytes: Int64 = 0
 
     @objc(startWithFileName:received:expected:paused:)
     public static func start(withFileName fileName: String, received: Int64,
                              expected: Int64, paused: Bool) {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        lastReceivedBytes = received
+        lastExpectedBytes = expected
+        lastReceivedBytes = received
+        lastExpectedBytes = expected
         let state = PESDownloadAttributes.ContentState(
             fileName: fileName, receivedBytes: received, expectedBytes: expected,
             isPaused: paused, status: paused ? "พักการดาวน์โหลด" : "กำลังดาวน์โหลด")
@@ -58,8 +64,13 @@ public final class PESLiveActivityManager: NSObject {
 
     @objc(endWithFileName:success:)
     public static func end(withFileName fileName: String, success: Bool) {
+        // Preserve the final byte counters so the Lock Screen and Dynamic
+        // Island show 100% on success instead of reverting to an indeterminate
+        // progress indicator during the terminal dismissal window.
+        let finalExpected = max(lastExpectedBytes, lastReceivedBytes)
+        let finalReceived = success ? finalExpected : lastReceivedBytes
         let state = PESDownloadAttributes.ContentState(
-            fileName: fileName, receivedBytes: 0, expectedBytes: 0,
+            fileName: fileName, receivedBytes: finalReceived, expectedBytes: finalExpected,
             isPaused: false, status: success ? "ดาวน์โหลดเสร็จแล้ว" : "ดาวน์โหลดไม่สำเร็จ")
         Task { @MainActor in
             if #available(iOS 16.2, *) {
@@ -68,6 +79,8 @@ public final class PESLiveActivityManager: NSObject {
                 await activity?.end(using: state, dismissalPolicy: .after(Date().addingTimeInterval(5)))
             }
             activity = nil
+            lastReceivedBytes = 0
+            lastExpectedBytes = 0
         }
     }
 }
