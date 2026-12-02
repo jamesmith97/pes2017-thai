@@ -17,6 +17,13 @@ static NSString * const PESLegacyDownloadTaskTag = @"pes2017-game-download";
 static NSString *PESDownloadTaskTag(NSString *identifier) {
     return identifier.length ? [@"pes2017-game-download:" stringByAppendingString:identifier] : PESLegacyDownloadTaskTag;
 }
+static NSString *PESRedirectCountKey(NSString *identifier) {
+    return [@"PES2017RedirectCount_" stringByAppendingString:identifier ?: @""];
+}
+static NSString *PESRedirectURLsKey(NSString *identifier) {
+    return [@"PES2017RedirectURLs_" stringByAppendingString:identifier ?: @""];
+}
+static constexpr NSUInteger kMaximumLandingPageRedirects = 5;
 
 // Keep resume data out of NSTemporaryDirectory, which iOS may purge while suspended.
 static NSURL *PESResumeDataURL(void) {
@@ -43,6 +50,8 @@ static NSURL *PESResumeDataURL(void) {
 @property(nonatomic) BOOL backgroundEventsFinished;
 @property(nonatomic, strong) NSMutableSet<NSNumber *> *ignoredTaskIdentifiers;
 @property(nonatomic, copy) NSString *downloadIdentifier;
+@property(nonatomic) NSUInteger redirectCount;
+@property(nonatomic, strong) NSMutableSet<NSString *> *visitedRedirectURLs;
 @end
 
 @implementation PESDownloadManager
@@ -59,6 +68,8 @@ static NSURL *PESResumeDataURL(void) {
     if (!self) return nil;
     self.ignoredTaskIdentifiers = [NSMutableSet set];
     self.downloadIdentifier = [NSUserDefaults.standardUserDefaults stringForKey:PESDownloadIdentifierDefaultsKey];
+    self.redirectCount = [[NSUserDefaults.standardUserDefaults objectForKey:PESRedirectCountKey(self.downloadIdentifier)] unsignedIntegerValue];
+    self.visitedRedirectURLs = [NSMutableSet setWithArray:[NSUserDefaults.standardUserDefaults stringArrayForKey:PESRedirectURLsKey(self.downloadIdentifier)] ?: @[]];
     [self createBackgroundSession];
     return self;
 }
@@ -247,7 +258,11 @@ static NSURL *PESResumeDataURL(void) {
     [self cancel];
     NSUInteger generation = ++self.generation;
     self.downloadIdentifier = NSUUID.UUID.UUIDString;
+    self.redirectCount = 0;
+    self.visitedRedirectURLs = [NSMutableSet setWithObject:url.absoluteString ?: @""];
     [NSUserDefaults.standardUserDefaults setObject:self.downloadIdentifier forKey:PESDownloadIdentifierDefaultsKey];
+    [NSUserDefaults.standardUserDefaults setInteger:0 forKey:PESRedirectCountKey(self.downloadIdentifier)];
+    [NSUserDefaults.standardUserDefaults setObject:self.visitedRedirectURLs.allObjects forKey:PESRedirectURLsKey(self.downloadIdentifier)];
     self.progressBlock = progress;
     self.completionBlock = completion;
     // DNS resolution can block; perform URL safety checks off the UIKit thread.
@@ -351,8 +366,12 @@ static NSURL *PESResumeDataURL(void) {
     self.task = nil;
     self.running = NO;
     self.paused = NO;
+    [NSUserDefaults.standardUserDefaults removeObjectForKey:PESRedirectCountKey(self.downloadIdentifier)];
+    [NSUserDefaults.standardUserDefaults removeObjectForKey:PESRedirectURLsKey(self.downloadIdentifier)];
     self.downloadIdentifier = nil;
     [NSUserDefaults.standardUserDefaults removeObjectForKey:PESDownloadIdentifierDefaultsKey];
+    self.redirectCount = 0;
+    [self.visitedRedirectURLs removeAllObjects];
     // Do not invalidate a background session: it is a process-lifetime
     // coordinator and must remain available for iOS relaunch callbacks.
     NSURL *resume = PESResumeDataURL();
@@ -475,8 +494,26 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLReques
         if (candidates.count == 0) {
             [self finish:nil digest:nil error:[self error:14 text:@"เปิดหน้าเว็บปลายทางแล้ว แต่ยังไม่พบลิงก์ไฟล์โดยตรงอัตโนมัติ ลิงก์นี้อาจต้องผ่าน JavaScript หรือยืนยันสิทธิ์บนหน้าเว็บ"]]; return;
         }
-        NSURL *nextURL = [NSURL URLWithString:candidates.firstObject];
-        if (!nextURL) { [self finish:nil digest:nil error:[self error:15 text:@"ลิงก์ดาวน์โหลดที่พบไม่ถูกต้อง"]]; return; }
+        // Bound HTML landing-page resolution and reject loops/repeated URLs. These
+        // values are persisted so relaunching the app cannot reset the limit.
+        if (self.redirectCount >= kMaximumLandingPageRedirects) {
+            [self finish:nil digest:nil error:[self error:17 text:@"ปลายทางเปลี่ยนเส้นทางหลายครั้งเกินกำหนด"]]; return;
+        }
+        NSURL *nextURL = nil;
+        for (NSString *candidate in candidates) {
+            NSURL *parsed = [NSURL URLWithString:candidate];
+            if (parsed && parsed.host.length && ![self.visitedRedirectURLs containsObject:parsed.absoluteString]) {
+                nextURL = parsed;
+                break;
+            }
+        }
+        if (!nextURL) {
+            [self finish:nil digest:nil error:[self error:18 text:@"ไม่พบลิงก์ไฟล์ใหม่ หรือพบการเปลี่ยนเส้นทางวนซ้ำ"]]; return;
+        }
+        self.redirectCount++;
+        [self.visitedRedirectURLs addObject:nextURL.absoluteString];
+        [NSUserDefaults.standardUserDefaults setInteger:self.redirectCount forKey:PESRedirectCountKey(self.downloadIdentifier)];
+        [NSUserDefaults.standardUserDefaults setObject:self.visitedRedirectURLs.allObjects forKey:PESRedirectURLsKey(self.downloadIdentifier)];
         NSUInteger generation = self.generation;
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
             BOOL safe = [self isSafeHTTPSURL:nextURL];
@@ -554,8 +591,12 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLReques
     self.running = NO;
     self.paused = NO;
     self.task = nil;
+    [NSUserDefaults.standardUserDefaults removeObjectForKey:PESRedirectCountKey(self.downloadIdentifier)];
+    [NSUserDefaults.standardUserDefaults removeObjectForKey:PESRedirectURLsKey(self.downloadIdentifier)];
     self.downloadIdentifier = nil;
     [NSUserDefaults.standardUserDefaults removeObjectForKey:PESDownloadIdentifierDefaultsKey];
+    self.redirectCount = 0;
+    [self.visitedRedirectURLs removeAllObjects];
 
     PESDownloadCompletion completion = self.completionBlock;
     self.completionBlock = nil;
