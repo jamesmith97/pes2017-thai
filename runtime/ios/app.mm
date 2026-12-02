@@ -307,7 +307,7 @@ namespace
         NSUserDefaults* d = NSUserDefaults.standardUserDefaults;
         // Clear optional switches so repeated launcher edits cannot leave stale runtime values.
         const char* optionalKeys[] = { "PES17_UPSCALER", "PES17_SCALE", "PES17_FPS_LIMIT",
-                                         "PES17_DYNAMIC_SCALE", "PES17_HEAT_SCALE", "PES17_NO_CROWD",
+                                         "PES17_DYNAMIC_SCALE", "PES17_HEAT_SCALE", "PES17_LOAD_SCALE", "PES17_NO_CROWD",
                                          "PES17_NO_MSAA", "PES17_MSAA", "PES17_BC_ASTC",
                                          "PES17_TEXTURE_STORE", "PES17_TEXTURE_STORE_MB", "PES17_ASPECT" };
         for (const char* key : optionalKeys) unsetenv(key);
@@ -396,7 +396,9 @@ namespace
             setenv("PES17_HEAT_SCALE", "1", 0);
         else
             setenv("PES17_HEAT_SCALE", "0", 1);
-        if ([d boolForKey:@"dynamic_res"]) setenv("PES17_DYNAMIC_SCALE", "1", 0);
+        // Dynamic resolution is the GPU-time rule only. Keep it independent from
+        // thermal protection so the thermal toggle remains authoritative.
+        if ([d boolForKey:@"dynamic_res"]) setenv("PES17_LOAD_SCALE", "1", 0);
         // Crowd: off saves the GPU (the stands stay, empty).
         if (![d boolForKey:@"crowd"]) setenv("PES17_NO_CROWD", "1", 0);
         setenv("PES17_MAX_ANISO", ([d stringForKey:@"aniso"] ?: @"16").UTF8String, 0);
