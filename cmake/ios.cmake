@@ -29,7 +29,7 @@ set_source_files_properties(${PES17_IOS_OBJC} PROPERTIES COMPILE_OPTIONS "-fobjc
 
 target_link_libraries(pes17 PRIVATE
     "-framework UIKit" "-framework Foundation" "-framework QuartzCore" "-framework Metal"
-    "-framework GameController" "-framework AVFoundation" "-framework AudioToolbox"
+    " -framework GameController" "-framework UserNotifications" "-framework AVFoundation" "-framework AudioToolbox"
     "-framework CoreAudio" "-framework CoreGraphics"
     # FFmpeg's decode.c (the XMA decoder's host, third_party/ffmpeg-xenia) calls
     # iconv for subtitle text; Android's libc has it built in, iOS has libiconv.
