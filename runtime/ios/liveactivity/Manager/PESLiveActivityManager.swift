@@ -14,6 +14,11 @@ public final class PESLiveActivityManager: NSObject {
             isPaused: paused, status: paused ? "พักการดาวน์โหลด" : "กำลังดาวน์โหลด")
         let attributes = PESDownloadAttributes(downloadID: UUID().uuidString)
         Task { @MainActor in
+            // A replacement download must not leave an earlier Dynamic Island
+            // activity visible after the user starts a new transfer.
+            for previous in Activity<PESDownloadAttributes>.activities {
+                await previous.end(nil, dismissalPolicy: .immediate)
+            }
             if #available(iOS 16.2, *) {
                 activity = try? Activity.request(
                     attributes: attributes,
