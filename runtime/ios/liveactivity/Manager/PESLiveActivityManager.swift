@@ -2,10 +2,10 @@ import ActivityKit
 import Foundation
 
 @available(iOS 16.1, *)
-@objcMembers
 public final class PESLiveActivityManager: NSObject {
     private static var activity: Activity<PESDownloadAttributes>?
 
+    @objc(startWithFileName:received:expected:paused:)
     public static func start(withFileName fileName: String, received: Int64,
                              expected: Int64, paused: Bool) {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
@@ -28,6 +28,7 @@ public final class PESLiveActivityManager: NSObject {
         }
     }
 
+    @objc(updateWithFileName:received:expected:paused:)
     public static func update(withFileName fileName: String, received: Int64,
                               expected: Int64, paused: Bool) {
         let state = PESDownloadAttributes.ContentState(
@@ -46,6 +47,7 @@ public final class PESLiveActivityManager: NSObject {
         }
     }
 
+    @objc(endWithFileName:success:)
     public static func end(withFileName fileName: String, success: Bool) {
         let state = PESDownloadAttributes.ContentState(
             fileName: fileName, receivedBytes: 0, expectedBytes: 0,
