@@ -1,5 +1,6 @@
 #import "download.h"
 #import "../install/crypto.h"
+#import <UserNotifications/UserNotifications.h>
 
 #include <sys/stat.h>
 #include <arpa/inet.h>
@@ -52,6 +53,8 @@ static NSURL *PESResumeDataURL(void) {
 @property(nonatomic, copy) NSString *downloadIdentifier;
 @property(nonatomic) NSUInteger redirectCount;
 @property(nonatomic, strong) NSMutableSet<NSString *> *visitedRedirectURLs;
+@property(nonatomic) CFAbsoluteTime lastNotificationUpdate;
+@property(nonatomic) NSInteger lastNotificationPercent;
 @end
 
 @implementation PESDownloadManager
@@ -72,6 +75,50 @@ static NSURL *PESResumeDataURL(void) {
     self.visitedRedirectURLs = [NSMutableSet setWithArray:[NSUserDefaults.standardUserDefaults stringArrayForKey:PESRedirectURLsKey(self.downloadIdentifier)] ?: @[]];
     [self createBackgroundSession];
     return self;
+}
+
+- (void)postDownloadNotificationWithTitle:(NSString *)title body:(NSString *)body ongoing:(BOOL)ongoing {
+    UNMutableNotificationContent *content = [UNMutableNotificationContent new];
+    content.title = title;
+    content.body = body;
+    content.sound = ongoing ? nil : UNNotificationSound.defaultSound;
+    if (@available(iOS 15.0, *)) {
+        content.interruptionLevel = ongoing ? UNNotificationInterruptionLevelActive : UNNotificationInterruptionLevelTimeSensitive;
+    }
+    UNNotificationRequest *request = [UNNotificationRequest requestWithIdentifier:@"com.jpc.pes2017.download.status"
+        content:content trigger:nil];
+    [UNUserNotificationCenter.currentNotificationCenter addNotificationRequest:request withCompletionHandler:^(NSError *error) {
+        if (error) NSLog(@"PES download notification error: %@", error);
+    }];
+}
+
+- (void)requestDownloadNotificationPermission {
+    UNUserNotificationCenter *center = UNUserNotificationCenter.currentNotificationCenter;
+    [center requestAuthorizationWithOptions:(UNAuthorizationOptionAlert | UNAuthorizationOptionSound)
+        completionHandler:^(BOOL granted, NSError *error) {
+            if (error) NSLog(@"PES notification permission error: %@", error);
+            if (granted) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    [self postDownloadNotificationWithTitle:@"กำลังดาวน์โหลด PES 2017"
+                        body:@"เริ่มดาวน์โหลดไฟล์เกมแล้ว คุณสามารถสลับไปใช้แอปอื่นได้"
+                        ongoing:YES];
+                });
+            }
+        }];
+}
+
+- (void)updateDownloadNotificationForBytes:(int64_t)received expected:(int64_t)expected force:(BOOL)force {
+    if (expected <= 0) return;
+    NSInteger percent = (NSInteger)MIN(100, MAX(0, (received * 100) / expected));
+    CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+    if (!force && percent != 100 && percent - self.lastNotificationPercent < 5 &&
+        now - self.lastNotificationUpdate < 10.0) return;
+    self.lastNotificationUpdate = now;
+    self.lastNotificationPercent = percent;
+    double receivedMB = (double)received / (1024.0 * 1024.0);
+    double expectedMB = (double)expected / (1024.0 * 1024.0);
+    NSString *body = [NSString stringWithFormat:@"ดาวน์โหลดแล้ว %ld%% (%.0f / %.0f MB)", (long)percent, receivedMB, expectedMB];
+    [self postDownloadNotificationWithTitle:@"กำลังดาวน์โหลด PES 2017" body:body ongoing:YES];
 }
 
 - (void)createBackgroundSession {
@@ -265,6 +312,9 @@ static NSURL *PESResumeDataURL(void) {
     [NSUserDefaults.standardUserDefaults setObject:self.visitedRedirectURLs.allObjects forKey:PESRedirectURLsKey(self.downloadIdentifier)];
     self.progressBlock = progress;
     self.completionBlock = completion;
+    self.lastNotificationUpdate = 0;
+    self.lastNotificationPercent = -1;
+    [self requestDownloadNotificationPermission];
     // DNS resolution can block; perform URL safety checks off the UIKit thread.
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
         BOOL safe = [self isSafeHTTPSURL:url];
@@ -301,6 +351,7 @@ static NSURL *PESResumeDataURL(void) {
     // Mark the task paused before asking NSURLSession for resume data so its
     // cancellation callback cannot be mistaken for a user cancellation.
     self.paused = YES;
+    [self postDownloadNotificationWithTitle:@"พักการดาวน์โหลด PES 2017" body:@"การดาวน์โหลดถูกพักไว้ สามารถกลับมาโหลดต่อในแอปได้" ongoing:YES];
     [self ignoreDownloadTask:task];
     [task cancelByProducingResumeData:^(NSData *resumeData) {
         // NSURLSession may invoke this completion on a private queue. Serialize
@@ -336,6 +387,7 @@ static NSURL *PESResumeDataURL(void) {
     if (self.task && self.task.state == NSURLSessionTaskStateSuspended) {
         self.running = YES;
         self.paused = NO;
+        [self postDownloadNotificationWithTitle:@"กำลังดาวน์โหลด PES 2017" body:@"กลับมาดาวน์โหลดต่อแล้ว" ongoing:YES];
         [self.task resume];
         [NSNotificationCenter.defaultCenter postNotificationName:PESDownloadStateDidChangeNotification
             object:self userInfo:@{@"paused": @NO, @"running": @YES}];
@@ -350,6 +402,7 @@ static NSURL *PESResumeDataURL(void) {
     }
     self.running = YES;
     self.paused = NO;
+    [self postDownloadNotificationWithTitle:@"กำลังดาวน์โหลด PES 2017" body:@"กลับมาดาวน์โหลดต่อแล้ว" ongoing:YES];
     self.task = [self.session downloadTaskWithResumeData:resumeData];
     self.task.taskDescription = PESDownloadTaskTag(self.downloadIdentifier);
     [NSFileManager.defaultManager removeItemAtURL:resumeURL error:nil];
@@ -361,6 +414,7 @@ static NSURL *PESResumeDataURL(void) {
     self.completionBlock = nil;
     self.progressBlock = nil;
     NSURLSessionDownloadTask *cancelledTask = self.task;
+    if (cancelledTask || self.paused) [self postDownloadNotificationWithTitle:@"ยกเลิกการดาวน์โหลด PES 2017" body:@"ยกเลิกการดาวน์โหลดแล้ว" ongoing:NO];
     [self ignoreDownloadTask:cancelledTask];
     [cancelledTask cancel];
     self.task = nil;
@@ -435,6 +489,7 @@ static NSURL *PESResumeDataURL(void) {
         [NSNotificationCenter.defaultCenter postNotificationName:PESDownloadStateDidChangeNotification
             object:self userInfo:@{@"running": @YES, @"paused": @NO,
                                    @"received": @(received), @"expected": @(expected)}];
+        [self updateDownloadNotificationForBytes:received expected:expected force:NO];
         if (progress == self.progressBlock && progress) progress(received, expected, speed);
     });
 }
@@ -631,6 +686,11 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLReques
     self.redirectCount = 0;
     [self.visitedRedirectURLs removeAllObjects];
 
+    if (url) {
+        [self postDownloadNotificationWithTitle:@"ดาวน์โหลด PES 2017 เสร็จแล้ว" body:@"ไฟล์เกมดาวน์โหลดและตรวจสอบเรียบร้อย พร้อมติดตั้ง" ongoing:NO];
+    } else if (error) {
+        [self postDownloadNotificationWithTitle:@"ดาวน์โหลด PES 2017 ไม่สำเร็จ" body:error.localizedDescription ?: @"เกิดข้อผิดพลาดระหว่างดาวน์โหลด" ongoing:NO];
+    }
     PESDownloadCompletion completion = self.completionBlock;
     self.completionBlock = nil;
     self.progressBlock = nil;
