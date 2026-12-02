@@ -15,9 +15,8 @@ struct DownloadActivityWidget: Widget {
                     Text(progress(context.state)).font(.headline.monospacedDigit())
                 }
                 Text(context.state.fileName).font(.subheadline).lineLimit(1)
-                ProgressView(value: fraction(context.state))
-                    .tint(context.state.isPaused ? .orange : .green)
-                Text("\(bytes(context.state.receivedBytes)) จาก \(bytes(context.state.expectedBytes))")
+                progressBar(context.state)
+                Text(byteSummary(context.state))
                     .font(.caption).foregroundStyle(.secondary)
             }
             .padding()
@@ -36,8 +35,8 @@ struct DownloadActivityWidget: Widget {
                     Text(context.state.fileName).lineLimit(1)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    ProgressView(value: fraction(context.state)).tint(.green)
-                    Text("\(bytes(context.state.receivedBytes)) / \(bytes(context.state.expectedBytes))")
+                    progressBar(context.state)
+                    Text(byteSummary(context.state))
                         .font(.caption2).foregroundStyle(.secondary)
                 }
             } compactLeading: {
@@ -49,6 +48,23 @@ struct DownloadActivityWidget: Widget {
             }
             .keylineTint(.green)
         }
+    }
+
+    @ViewBuilder
+    private func progressBar(_ state: PESDownloadAttributes.ContentState) -> some View {
+        if state.expectedBytes > 0 {
+            ProgressView(value: fraction(state))
+                .tint(state.isPaused ? .orange : .green)
+        } else {
+            ProgressView()
+                .tint(state.isPaused ? .orange : .green)
+        }
+    }
+
+    private func byteSummary(_ state: PESDownloadAttributes.ContentState) -> String {
+        let received = bytes(max(0, state.receivedBytes))
+        guard state.expectedBytes > 0 else { return "ได้รับ \(received)" }
+        return "\(received) / \(bytes(state.expectedBytes))"
     }
 
     private func fraction(_ state: PESDownloadAttributes.ContentState) -> Double {
