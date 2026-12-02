@@ -105,7 +105,7 @@ def main():
         if size == 0:
             sys.exit(f"{path} is empty")
         file_start = base + sector * SECTOR
-        image_size = __import__("os").fstat(f.fileno()).st_size
+        image_size = os.fstat(f.fileno()).st_size
         if file_start > image_size or size > image_size - file_start:
             sys.exit(f"{path} extends beyond the disc image")
         f.seek(file_start)
