@@ -319,6 +319,11 @@ static NSURL *PESResumeDataURL(void) {
 
 - (void)startURL:(NSURL *)url progress:(PESDownloadProgress)progress
       completion:(PESDownloadCompletion)completion {
+    [self startURL:url headers:@{} progress:progress completion:completion];
+}
+
+- (void)startURL:(NSURL *)url headers:(NSDictionary<NSString *, NSString *> *)headers
+        progress:(PESDownloadProgress)progress completion:(PESDownloadCompletion)completion {
     [self cancel];
     NSUInteger generation = ++self.generation;
     self.downloadIdentifier = NSUUID.UUID.UUIDString;
@@ -355,7 +360,13 @@ static NSURL *PESResumeDataURL(void) {
             self.lastSampleTime = CFAbsoluteTimeGetCurrent();
             self.lastSampleBytes = 0;
             self.running = YES;
-            self.task = [self.session downloadTaskWithURL:url];
+            NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:60];
+            [headers enumerateKeysAndObjectsUsingBlock:^(NSString *key, NSString *value, BOOL *stop) {
+                if (key.length && value.length && ![key.lowercaseString isEqualToString:@"host"] &&
+                    ![key.lowercaseString isEqualToString:@"content-length"])
+                    [request setValue:value forHTTPHeaderField:key];
+            }];
+            self.task = [self.session downloadTaskWithRequest:request];
             self.task.taskDescription = PESDownloadTaskTag(self.downloadIdentifier);
             self.paused = NO;
             if (@available(iOS 16.1, *)) {
@@ -540,7 +551,14 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLReques
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
         BOOL safe = [self isSafeHTTPSURL:target];
         dispatch_async(dispatch_get_main_queue(), ^{
-            completionHandler((safe && task == self.task) ? request : nil);
+            NSMutableURLRequest *redirect = [request mutableCopy];
+            NSString *sourceHost = task.originalRequest.URL.host.lowercaseString ?: @"";
+            NSString *targetHost = request.URL.host.lowercaseString ?: @"";
+            if (![sourceHost isEqualToString:targetHost]) {
+                [redirect setValue:nil forHTTPHeaderField:@"Cookie"];
+                [redirect setValue:nil forHTTPHeaderField:@"Authorization"];
+            }
+            completionHandler((safe && task == self.task) ? redirect : nil);
         });
     });
 }
