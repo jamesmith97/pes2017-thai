@@ -16,6 +16,7 @@
 #include <mutex>
 #include <algorithm>
 #include <limits>
+#include <set>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -210,6 +211,21 @@ namespace
     {
         auto source = install::Source::Open(from, error);
         if (!source) return false;
+
+        // iOS commonly uses a case-insensitive filesystem. Reject ambiguous
+        // source names before copying, rather than allowing two disc entries
+        // such as DATA.CPK and data.cpk to overwrite the same destination.
+        std::set<std::string> sourceNames;
+        for (const auto& file : source->Files())
+        {
+            std::string normalized = file.name;
+            for (char& c : normalized) c = char(std::tolower(uint8_t(c)));
+            if (!sourceNames.insert(normalized).second)
+            {
+                error = "The disc contains duplicate file names (case-insensitive): " + file.name;
+                return false;
+            }
+        }
 
         std::vector<const install::Source::File*> files;
         for (const Title& title : kTitles)
