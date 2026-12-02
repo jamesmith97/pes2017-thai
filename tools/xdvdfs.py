@@ -70,9 +70,12 @@ class XDvdFs:
             if len(full) > 4096:
                 raise RuntimeError("XDVDFS path exceeds the supported maximum length")
 
-            if left != 0xFFFF:
+            # Retail XDVDFS images use both 0 and 0xFFFF for an absent
+            # child pointer. Offset zero is the root entry itself, so following
+            # a zero child would incorrectly recurse back to the root.
+            if left not in (0, 0xFFFF):
                 stack.append(left)
-            if right != 0xFFFF:
+            if right not in (0, 0xFFFF):
                 stack.append(right)
 
             if attr & 0x10:
