@@ -16,6 +16,7 @@
 #import <UIKit/UIKit.h>
 #import <QuartzCore/QuartzCore.h>
 #import <GameController/GameController.h>
+#import <WebKit/WebKit.h>
 
 #include "../android/android.h"
 #include "../gpu/gpu.h"
@@ -581,11 +582,82 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 }
 @end
 
+// In-app download popup. Hosts such as GoFile and Google Drive require JavaScript,
+// cookies and user interaction; a WKWebView keeps that flow inside the launcher.
+@interface PESDownloadWebViewController : UIViewController <WKNavigationDelegate>
+@property(nonatomic, copy) void (^onDirectURL)(NSURL* url);
+@property(nonatomic, strong) WKWebView* webView;
+@property(nonatomic, strong) UILabel* hintLabel;
+@end
+
+@implementation PESDownloadWebViewController
+- (void)loadView {
+    UIView* root = [UIView new];
+    root.backgroundColor = [UIColor colorWithRed:0.025 green:0.035 blue:0.065 alpha:1];
+    self.view = root;
+    WKWebViewConfiguration* config = [WKWebViewConfiguration new];
+    self.webView = [[WKWebView alloc] initWithFrame:CGRectZero configuration:config];
+    self.webView.navigationDelegate = self;
+    self.webView.translatesAutoresizingMaskIntoConstraints = NO;
+    self.webView.backgroundColor = UIColor.blackColor;
+    [root addSubview:self.webView];
+    UIButton* close = [UIButton buttonWithType:UIButtonTypeSystem];
+    [close setTitle:@"ปิด" forState:UIControlStateNormal];
+    [close setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+    close.translatesAutoresizingMaskIntoConstraints = NO;
+    [close addTarget:self action:@selector(closePopup) forControlEvents:UIControlEventTouchUpInside];
+    self.hintLabel = [UILabel new];
+    self.hintLabel.text = @"เปิดหน้าดาวน์โหลดภายในแอป แล้วกดปุ่ม Download บนเว็บไซต์";
+    self.hintLabel.textColor = UIColor.whiteColor;
+    self.hintLabel.font = [UIFont systemFontOfSize:13];
+    self.hintLabel.numberOfLines = 2;
+    self.hintLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    [root addSubview:self.hintLabel]; [root addSubview:close];
+    [NSLayoutConstraint activateConstraints:@[
+        [close.topAnchor constraintEqualToAnchor:root.safeAreaLayoutGuide.topAnchor constant:8],
+        [close.trailingAnchor constraintEqualToAnchor:root.trailingAnchor constant:-16],
+        [close.heightAnchor constraintEqualToConstant:40],
+        [self.hintLabel.topAnchor constraintEqualToAnchor:close.bottomAnchor constant:4],
+        [self.hintLabel.leadingAnchor constraintEqualToAnchor:root.leadingAnchor constant:14],
+        [self.hintLabel.trailingAnchor constraintEqualToAnchor:root.trailingAnchor constant:-14],
+        [self.hintLabel.heightAnchor constraintGreaterThanOrEqualToConstant:34],
+        [self.webView.topAnchor constraintEqualToAnchor:self.hintLabel.bottomAnchor constant:8],
+        [self.webView.leadingAnchor constraintEqualToAnchor:root.leadingAnchor],
+        [self.webView.trailingAnchor constraintEqualToAnchor:root.trailingAnchor],
+        [self.webView.bottomAnchor constraintEqualToAnchor:root.bottomAnchor]
+    ]];
+}
+- (void)loadShareURL:(NSURL*)url { [self loadViewIfNeeded]; [self.webView loadRequest:[NSURLRequest requestWithURL:url]]; }
+- (void)closePopup { [self dismissViewControllerAnimated:YES completion:nil]; }
+- (void)webView:(WKWebView*)webView decidePolicyForNavigationResponse:(WKNavigationResponse*)navigationResponse decisionHandler:(void (^)(WKNavigationResponsePolicy))decisionHandler {
+    NSURLResponse* response = navigationResponse.response;
+    NSString* mime = response.MIMEType.lowercaseString ?: @"";
+    NSString* path = response.URL.path.lowercaseString ?: @"";
+    BOOL likelyFile = ![mime containsString:@"html"] &&
+        ([path hasSuffix:@".iso"] || [path hasSuffix:@".xiso"] || [path hasSuffix:@".zip"] ||
+         [mime containsString:@"octet-stream"] || [mime containsString:@"application/zip"]);
+    if (navigationResponse.canShowMIMEType == NO || likelyFile) {
+        NSURL* directURL = response.URL;
+        decisionHandler(WKNavigationResponsePolicyCancel);
+        if (directURL && self.onDirectURL) {
+            self.hintLabel.text = @"พบลิงก์ไฟล์โดยตรงแล้ว กำลังเริ่มดาวน์โหลดในแอป…";
+            self.onDirectURL(directURL);
+            [self dismissViewControllerAnimated:YES completion:nil];
+        } else {
+            self.hintLabel.text = @"เว็บไซต์ส่งไฟล์ที่ไม่รองรับ กรุณาลองปุ่มดาวน์โหลดบนหน้าเว็บอีกครั้ง";
+        }
+        return;
+    }
+    decisionHandler(WKNavigationResponsePolicyAllow);
+}
+@end
+
 // ---- the screen -----------------------------------------------------------------
 @interface PESViewController : UIViewController <UIDocumentPickerDelegate>
 - (void)showLauncherSettingsCategory:(NSString*)category;
 - (void)showLauncherSettingChoice:(NSDictionary*)item category:(NSString*)category;
 - (void)startGameDownload:(NSURL*)url;
+- (void)openDownloadPopup:(NSURL*)url;
 - (void)downloadMainGame;
 - (void)downloadCustomURL;
 - (void)pauseGameDownload;
@@ -1076,7 +1148,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     // page instead; PESDownloadManager resolves supported HTTPS landing-page
     // links in-app and reports a clear error if GoFile requires browser-only JS.
     NSURL* url = [NSURL URLWithString:@"https://gofile.io/d/JlFYY36n"];
-    if (url) [self startGameDownload:url];
+    if (url) [self openDownloadPopup:url];
 }
 
 - (void)downloadBackupGame
@@ -1091,10 +1163,26 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 {
     // Use the configured Google Drive direct-download endpoint. The downloader
     // follows redirects and resolves supported confirmation/landing pages.
-    NSURL* url = [NSURL URLWithString:@"https://drive.usercontent.google.com/download?id=1lyfGeyiBoq0a06VzwfTPyKjZJOcR-37T&export=download&authuser=0"];
-    if (url) [self startGameDownload:url];
+    NSURL* url = [NSURL URLWithString:@"https://drive.google.com/file/d/1lyfGeyiBoq0a06VzwfTPyKjZJOcR-37T/view"];
+    if (url) [self openDownloadPopup:url];
 }
 
+
+- (void)openDownloadPopup:(NSURL*)url
+{
+    if (g_started.load() || g_installing.load() || _downloadManager.isRunning) return;
+    PESDownloadWebViewController* popup = [PESDownloadWebViewController new];
+    popup.modalPresentationStyle = UIModalPresentationFormSheet;
+    popup.preferredContentSize = CGSizeMake(900, 620);
+    __weak typeof(self) weakSelf = self;
+    popup.onDirectURL = ^(NSURL* directURL) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (self) [self startGameDownload:directURL];
+    };
+    [self presentViewController:popup animated:YES completion:^{
+        [popup loadShareURL:url];
+    }];
+}
 
 - (void)startGameDownload:(NSURL*)url
 {
