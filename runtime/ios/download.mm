@@ -127,16 +127,27 @@ static NSURL *PESResumeDataURL(void) {
 }
 
 - (void)updateDownloadNotificationForBytes:(int64_t)received expected:(int64_t)expected force:(BOOL)force {
-    if (expected <= 0) return;
-    NSInteger percent = (NSInteger)MIN(100, MAX(0, (received * 100) / expected));
+    received = MAX((int64_t)0, received);
+    expected = MAX((int64_t)0, expected);
     CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
-    if (!force && percent != 100 && percent - self.lastNotificationPercent < 5 &&
-        now - self.lastNotificationUpdate < 10.0) return;
-    self.lastNotificationUpdate = now;
-    self.lastNotificationPercent = percent;
     double receivedMB = (double)received / (1024.0 * 1024.0);
-    double expectedMB = (double)expected / (1024.0 * 1024.0);
-    NSString *body = [NSString stringWithFormat:@"ดาวน์โหลดแล้ว %ld%% (%.0f / %.0f MB)", (long)percent, receivedMB, expectedMB];
+    NSString *body = nil;
+    if (expected > 0) {
+        NSInteger percent = (NSInteger)MIN(100, MAX(0, (received * 100) / expected));
+        if (!force && percent != 100 && percent - self.lastNotificationPercent < 5 &&
+            now - self.lastNotificationUpdate < 10.0) return;
+        self.lastNotificationPercent = percent;
+        double expectedMB = (double)expected / (1024.0 * 1024.0);
+        body = [NSString stringWithFormat:@"ดาวน์โหลดแล้ว %ld%% (%.0f / %.0f MB)",
+                (long)percent, receivedMB, expectedMB];
+    } else {
+        // Some hosts use chunked transfer and omit Content-Length. Keep the
+        // notification useful without inventing a percentage or showing -1 B.
+        if (!force && now - self.lastNotificationUpdate < 10.0) return;
+        self.lastNotificationPercent = -1;
+        body = [NSString stringWithFormat:@"ดาวน์โหลดแล้ว %.0f MB", receivedMB];
+    }
+    self.lastNotificationUpdate = now;
     [self postDownloadNotificationWithTitle:@"กำลังดาวน์โหลด PES 2017" body:body ongoing:YES];
 }
 
