@@ -1,4 +1,5 @@
 #import "download.h"
+#include "network_safety.h"
 #import "../install/crypto.h"
 #import <UserNotifications/UserNotifications.h>
 #import "PESLiveActivity-Swift.h"
@@ -292,51 +293,39 @@ static NSURL *PESResumeDataURL(void) {
     if (![[url.scheme lowercaseString] isEqualToString:@"https"] || !url.host.length) return NO;
     NSString *host = url.host.lowercaseString;
     if ([host isEqualToString:@"localhost"] || [host hasSuffix:@".localhost"] ||
-        [host hasSuffix:@".local"] || [host isEqualToString:@"::1"]) return NO;
-    // Reject literal private, loopback, link-local and unspecified IP addresses.
+        [host hasSuffix:@".local"]) return NO;
+
+    // Apply one shared policy to literal addresses and every DNS answer. This
+    // also covers IPv4-mapped IPv6, shared-address space and reserved ranges.
     struct in_addr v4;
-    if (inet_pton(AF_INET, host.UTF8String, &v4) == 1) {
-        uint32_t ip = ntohl(v4.s_addr);
-        if ((ip >> 24) == 10 || (ip >> 24) == 127 || (ip >> 24) == 0 ||
-            (ip >> 16) == 0xA9FE || (ip >> 20) == 0xAC1 ||
-            (ip >> 16) == 0xC0A8 || (ip >> 24) >= 224) return NO;
-    }
+    if (inet_pton(AF_INET, host.UTF8String, &v4) == 1 &&
+        pes17::ios::net::IsNonPublicIPv4Address(ntohl(v4.s_addr))) return NO;
+
     struct in6_addr v6;
-    if (inet_pton(AF_INET6, host.UTF8String, &v6) == 1) {
-        const uint8_t *b = v6.s6_addr;
-        if (IN6_IS_ADDR_LOOPBACK(&v6) || IN6_IS_ADDR_UNSPECIFIED(&v6) ||
-            (b[0] == 0xfe && (b[1] & 0xc0) == 0x80) ||
-            (b[0] & 0xfe) == 0xfc) return NO;
-    }
-    // Resolve every advertised address and reject the hostname if any answer
-    // is private/reserved. This check is also applied to each redirect target.
+    if (inet_pton(AF_INET6, host.UTF8String, &v6) == 1 &&
+        pes17::ios::net::IsNonPublicIPv6Address(v6)) return NO;
+
+    // Reject the hostname if even one advertised address is non-public. This
+    // check is repeated for each redirect target before URLSession follows it.
     struct addrinfo hints{};
     hints.ai_family = AF_UNSPEC;
     hints.ai_socktype = SOCK_STREAM;
     struct addrinfo *addresses = nullptr;
     if (getaddrinfo(host.UTF8String, nullptr, &hints, &addresses) != 0) return NO;
-    BOOL found = NO, safe = YES;
+
+    BOOL found = NO;
+    BOOL safe = YES;
     for (struct addrinfo *entry = addresses; entry; entry = entry->ai_next) {
         if (entry->ai_family == AF_INET) {
             found = YES;
             const auto *address = reinterpret_cast<const struct sockaddr_in*>(entry->ai_addr);
-            uint32_t ip = ntohl(address->sin_addr.s_addr);
-            if ((ip >> 24) == 0 || (ip >> 24) == 10 || (ip >> 24) == 127 ||
-                (ip >> 24) >= 224 || (ip >> 16) == 0xA9FE ||
-                (ip >> 20) == 0xAC1 || (ip >> 16) == 0xC0A8 ||
-                (ip >> 22) == 0x191 || (ip >> 16) == 0xC000 ||
-                (ip >> 16) == 0xC633 || (ip >> 16) == 0xCB00) safe = NO;
+            if (pes17::ios::net::IsNonPublicIPv4Address(ntohl(address->sin_addr.s_addr)))
+                safe = NO;
         } else if (entry->ai_family == AF_INET6) {
             found = YES;
             const auto *address = reinterpret_cast<const struct sockaddr_in6*>(entry->ai_addr);
-            const struct in6_addr *v6address = &address->sin6_addr;
-            const uint8_t *bytes = v6address->s6_addr;
-            if (IN6_IS_ADDR_LOOPBACK(v6address) || IN6_IS_ADDR_UNSPECIFIED(v6address) ||
-                (bytes[0] == 0xfe && (bytes[1] & 0xc0) == 0x80) ||
-                (bytes[0] & 0xfe) == 0xfc ||
-                (IN6_IS_ADDR_V4MAPPED(v6address) &&
-                 (bytes[12] == 10 || bytes[12] == 127 || bytes[12] == 0 ||
-                  bytes[12] == 192 || bytes[12] == 172 || bytes[12] == 169))) safe = NO;
+            if (pes17::ios::net::IsNonPublicIPv6Address(address->sin6_addr))
+                safe = NO;
         }
     }
     freeaddrinfo(addresses);
