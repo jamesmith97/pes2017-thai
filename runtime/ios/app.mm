@@ -658,8 +658,9 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
                 NSString *host = directURL.host.lowercaseString ?: @"";
                 for (NSHTTPCookie *cookie in cookies) {
                     NSString *domain = cookie.domain.lowercaseString;
+                    while ([domain hasPrefix:@"."]) domain = [domain substringFromIndex:1];
                     if (domain.length && ([host isEqualToString:domain] ||
-                        ([host hasSuffix:[@"." stringByAppendingString:domain]])))
+                        [host hasSuffix:[@"." stringByAppendingString:domain]]))
                         [pairs addObject:[NSString stringWithFormat:@"%@=%@", cookie.name, cookie.value]];
                 }
                 NSMutableDictionary<NSString *, NSString *> *headers = [NSMutableDictionary dictionary];
