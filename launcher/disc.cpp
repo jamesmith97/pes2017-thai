@@ -125,6 +125,14 @@ namespace
                 return;
             }
 
+            // XDVDFS represents an allocated-but-empty directory table with
+            // an all-0xFF first entry. Do not parse the filler bytes as a
+            // filename (0xFF length) or mistake its 0xFFFF child links for
+            // real B-tree nodes.
+            if (dir.size() >= 14 &&
+                std::all_of(dir.begin(), dir.begin() + 14, [](uint8_t value) { return value == 0xFF; }))
+                return;
+
             std::vector<uint32_t> pending{ 0 };
             std::unordered_set<uint32_t> seen;
             while (!pending.empty())
