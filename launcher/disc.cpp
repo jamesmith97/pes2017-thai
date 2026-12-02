@@ -66,6 +66,7 @@ namespace
             }
 
             Walk();
+            if (!walkError_.empty()) { error = walkError_; return false; }
             if (files_.empty()) { error = "the disc image has no files"; return false; }
             return true;
         }
@@ -100,13 +101,28 @@ namespace
             constexpr size_t kMaximumPathLength = 4096;
             constexpr uint32_t kMaximumDirectorySize = 32 * 1024 * 1024;
             if (depth > kMaximumDirectoryDepth || size == 0 || size > kMaximumDirectorySize)
+            {
+                walkError_ = "the disc image contains invalid nested directory metadata";
                 return;
-            if (!visitedDirectories_.insert(sector).second) return;
+            }
+            if (!visitedDirectories_.insert(sector).second)
+            {
+                walkError_ = "the disc image contains a directory cycle or duplicate directory sector";
+                return;
+            }
 
             const uint64_t directoryOffset = base_ + uint64_t(sector) * kSector;
-            if (directoryOffset > imageSize_ || size > imageSize_ - directoryOffset) return;
+            if (directoryOffset > imageSize_ || size > imageSize_ - directoryOffset)
+            {
+                walkError_ = "a disc directory extends beyond the image";
+                return;
+            }
             std::vector<uint8_t> dir(size);
-            if (!ReadAt(directoryOffset, dir.data(), dir.size())) return;
+            if (!ReadAt(directoryOffset, dir.data(), dir.size()))
+            {
+                walkError_ = "a disc directory could not be read completely";
+                return;
+            }
 
             std::vector<uint32_t> pending{ 0 };
             std::unordered_set<uint32_t> seen;
@@ -136,6 +152,7 @@ namespace
                 if (attributes & 0x10)
                 {
                     WalkDirectory(startSector, entrySize, fullName, depth + 1);
+                    if (!walkError_.empty()) return;
                     continue;
                 }
                 const uint64_t fileOffset = base_ + uint64_t(startSector) * kSector;
@@ -147,6 +164,7 @@ namespace
         void Walk()
         {
             visitedDirectories_.clear();
+            walkError_.clear();
             WalkDirectory(Le32(volume_.data() + 0x14),
                           Le32(volume_.data() + 0x18), "", 0);
         }
@@ -157,6 +175,7 @@ namespace
         std::vector<File> files_;
         std::array<uint8_t, kSector> volume_{};
         std::unordered_set<uint32_t> visitedDirectories_;
+        std::string walkError_;
     };
 
     // An extracted disc: recursively index regular files without following
