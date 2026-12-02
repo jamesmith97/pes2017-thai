@@ -607,7 +607,9 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLReques
                     NSString *lower = value.lowercaseString;
                     if ([lower containsString:@".iso"] || [lower containsString:@".xiso"] ||
                         [lower containsString:@".zip"] || [lower containsString:@"drive.usercontent.google.com/download"] ||
-                        [lower containsString:@"gofile.io/download"] || [lower containsString:@"store"] && [lower containsString:@"gofile"]) {
+                        [lower containsString:@"gofile.io/download"] ||
+                        [lower containsString:@"pixeldrain.com/api/file/"] ||
+                        ([lower containsString:@"store"] && [lower containsString:@"gofile"])) {
                         if (![candidates containsObject:value]) [candidates addObject:value];
                     }
                 }
