@@ -13,21 +13,10 @@ targets:
     platform: iOS
     sources:
       - Shared
+      - Manager
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.pes2017.recomp.liveactivitykit
-        DEFINES_MODULE: YES
-        SKIP_INSTALL: YES
-  PESLiveActivity:
-    type: framework
-    platform: iOS
-    sources:
-      - Manager
-    dependencies:
-      - target: PESLiveActivityKit
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.pes2017.recomp.liveactivitymanager
         DEFINES_MODULE: YES
         SKIP_INSTALL: YES
   PESDownloadActivity:
@@ -36,7 +25,7 @@ targets:
     sources:
       - Widget
     dependencies:
-      - target: PESLiveActivityKit
+      - target: PESLiveActivity
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.pes2017.recomp.DownloadActivity
