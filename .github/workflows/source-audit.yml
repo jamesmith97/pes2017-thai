@@ -127,6 +127,12 @@ jobs:
           fi
 
           ios_cmake="cmake/ios.cmake"
+          if grep -q 'navigator.userAgent' "$app" && grep -q 'resolvedUserAgent' "$app"; then
+            echo "| Provider user-agent forwarding | PASS | URLSession receives the in-app browser user agent |" >> "$report"
+          else
+            echo "| Provider user-agent forwarding | FAIL | Default WKWebView UA is not forwarded |" >> "$report"
+          fi
+
           if grep -q '"-framework WebKit"' "$ios_cmake"; then
             echo "| WebKit framework link | PASS | In-app WKWebView symbols are linked |" >> "$report"
           else
