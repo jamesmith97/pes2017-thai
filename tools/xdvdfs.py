@@ -45,6 +45,10 @@ class XDvdFs:
         self.visited_dirs.add(sector)
 
         data = self._read(sector, size)
+        # XDVDFS may store an allocated empty directory as an all-0xFF
+        # first entry. Treat it as empty instead of parsing filler as a name.
+        if len(data) >= 14 and data[:14] == b"\\xFF" * 14:
+            return
         stack = [0]
         seen = set()
         while stack:
