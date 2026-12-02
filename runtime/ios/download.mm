@@ -124,6 +124,11 @@ static NSURL *PESResumeDataURL(void) {
             configuration.timeoutIntervalForRequest = 60;
             configuration.timeoutIntervalForResource = 24 * 60 * 60;
             configuration.HTTPMaximumConnectionsPerHost = 1;
+            // Keep transfers alive across temporary Wi-Fi/cellular hand-offs.
+            // This is a connectivity wait, not background-session support; the
+            // app lifecycle integration is handled separately before claiming that.
+            configuration.waitsForConnectivity = YES;
+            configuration.allowsCellularAccess = YES;
             // Keep large-file transfer callbacks and SHA-256 work off the
             // UIKit main thread. A multi-GB ISO hash on the main queue can
             // trigger the iOS watchdog and make the app appear to exit.
