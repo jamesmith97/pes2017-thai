@@ -662,6 +662,24 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     }
     decisionHandler(WKNavigationResponsePolicyAllow);
 }
+- (void)webView:(WKWebView*)webView didStartProvisionalNavigation:(WKNavigation*)navigation {
+    self.hintLabel.text = @"กำลังเปิดหน้าดาวน์โหลด…";
+}
+- (void)webView:(WKWebView*)webView didFinishNavigation:(WKNavigation*)navigation {
+    self.hintLabel.text = @"กดปุ่ม Download บนเว็บไซต์เพื่อเริ่มดาวน์โหลด หากมีหน้าต่างยืนยันให้ดำเนินการภายในหน้านี้";
+}
+- (void)webView:(WKWebView*)webView didFailProvisionalNavigation:(WKNavigation*)navigation withError:(NSError*)error {
+    if (error.code == NSURLErrorCancelled) return;
+    self.hintLabel.text = [NSString stringWithFormat:@"เปิดหน้าเว็บไม่สำเร็จ: %@ · ตรวจสอบอินเทอร์เน็ตแล้วลองใหม่", error.localizedDescription ?: @"ข้อผิดพลาดเครือข่าย"];
+}
+- (void)webView:(WKWebView*)webView didFailNavigation:(WKNavigation*)navigation withError:(NSError*)error {
+    if (error.code == NSURLErrorCancelled) return;
+    self.hintLabel.text = [NSString stringWithFormat:@"โหลดหน้าเว็บไม่สำเร็จ: %@", error.localizedDescription ?: @"ข้อผิดพลาดเครือข่าย"];
+}
+- (void)webViewWebContentProcessDidTerminate:(WKWebView*)webView {
+    self.hintLabel.text = @"หน้าเว็บหยุดทำงาน กำลังโหลดใหม่…";
+    [webView reload];
+}
 @end
 
 // ---- the screen -----------------------------------------------------------------
