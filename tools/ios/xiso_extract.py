@@ -9,10 +9,11 @@ the disc format (XGD2, XGD3, or none for an already-trimmed XISO); each is
 tried. Inside, the volume descriptor ("MICROSOFT*XBOX*MEDIA") at sector 32
 names the root directory, and a directory is a binary tree of entries:
 
-    u16 left, u16 right   (child offsets in 4-byte units; 0 = none)
+    u16 left, u16 right   (child offsets in 4-byte units; 0xFFFF = none)
     u32 sector, u32 size  (the entry's data)
     u8 attributes, u8 name length, name
 """
+import os
 import struct
 import sys
 
@@ -22,7 +23,7 @@ PARTITIONS = [0, 0xFD90000, 0x2080000, 0x18300000, 0x18310000]
 
 
 def find_partition(f):
-    image_size = __import__("os").fstat(f.fileno()).st_size
+    image_size = os.fstat(f.fileno()).st_size
     for base in PARTITIONS:
         descriptor_at = base + 32 * SECTOR
         if descriptor_at + SECTOR > image_size:
