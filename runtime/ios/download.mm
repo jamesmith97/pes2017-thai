@@ -154,24 +154,28 @@ static NSURL *PESResumeDataURL(void) {
     // cancellation callback cannot be mistaken for a user cancellation.
     self.paused = YES;
     [task cancelByProducingResumeData:^(NSData *resumeData) {
-        if (task != self.task) return;
         NSURL *resumeURL = PESResumeDataURL();
         NSError *writeError = nil;
-        if (resumeData.length && [resumeData writeToURL:resumeURL options:NSDataWritingAtomic error:&writeError]) {
-            self.running = NO;
-            self.paused = YES;
-            self.task = nil;
-            dispatch_async(dispatch_get_main_queue(), ^{
+        BOOL saved = resumeData.length &&
+            [resumeData writeToURL:resumeURL options:NSDataWritingAtomic error:&writeError];
+        // NSURLSession may invoke this completion on a private queue. Keep all
+        // manager state transitions and UI notifications serialized on main.
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (task != self.task) return;
+            if (saved) {
+                self.running = NO;
+                self.paused = YES;
+                self.task = nil;
                 [NSNotificationCenter.defaultCenter postNotificationName:PESDownloadStateDidChangeNotification
                     object:self userInfo:@{@"paused": @YES, @"running": @NO}];
-            });
-        } else {
-            self.running = NO;
-            self.paused = NO;
-            self.task = nil;
-            NSError *error = writeError ?: [self error:11 text:@"เซิร์ฟเวอร์ไม่รองรับการพักดาวน์โหลด หรือไม่สามารถบันทึกข้อมูล Resume ได้"];
-            [self finish:nil digest:nil error:error];
-        }
+            } else {
+                self.running = NO;
+                self.paused = NO;
+                self.task = nil;
+                NSError *error = writeError ?: [self error:11 text:@"เซิร์ฟเวอร์ไม่รองรับการพักดาวน์โหลด หรือไม่สามารถบันทึกข้อมูล Resume ได้"];
+                [self finish:nil digest:nil error:error];
+            }
+        });
     }];
 }
 
