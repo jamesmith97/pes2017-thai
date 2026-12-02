@@ -95,8 +95,12 @@ jobs:
               -b "accountToken=$GOFILE_ACCOUNT_TOKEN" \
               -o audit/game.iso "$DOWNLOAD_URL"
           elif [[ "$GAME_URL" == *drive.google.com* ]]; then
-            python3 -m pip install --user --disable-pip-version-check 'gdown==5.2.0'
-            "$HOME/.local/bin/gdown" --fuzzy "$GAME_URL" -O audit/game.iso
+            # Ubuntu 24.04 marks the system Python as externally managed
+            # (PEP 668); install gdown in an isolated venv instead of --user.
+            python3 -m venv .audit-venv
+            .audit-venv/bin/python -m pip install \
+              --disable-pip-version-check --quiet 'gdown==5.2.0'
+            .audit-venv/bin/gdown --fuzzy "$GAME_URL" -O audit/game.iso
           else
             curl -fL --retry 4 --retry-all-errors --connect-timeout 30 \
               -o audit/game.iso "$GAME_URL"
