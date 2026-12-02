@@ -15,11 +15,15 @@ if [ ! -d MoltenVK-release ]; then
         gh release download --repo KhronosGroup/MoltenVK --pattern 'MoltenVK-ios.tar' --dir MoltenVK-release 2>/dev/null ||
         gh release download --repo KhronosGroup/MoltenVK --pattern 'MoltenVK-all.tar' --dir MoltenVK-release
     else
-        urls=$(curl -fsSL --retry 3 https://api.github.com/repos/KhronosGroup/MoltenVK/releases/latest |
+        api_headers=()
+        if [ -n "${GITHUB_TOKEN:-}" ]; then
+            api_headers=(-H "Authorization: Bearer $GITHUB_TOKEN")
+        fi
+        urls=$(curl --fail --show-error --location --silent --retry 8 --retry-all-errors --retry-delay 5 --connect-timeout 30 --max-time 180 "${api_headers[@]}" -H "Accept: application/vnd.github+json" https://api.github.com/repos/KhronosGroup/MoltenVK/releases/latest |
                python3 -c 'import json,sys; [print(a["browser_download_url"]) for a in json.load(sys.stdin)["assets"]]')
         url=$(printf '%s\n' "$urls" | grep '/MoltenVK-ios.tar$' | head -1 || true)
         [ -n "$url" ] || url=$(printf '%s\n' "$urls" | grep '/MoltenVK-all.tar$' | head -1)
-        curl -fsSL --retry 3 -o "MoltenVK-release/$(basename "$url")" "$url"
+        curl --fail --show-error --location --silent --retry 8 --retry-all-errors --retry-delay 5 --connect-timeout 30 --max-time 900 -o "MoltenVK-release/$(basename "$url")" "$url"
     fi
     (cd MoltenVK-release && for t in *.tar; do tar -xf "$t"; done)
 fi
