@@ -481,7 +481,7 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLReques
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
             BOOL safe = [self isSafeHTTPSURL:nextURL];
             dispatch_async(dispatch_get_main_queue(), ^{
-                if (generation != self.generation || !self.completionBlock) return;
+                if (generation != self.generation || downloadTask != self.task) return;
                 if (!safe) { [self finish:nil digest:nil error:[self error:16 text:@"ลิงก์ไฟล์ปลายทางไม่ปลอดภัยหรือไม่ใช่ HTTPS"]]; return; }
                 self.lastSampleTime = CFAbsoluteTimeGetCurrent(); self.lastSampleBytes = 0;
                 self.task = [self.session downloadTaskWithURL:nextURL];
