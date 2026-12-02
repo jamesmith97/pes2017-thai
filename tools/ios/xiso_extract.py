@@ -18,40 +18,65 @@ import sys
 
 SECTOR = 2048
 MAGIC = b"MICROSOFT*XBOX*MEDIA"
-PARTITIONS = [0, 0xFD90000, 0x2080000, 0x18300000]   # XISO, XGD2, XGD3, XGD1
+PARTITIONS = [0, 0xFD90000, 0x2080000, 0x18300000, 0x18310000]
 
 
 def find_partition(f):
+    image_size = __import__("os").fstat(f.fileno()).st_size
     for base in PARTITIONS:
-        f.seek(base + 32 * SECTOR)
-        head = f.read(28)
-        if head[:20] == MAGIC:
-            root_sector, root_size = struct.unpack_from("<II", head, 20)
-            return base, root_sector, root_size
+        descriptor_at = base + 32 * SECTOR
+        if descriptor_at + SECTOR > image_size:
+            continue
+        f.seek(descriptor_at)
+        vd = f.read(SECTOR)
+        if len(vd) != SECTOR or vd[:20] != MAGIC or vd[-20:] != MAGIC:
+            continue
+        root_sector, root_size = struct.unpack_from("<II", vd, 0x14)
+        root_at = base + root_sector * SECTOR
+        if root_size == 0 or root_size > 32 * 1024 * 1024:
+            continue
+        if root_at > image_size or root_size > image_size - root_at:
+            continue
+        return base, root_sector, root_size
     return None
 
 
 def find_entry(f, base, sector, size, wanted):
-    """Walks one directory's tree for `wanted` (case-insensitive)."""
+    """Walk one XDVDFS directory B-tree and find a named entry."""
+    if size == 0 or size > 32 * 1024 * 1024:
+        raise RuntimeError("invalid XDVDFS directory size")
     f.seek(base + sector * SECTOR)
     table = f.read(size)
+    if len(table) != size:
+        raise RuntimeError("XDVDFS directory is truncated")
+
     seen = set()
     stack = [0]
     while stack:
-        offset = stack.pop()
-        if offset in seen or offset + 14 > len(table):
-            continue
-        seen.add(offset)
-        left, right, start, length, attributes, name_length = struct.unpack_from("<HHIIBB", table, offset)
-        if left == 0xFFFF and right == 0xFFFF:
-            continue                                      # padding
-        name = table[offset + 14: offset + 14 + name_length].decode("latin-1")
+        index = stack.pop()
+        # B-tree pointers are four-byte units. 0xFFFF is the no-child marker;
+        # entries with two 0xFFFF children are valid leaves, not padding.
+        if len(table) < 14 or index > (len(table) - 14) // 4:
+            raise RuntimeError("XDVDFS directory contains an out-of-range B-tree pointer")
+        if index in seen:
+            raise RuntimeError("XDVDFS directory contains a cyclic or duplicate B-tree entry")
+        seen.add(index)
+        offset = index * 4
+        left, right, start, length, attributes, name_length = struct.unpack_from(
+            "<HHIIBB", table, offset
+        )
+        if offset + 14 + name_length > len(table):
+            raise RuntimeError("XDVDFS directory entry name exceeds its directory")
+        raw_name = table[offset + 14: offset + 14 + name_length]
+        name = raw_name.decode("latin-1")
+        if not name or name in (".", "..") or "/" in name or "\\" in name or "\0" in name:
+            raise RuntimeError("XDVDFS directory contains an invalid entry name")
         if name.lower() == wanted.lower():
             return start, length, attributes
-        if left:
-            stack.append(left * 4)
-        if right:
-            stack.append(right * 4)
+        if left != 0xFFFF:
+            stack.append(left)
+        if right != 0xFFFF:
+            stack.append(right)
     return None
 
 
@@ -74,7 +99,15 @@ def main():
             is_directory = bool(attributes & 0x10)
             if i < len(parts) - 1 and not is_directory:
                 sys.exit(f"{part} is not a folder")
-        f.seek(base + sector * SECTOR)
+            if i == len(parts) - 1 and is_directory:
+                sys.exit(f"{part} is a folder, not a file")
+        if size == 0:
+            sys.exit(f"{path} is empty")
+        file_start = base + sector * SECTOR
+        image_size = __import__("os").fstat(f.fileno()).st_size
+        if file_start > image_size or size > image_size - file_start:
+            sys.exit(f"{path} extends beyond the disc image")
+        f.seek(file_start)
         remaining = size
         with open(out, "wb") as o:
             while remaining:
