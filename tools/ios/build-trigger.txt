@@ -1,1 +1,1 @@
-Build trigger: retry after adding explicit WidgetKit Info.plist path.
+Build trigger: retry after fixing framework bundle include root for Swift header.
