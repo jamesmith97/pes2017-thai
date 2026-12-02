@@ -318,33 +318,9 @@ namespace
                                @"finder": @NO, @"auto_labels": @YES, @"dynamic_res": @NO, @"crowd": @YES, @"quality_preset": @"medium",
                                @"ring_always": @YES, @"stick_fixed": @NO, @"my_team": @"home", @"button_type": @"type1" }];
 
-        // Quality presets map to existing renderer switches; they do not invent unsupported features.
-        NSString* preset = [d stringForKey:@"quality_preset"] ?: @"medium";
-        if ([preset isEqualToString:@"low"]) {
-            [d setObject:@"performance" forKey:@"resolution"];
-            [d setObject:@"off" forKey:@"aa_level"];
-            [d setBool:YES forKey:@"dynamic_res"];
-            [d setBool:NO forKey:@"crowd"];
-            [d setObject:@"4" forKey:@"aniso"];
-            [d setBool:YES forKey:@"astc"];
-            [d setObject:@"30" forKey:@"framerate"];
-        } else if ([preset isEqualToString:@"medium"]) {
-            [d setObject:@"native" forKey:@"resolution"];
-            [d setObject:@"off" forKey:@"aa_level"];
-            [d setBool:YES forKey:@"dynamic_res"];
-            [d setBool:YES forKey:@"crowd"];
-            [d setObject:@"8" forKey:@"aniso"];
-            [d setBool:YES forKey:@"astc"];
-            [d setObject:@"30" forKey:@"framerate"];
-        } else if ([preset isEqualToString:@"high"]) {
-            [d setObject:@"sharp" forKey:@"resolution"];
-            [d setObject:@"on" forKey:@"aa_level"];
-            [d setBool:NO forKey:@"dynamic_res"];
-            [d setBool:YES forKey:@"crowd"];
-            [d setObject:@"16" forKey:@"aniso"];
-            [d setBool:YES forKey:@"astc"];
-            [d setObject:@"60" forKey:@"framerate"];
-        }
+        // Individual Settings.bundle controls are authoritative. Do not apply a
+        // hidden quality_preset here: Root.plist exposes per-setting controls,
+        // and rewriting them at every launch silently discards the player's choices.
 
         NSString* resolution = [d stringForKey:@"resolution"] ?: @"native";
         // HD (PES17_SCALE=2) left the Settings page: on the A16 it ran at about
