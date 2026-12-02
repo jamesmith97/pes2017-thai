@@ -48,7 +48,7 @@ jobs:
 
       - name: Install build tools
         run: |
-          brew install ninja ccache zstd
+          brew install ninja ccache zstd xcodegen
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
 
