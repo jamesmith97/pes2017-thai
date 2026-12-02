@@ -1013,9 +1013,12 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     // matching the requested blue-marked location and avoiding the progress bar.
     const CGFloat playW = MIN(190.0 * scale, usableW * 0.30);
     const CGFloat playH = 46.0 * scale;
+    // Keep PLAY inside the panel even on the shortest landscape layouts.
+    // The former fixed offset could place its top above the panel on compact phones.
+    const CGFloat playY = MAX(8.0 * scale, MIN(panelH - playH - 8.0 * scale,
+                                               panelH - 136.0 * scale));
     _playButton.frame = CGRectMake(usableW - playW - 18.0 * scale,
-                                   panelH - 136.0 * scale,
-                                   playW, playH);
+                                   playY, playW, playH);
     [_downloadPanel bringSubviewToFront:_playButton];
 
     const CGFloat pad = (compact ? 9.0 : 13.0) * scale;
