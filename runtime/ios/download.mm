@@ -37,7 +37,7 @@ static NSURL *PESResumeDataURL(void) {
     return [directory URLByAppendingPathComponent:@"download.resume"];
 }
 
-@interface PESDownloadManager () <NSURLSessionDownloadDelegate, NSURLSessionTaskDelegate>
+@interface PESDownloadManager () <NSURLSessionDownloadDelegate, NSURLSessionTaskDelegate, UNUserNotificationCenterDelegate>
 @property(nonatomic, strong) NSURLSession *session;
 @property(nonatomic, strong) NSURLSessionDownloadTask *task;
 @property(nonatomic, copy) PESDownloadProgress progressBlock;
@@ -74,8 +74,24 @@ static NSURL *PESResumeDataURL(void) {
     self.downloadIdentifier = [NSUserDefaults.standardUserDefaults stringForKey:PESDownloadIdentifierDefaultsKey];
     self.redirectCount = [[NSUserDefaults.standardUserDefaults objectForKey:PESRedirectCountKey(self.downloadIdentifier)] unsignedIntegerValue];
     self.visitedRedirectURLs = [NSMutableSet setWithArray:[NSUserDefaults.standardUserDefaults stringArrayForKey:PESRedirectURLsKey(self.downloadIdentifier)] ?: @[]];
+    // Foreground notifications are suppressed by iOS unless the app provides
+    // a willPresent delegate. Keep the same status banners visible while the
+    // launcher is open as they are when it is backgrounded.
+    UNUserNotificationCenter.currentNotificationCenter.delegate = self;
     [self createBackgroundSession];
     return self;
+}
+
+- (void)userNotificationCenter:(UNUserNotificationCenter*)center
+       willPresentNotification:(UNNotification*)notification
+         withCompletionHandler:(void (^)(UNNotificationPresentationOptions options))completionHandler
+{
+    if (@available(iOS 14.0, *)) {
+        completionHandler(UNNotificationPresentationOptionBanner | UNNotificationPresentationOptionList |
+                          UNNotificationPresentationOptionSound);
+    } else {
+        completionHandler(UNNotificationPresentationOptionAlert | UNNotificationPresentationOptionSound);
+    }
 }
 
 - (void)postDownloadNotificationWithTitle:(NSString *)title body:(NSString *)body ongoing:(BOOL)ongoing {
