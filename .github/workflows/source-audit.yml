@@ -49,7 +49,7 @@ jobs:
           test -f "$file"
           grep -Fq "runs-on: macos-15" "$file"
           grep -Fq "xcodegen generate --spec project.yml" "$file"
-          grep -Fq "-scheme PESDownloadActivity" "$file"
+          grep -Fq -- "-scheme PESDownloadActivity" "$file"
           grep -Fq "CODE_SIGNING_ALLOWED=NO" "$file"
           echo "PASS: prerequisite workflow is present and scoped to unsigned iOS framework/extension compilation."
 
