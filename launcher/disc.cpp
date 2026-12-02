@@ -1,6 +1,7 @@
 #include "disc.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstdio>
 #include <cstring>
@@ -54,6 +55,7 @@ namespace
                 error = "the Xbox 360 volume descriptor is incomplete or corrupt";
                 return false;
             }
+            std::copy(volume, volume + kSector, volume_.begin());
             const uint32_t rootSector = Le32(volume + 0x14), rootSize = Le32(volume + 0x18);
             const uint64_t rootOffset = base_ + uint64_t(rootSector) * kSector;
             if (rootSize == 0 || rootSize > 32 * 1024 * 1024 ||
@@ -96,51 +98,75 @@ namespace
             return size_t(file_.gcount()) == size;
         }
 
-        // XDVDFS left/right values are child offsets in 4-byte units.
-        // 0xFFFF means "no child", not "unused entry": leaf entries still
-        // contain valid files and must be processed.
-        void Walk(const std::vector<uint8_t>& dir)
+        // XDVDFS directory entries form independent B-trees. Walk nested
+        // directories while bounding recursion, visited sectors and all ranges.
+        void WalkDirectory(uint32_t sector, uint32_t size, const std::string& prefix, unsigned depth)
         {
-            // A directory tree is attacker-controlled image data. Use constant-
-            // time membership checks so a large but valid tree does not turn
-            // duplicate/cyclic pointers into quadratic parser work.
+            constexpr unsigned kMaximumDirectoryDepth = 32;
+            constexpr size_t kMaximumPathLength = 4096;
+            constexpr uint32_t kMaximumDirectorySize = 32 * 1024 * 1024;
+            if (depth > kMaximumDirectoryDepth || size == 0 || size > kMaximumDirectorySize)
+                return;
+            if (!visitedDirectories_.insert(sector).second) return;
+
+            const uint64_t directoryOffset = base_ + uint64_t(sector) * kSector;
+            if (directoryOffset > imageSize_ || size > imageSize_ - directoryOffset) return;
+            std::vector<uint8_t> dir(size);
+            if (!ReadAt(directoryOffset, dir.data(), dir.size())) return;
+
             std::vector<uint32_t> pending{ 0 };
             std::unordered_set<uint32_t> seen;
             while (!pending.empty())
             {
-                const uint32_t at = pending.back() * 4;
+                const uint32_t entryOffset = pending.back() * 4;
                 pending.pop_back();
-                if (at > dir.size() || dir.size() - at < 14 || !seen.insert(at).second) continue;
-                const uint8_t* e = dir.data() + at;
-                const uint8_t attributes = e[12], length = e[13];
-                if (size_t(length) > dir.size() - at - 14) continue;
+                if (entryOffset > dir.size() || dir.size() - entryOffset < 14 ||
+                    !seen.insert(entryOffset).second) continue;
 
+                const uint8_t* e = dir.data() + entryOffset;
+                const uint8_t attributes = e[12], length = e[13];
+                if (size_t(length) > dir.size() - entryOffset - 14) continue;
                 const uint16_t left = Le16(e), right = Le16(e + 2);
                 if (left != 0xFFFF) pending.push_back(left);
                 if (right != 0xFFFF) pending.push_back(right);
 
-                if (attributes & 0x10) continue;   // directory entries are not files
-
                 std::string name(reinterpret_cast<const char*>(e + 14), length);
                 if (name.empty() || name == "." || name == ".." ||
-                    name.find('/') != std::string::npos || name.find('\\') != std::string::npos)
+                    name.find('/') != std::string::npos || name.find('\\\\') != std::string::npos ||
+                    name.find('\\0') != std::string::npos) continue;
+
+                const std::string fullName = prefix.empty() ? name : prefix + "/" + name;
+                if (fullName.size() > kMaximumPathLength) continue;
+                const uint32_t startSector = Le32(e + 4);
+                const uint32_t entrySize = Le32(e + 8);
+                if (attributes & 0x10)
+                {
+                    WalkDirectory(startSector, entrySize, fullName, depth + 1);
                     continue;
-
-                const uint64_t fileOffset = base_ + uint64_t(Le32(e + 4)) * kSector;
-                const uint32_t fileSize = Le32(e + 8);
-                if (fileOffset > imageSize_ || fileSize > imageSize_ - fileOffset) continue;
-
-                files_.push_back({ name, fileSize, fileOffset });
+                }
+                const uint64_t fileOffset = base_ + uint64_t(startSector) * kSector;
+                if (fileOffset > imageSize_ || entrySize > imageSize_ - fileOffset) continue;
+                files_.push_back({ fullName, entrySize, fileOffset });
             }
+        }
+
+        void Walk(const std::vector<uint8_t>&)
+        {
+            visitedDirectories_.clear();
+            WalkDirectory(Le32(volume_.data() + 0x14),
+                          Le32(volume_.data() + 0x18), "", 0);
         }
 
         std::ifstream file_;
         uint64_t base_ = 0;
         uint64_t imageSize_ = 0;
         std::vector<File> files_;
+        std::array<uint8_t, kSector> volume_{};
+        std::unordered_set<uint32_t> visitedDirectories_;
     };
 
-    // A disc already extracted: the files at the top of the folder.
+    // An extracted disc: recursively index regular files without following
+    // symlinks, retaining each path relative to the selected disc root.
     class Folder final : public install::Source
     {
     public:
@@ -148,9 +174,25 @@ namespace
         {
             root_ = path;
             std::error_code ec;
-            for (const auto& entry : fs::directory_iterator(path, ec))
-                if (entry.is_regular_file(ec))
-                    files_.push_back({ Utf8(entry.path().filename()), entry.file_size(ec), 0 });
+            fs::recursive_directory_iterator it(path, fs::directory_options::skip_permission_denied, ec), end;
+            for (; !ec && it != end; it.increment(ec))
+            {
+                const auto status = it->symlink_status(ec);
+                if (ec) break;
+                if (fs::is_symlink(status))
+                {
+                    if (it->is_directory(ec)) it.disable_recursion_pending();
+                    continue;
+                }
+                if (!fs::is_regular_file(status)) continue;
+                const auto relative = fs::relative(it->path(), root_, ec);
+                if (ec) break;
+                const auto utf8 = relative.generic_u8string();
+                std::string name(utf8.begin(), utf8.end());
+                const uint64_t size = it->file_size(ec);
+                if (ec) break;
+                files_.push_back({ std::move(name), size, 0 });
+            }
             if (ec || files_.empty()) { error = "cannot read the folder " + Utf8(path); return false; }
             return true;
         }
