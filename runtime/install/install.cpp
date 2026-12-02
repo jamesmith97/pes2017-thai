@@ -392,14 +392,9 @@ namespace
             }
             const fs::path to = folder / install::FromUtf8(file->name);
             std::error_code directoryError;
-            fs::create_directories(to.parent_path(), directoryError);
-            if (directoryError)
-            {
-                error = "Cannot create directory for " + file->name + ": " + directoryError.message();
-                return false;
-            }
-            // Existing symlinks inside the destination must not redirect a
-            // nested install outside the selected game folder.
+            // Check the resolved destination before creating anything: creating
+            // parent directories first could follow an existing symlink and
+            // create directories outside the selected game folder.
             const fs::path canonicalRoot = fs::weakly_canonical(folder, directoryError);
             if (directoryError)
             {
@@ -419,6 +414,13 @@ namespace
                 error = "The destination for " + file->name + " resolves outside the game folder.";
                 return false;
             }
+            fs::create_directories(to.parent_path(), directoryError);
+            if (directoryError)
+            {
+                error = "Cannot create directory for " + file->name + ": " + directoryError.message();
+                return false;
+            }
+
             fs::path partial = to;
             partial += ".part";
 
