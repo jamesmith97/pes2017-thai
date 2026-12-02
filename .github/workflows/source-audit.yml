@@ -1,0 +1,102 @@
+name: PES2017 source audit
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 1 * * 1" # Every Monday at 08:17 Asia/Bangkok
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pes2017-source-audit
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    name: Audit iOS launcher source (no IPA build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Inspect required implementation points
+        shell: bash
+        run: |
+          set -u
+          report="$GITHUB_WORKSPACE/source-audit.md"
+          download="runtime/ios/download.mm"
+          app="runtime/ios/app.mm"
+          workflow=".github/workflows/ios.yml"
+
+          {
+            echo "# PES2017 source audit"
+            echo
+            echo "- Commit: $GITHUB_SHA"
+            echo "- Branch: $GITHUB_REF_NAME"
+            echo "- Mode: source inspection only; no IPA build"
+            echo
+            echo "| Check | Result | Evidence |"
+            echo "|---|---|---|"
+          } > "$report"
+
+          check_file() {
+            local label="$1" file="$2"
+            if [ -f "$file" ]; then
+              echo "| $label | PASS | `$file` exists |" >> "$report"
+            else
+              echo "| $label | FAIL | `$file` missing |" >> "$report"
+            fi
+          }
+
+          check_file "Download manager source" "$download"
+          check_file "Launcher source" "$app"
+          check_file "IPA workflow source" "$workflow"
+
+          if [ -f "$download" ]; then
+            if grep -q "backgroundSessionConfigurationWithIdentifier" "$download"; then
+              echo "| Background URLSession | PASS | Background session identifier found |" >> "$report"
+            else
+              echo "| Background URLSession | ACTION REQUIRED | No background session configuration found |" >> "$report"
+            fi
+
+            if grep -q "defaultSessionConfiguration" "$download"; then
+              echo "| Foreground-only session API | ACTION REQUIRED | defaultSessionConfiguration is present |" >> "$report"
+            else
+              echo "| Foreground-only session API | PASS | No defaultSessionConfiguration marker |" >> "$report"
+            fi
+
+            for marker in "pause" "resume" "cancel"; do
+              if grep -qi "$marker" "$download"; then
+                echo "| Download control: $marker | PASS | Marker found in download manager |" >> "$report"
+              else
+                echo "| Download control: $marker | ACTION REQUIRED | Marker not found |" >> "$report"
+              fi
+            done
+          fi
+
+          if [ -f "$workflow" ]; then
+            if grep -Eq '^[[:space:]]+push:' "$workflow"; then
+              echo "| IPA auto-build trigger | ACTION REQUIRED | push trigger found; inspect workflow before source pushes |" >> "$report"
+            else
+              echo "| IPA auto-build trigger | PASS | No push trigger detected; workflow should be manually dispatched |" >> "$report"
+            fi
+          fi
+
+          {
+            echo
+            echo "## Interpretation"
+            echo
+            echo "This audit reads source files only. It does not modify source, compile, package, sign, or upload an IPA."
+            echo "A PASS means only that a source marker was found; it is not proof of runtime behavior on an iPhone."
+          } >> "$report"
+
+          cat "$report"
+
+      - name: Save audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: PES2017-source-audit
+          path: source-audit.md
+          retention-days: 14
