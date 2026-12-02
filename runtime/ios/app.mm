@@ -110,23 +110,45 @@ namespace
         g_installText = text;
     }
 
-    // A disc image the player copied in: Documents or Documents/game, any name.
+    // Prefer the explicitly selected image, then the newest launcher download.
+    // If no launcher download exists, use the newest manually imported ISO/XISO.
+    // Directory enumeration order is unspecified, so never return the first match.
     std::string FindDiscImage()
     {
         if (!g_selectedDiscImage.empty() && access(g_selectedDiscImage.c_str(), F_OK) == 0)
             return g_selectedDiscImage;
+
+        NSFileManager* fm = NSFileManager.defaultManager;
+        NSString* bestPath = nil;
+        NSDate* bestDate = nil;
+        BOOL bestIsLauncherDownload = NO;
         for (const std::string& folder : { g_paths.external, g_gameFolder })
         {
-            NSArray<NSString*>* names = [[NSFileManager defaultManager]
-                contentsOfDirectoryAtPath:[NSString stringWithUTF8String:folder.c_str()] error:nil];
+            NSString* folderPath = [NSString stringWithUTF8String:folder.c_str()];
+            NSArray<NSString*>* names = [fm contentsOfDirectoryAtPath:folderPath error:nil];
             for (NSString* name in names)
             {
                 NSString* lower = name.lowercaseString;
-                if ([lower hasSuffix:@".iso"] || [lower hasSuffix:@".xiso"])
-                    return folder + "/" + name.UTF8String;
+                if (![lower hasSuffix:@".iso"] && ![lower hasSuffix:@".xiso"])
+                    continue;
+
+                NSString* candidate = [folderPath stringByAppendingPathComponent:name];
+                NSDictionary* attributes = [fm attributesOfItemAtPath:candidate error:nil];
+                if (![attributes[NSFileType] isEqualToString:NSFileTypeRegular])
+                    continue;
+                NSDate* modified = attributes[NSFileModificationDate] ?: [NSDate dateWithTimeIntervalSince1970:0];
+                BOOL isLauncherDownload = [name hasPrefix:@"PES2017-"] && [lower hasSuffix:@".iso"];
+                if (!bestPath ||
+                    (isLauncherDownload && !bestIsLauncherDownload) ||
+                    (isLauncherDownload == bestIsLauncherDownload && [modified compare:bestDate] == NSOrderedDescending))
+                {
+                    bestPath = candidate;
+                    bestDate = modified;
+                    bestIsLauncherDownload = isLauncherDownload;
+                }
             }
         }
-        return {};
+        return bestPath ? std::string(bestPath.fileSystemRepresentation) : std::string();
     }
 
     // An XEX alone is not an installed game. The launcher must not offer
