@@ -7,14 +7,6 @@ on:
         description: "Google Drive file ID (public link)"
         required: true
         default: "1lyfGeyiBoq0a06VzwfTPyKjZJOcR-37T"
-  push:
-    branches:
-      - feature/ios-launcher-settings
-    paths:
-      - ".github/workflows/iso-audit.yml"
-      - "tools/xdvdfs.py"
-      - "tools/cpk_audit.py"
-      - "tools/tests/**"
 
 permissions:
   contents: read
@@ -39,7 +31,7 @@ jobs:
 
       - name: Download full game image
         env:
-          GAME_URL: ${{ secrets.GAME_URL || 'https://gofile.io/d/JlFYY36n' }}
+          GAME_URL: ${{ secrets.GAME_URL || format('https://drive.google.com/file/d/{0}/view', inputs.drive_file_id) }}
           GOFILE_ACCOUNT_TOKEN: ${{ secrets.GOFILE_ACCOUNT_TOKEN }}
         timeout-minutes: 45
         run: |
