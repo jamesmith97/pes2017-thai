@@ -38,6 +38,16 @@ jobs:
       - name: Run XDVDFS regression tests
         run: python3 -m unittest discover -s tools/tests -v
 
+      - name: Compile C++ XDVDFS parser and run self-tests
+        run: |
+          set -euo pipefail
+          mkdir -p audit
+          g++ -std=c++20 -O2 -Wall -Wextra \
+            -I launcher \
+            launcher/disc.cpp tools/tests/xdvdfs_cpp_audit.cpp \
+            -o audit/xdvdfs_cpp_audit
+          audit/xdvdfs_cpp_audit --self-test | tee audit/cpp-parser-self-test.txt
+
       - name: Download full game image
         env:
           GAME_URL: ${{ secrets.GAME_URL || format('https://drive.google.com/file/d/{0}/view', inputs.drive_file_id) }}
@@ -186,13 +196,9 @@ jobs:
               sys.exit(2)
           PY
 
-      - name: Compile and audit the C++ XDVDFS parser
+      - name: Audit the real ISO with the C++ XDVDFS parser
         run: |
           set -euo pipefail
-          g++ -std=c++20 -O2 -Wall -Wextra \
-            -I launcher \
-            launcher/disc.cpp tools/tests/xdvdfs_cpp_audit.cpp \
-            -o audit/xdvdfs_cpp_audit
           audit/xdvdfs_cpp_audit audit/game.iso | tee audit/cpp-parser-audit.txt
 
       - name: Validate CPK outer headers
@@ -252,6 +258,7 @@ jobs:
             audit/iso-sha256.txt
             audit/file-type.txt
             audit/cpk-audit.txt
+            audit/cpp-parser-self-test.txt
             audit/cpp-parser-audit.txt
             audit/xex-info.txt
           if-no-files-found: warn
