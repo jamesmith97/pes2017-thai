@@ -55,8 +55,6 @@ class XdvdfsPointerTests(unittest.TestCase):
         self.temp.cleanup()
 
     def test_zero_child_pointers_do_not_revisit_root(self):
-        with XDvdFs(str(self.image)) as_unused if False else open(self.image, "rb"):
-            pass
         fs = XDvdFs(str(self.image))
         try:
             entries = list(fs.walk())
