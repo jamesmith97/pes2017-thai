@@ -200,7 +200,7 @@ jobs:
 
           compile_workflow=".github/workflows/ios-compile-check.yml"
           if grep -Fq -- '-DPES_LIVE_ACTIVITY_FRAMEWORK_DIR="$PES_LIVE_ACTIVITY_FRAMEWORK_DIR"' "$compile_workflow" && \
-             grep -Fq 'PES_LIVE_ACTIVITY_FRAMEWORK_DIR must be built before configuring the app' "$ios_cmake"; then
+             grep -Fq 'PESLiveActivity.framework must be built before configuring the app' "cmake/ios.cmake"; then
             echo "| iOS CMake Live Activity dependency | PASS | Compile-check workflow passes the required framework directory to CMake |" >> "$report"
           else
             echo "| iOS CMake Live Activity dependency | FAIL | Compile workflow must pass PES_LIVE_ACTIVITY_FRAMEWORK_DIR to cmake/ios.cmake |" >> "$report"
