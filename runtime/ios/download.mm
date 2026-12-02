@@ -54,6 +54,8 @@ static NSURL *PESResumeDataURL(void) {
 @property(nonatomic, copy) NSString *downloadIdentifier;
 @property(nonatomic) NSUInteger redirectCount;
 @property(nonatomic, strong) NSMutableSet<NSString *> *visitedRedirectURLs;
+@property(nonatomic, copy) NSDictionary<NSString *, NSString *> *requestHeaders;
+@property(nonatomic, copy) NSString *initialRequestHost;
 @property(nonatomic) CFAbsoluteTime lastNotificationUpdate;
 @property(nonatomic) NSInteger lastNotificationPercent;
 @end
@@ -329,6 +331,8 @@ static NSURL *PESResumeDataURL(void) {
     self.downloadIdentifier = NSUUID.UUID.UUIDString;
     self.redirectCount = 0;
     self.visitedRedirectURLs = [NSMutableSet setWithObject:url.absoluteString ?: @""];
+    self.requestHeaders = [headers copy] ?: @{};
+    self.initialRequestHost = url.host.lowercaseString ?: @"";
     [NSUserDefaults.standardUserDefaults setObject:self.downloadIdentifier forKey:PESDownloadIdentifierDefaultsKey];
     [NSUserDefaults.standardUserDefaults setInteger:0 forKey:PESRedirectCountKey(self.downloadIdentifier)];
     [NSUserDefaults.standardUserDefaults setObject:self.visitedRedirectURLs.allObjects forKey:PESRedirectURLsKey(self.downloadIdentifier)];
@@ -468,6 +472,8 @@ static NSURL *PESResumeDataURL(void) {
     [NSUserDefaults.standardUserDefaults removeObjectForKey:PESRedirectCountKey(self.downloadIdentifier)];
     [NSUserDefaults.standardUserDefaults removeObjectForKey:PESRedirectURLsKey(self.downloadIdentifier)];
     self.downloadIdentifier = nil;
+    self.requestHeaders = nil;
+    self.initialRequestHost = nil;
     [NSUserDefaults.standardUserDefaults removeObjectForKey:PESDownloadIdentifierDefaultsKey];
     self.redirectCount = 0;
     [self.visitedRedirectURLs removeAllObjects];
@@ -638,7 +644,19 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLReques
                 if (generation != self.generation || downloadTask != self.task) return;
                 if (!safe) { [self finish:nil digest:nil error:[self error:16 text:@"ลิงก์ไฟล์ปลายทางไม่ปลอดภัยหรือไม่ใช่ HTTPS"]]; return; }
                 self.lastSampleTime = CFAbsoluteTimeGetCurrent(); self.lastSampleBytes = 0;
-                self.task = [self.session downloadTaskWithURL:nextURL];
+                NSMutableURLRequest *nextRequest = [NSMutableURLRequest requestWithURL:nextURL cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:60];
+                NSString *nextHost = nextURL.host.lowercaseString ?: @"";
+                BOOL sameOriginHost = self.initialRequestHost.length && [nextHost isEqualToString:self.initialRequestHost];
+                [self.requestHeaders enumerateKeysAndObjectsUsingBlock:^(NSString *key, NSString *value, BOOL *stop) {
+                    NSString *lowerKey = key.lowercaseString;
+                    if (!key.length || !value.length || [lowerKey isEqualToString:@"host"] ||
+                        [lowerKey isEqualToString:@"content-length"] ||
+                        (!sameOriginHost && ([lowerKey isEqualToString:@"cookie"] || [lowerKey isEqualToString:@"authorization"]))) return;
+                    [nextRequest setValue:value forHTTPHeaderField:key];
+                }];
+                if (downloadTask.response.URL.absoluteString.length)
+                    [nextRequest setValue:downloadTask.response.URL.absoluteString forHTTPHeaderField:@"Referer"];
+                self.task = [self.session downloadTaskWithRequest:nextRequest];
                 self.task.taskDescription = PESDownloadTaskTag(self.downloadIdentifier);
                 [self.task resume];
             });
