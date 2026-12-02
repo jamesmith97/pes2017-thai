@@ -1,1 +1,1 @@
-Build trigger: retry after fixing framework bundle include root for Swift header.
+Build trigger: retry after switching to direct generated Swift header include.
