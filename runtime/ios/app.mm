@@ -1732,6 +1732,18 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     });
 }
 
+- (void)documentPickerWasCancelled:(UIDocumentPickerViewController*)controller
+{
+    // Reset the MOD-picker mode on cancellation. Otherwise the next ISO
+    // selection is incorrectly routed through the MOD import branch.
+    if (_pickingMods) {
+        _pickingMods = false;
+        _status.text = @"ยกเลิกการเลือกไฟล์ MOD แล้ว";
+        _status.hidden = NO;
+        [_game bringSubviewToFront:_status];
+    }
+}
+
 - (void)startWhenFilesAreThere
 {
     // Do not auto-install an older image or replace launcher state while a
