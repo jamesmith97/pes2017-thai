@@ -79,9 +79,9 @@ static NSURL *PESResumeDataURL(void) {
             strongSelf.running = strongSelf.task.state == NSURLSessionTaskStateRunning;
             strongSelf.paused = strongSelf.task.state == NSURLSessionTaskStateSuspended;
             [NSNotificationCenter.defaultCenter postNotificationName:PESDownloadStateDidChangeNotification
-                object:strongSelf userInfo:@{@ "restored": @YES,
-                                             @ "running": @(strongSelf.running),
-                                             @ "paused": @(strongSelf.paused)}];
+                object:strongSelf userInfo:@{@"restored": @YES,
+                                             @"running": @(strongSelf.running),
+                                             @"paused": @(strongSelf.paused)}];
         });
     }];
 }
@@ -235,7 +235,7 @@ static NSURL *PESResumeDataURL(void) {
         self.paused = NO;
         [self.task resume];
         [NSNotificationCenter.defaultCenter postNotificationName:PESDownloadStateDidChangeNotification
-            object:self userInfo:@{@ "paused": @NO, @ "running": @YES}];
+            object:self userInfo:@{@"paused": @NO, @"running": @YES}];
         return;
     }
     NSURL *resumeURL = PESResumeDataURL();
