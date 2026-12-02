@@ -362,9 +362,8 @@ jobs:
             --target-device iphone \
             --target-device ipad \
             --app-icon AppIcon \
-            --output-partial-info-plist ../icon-partial.plist >/dev/null \
-            && echo "Icon catalog built" \
-            || echo "::warning::actool could not build icon catalog"
+            --output-partial-info-plist ../icon-partial.plist >/dev/null
+          echo "Icon catalog built"
 
           rm -rf "$app/Settings.bundle"
           cp -R cmake/ios/Settings.bundle "$app/"
