@@ -1,7 +1,7 @@
 #import "download.h"
 #import "../install/crypto.h"
 #import <UserNotifications/UserNotifications.h>
-#import <PESLiveActivity/PESLiveActivity-Swift.h>
+#import "PESLiveActivity-Swift.h"
 
 #include <sys/stat.h>
 #include <arpa/inet.h>
