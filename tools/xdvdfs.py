@@ -16,8 +16,10 @@ class XDvdFs:
         vd = self.f.read(SECTOR)
         assert vd[:20] == MAGIC and vd[0x7EC:0x800] == MAGIC, "bad volume descriptor"
         self.root_sector, self.root_size = struct.unpack_from("<II", vd, 0x14)
-        if self.base + self.root_sector * SECTOR + self.root_size > self.image_size:
-            raise RuntimeError("Root directory sector range exceeds image size")
+        root_start = self.base + self.root_sector * SECTOR
+        if (self.root_size == 0 or self.root_size > 32 * 1024 * 1024 or
+                root_start > self.image_size or self.root_size > self.image_size - root_start):
+            raise RuntimeError("Root directory sector range exceeds supported image bounds")
         self.visited_dirs = set()
 
     def _find_base(self):
@@ -30,7 +32,7 @@ class XDvdFs:
 
     def _read(self, sector, size):
         start = self.base + sector * SECTOR
-        if start + size > self.image_size:
+        if start > self.image_size or size < 0 or size > self.image_size - start:
             raise ValueError(f"Requested sector range [{start}, {start + size}) exceeds image size {self.image_size}")
         self.f.seek(start)
         return self.f.read(size)
@@ -98,7 +100,7 @@ class XDvdFs:
     def extract(self, sector, size, dest):
         os.makedirs(os.path.dirname(dest) or ".", exist_ok=True)
         start = self.base + sector * SECTOR
-        if start + size > self.image_size:
+        if start > self.image_size or size < 0 or size > self.image_size - start:
             raise ValueError(f"File extraction range [{start}, {start + size}) exceeds image size {self.image_size}")
         self.f.seek(start)
         with open(dest, "wb") as o:
