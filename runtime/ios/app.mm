@@ -1350,10 +1350,10 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     root.axis = UILayoutConstraintAxisVertical; root.spacing = 12; root.translatesAutoresizingMaskIntoConstraints = NO;
     [page.view addSubview:root];
     [NSLayoutConstraint activateConstraints:@[
-        [root.leadingAnchor constraintEqualToAnchor:page.view.leadingAnchor constant:24],
-        [root.trailingAnchor constraintEqualToAnchor:page.view.trailingAnchor constant:-24],
-        [root.topAnchor constraintEqualToAnchor:page.view.topAnchor constant:20],
-        [root.bottomAnchor constraintEqualToAnchor:page.view.bottomAnchor constant:-20]
+        [root.leadingAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.leadingAnchor constant:24],
+        [root.trailingAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.trailingAnchor constant:-24],
+        [root.topAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.topAnchor constant:20],
+        [root.bottomAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.bottomAnchor constant:-20]
     ]];
     UILabel* title = [UILabel new]; title.text = @"การตั้งค่า PES 2017";
     title.font = [UIFont systemFontOfSize:25 weight:UIFontWeightBold]; title.textColor = UIColor.labelColor;
@@ -1485,10 +1485,10 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     root.axis = UILayoutConstraintAxisVertical; root.spacing = 10; root.translatesAutoresizingMaskIntoConstraints = NO;
     [page.view addSubview:root];
     [NSLayoutConstraint activateConstraints:@[
-        [root.leadingAnchor constraintEqualToAnchor:page.view.leadingAnchor constant:22],
-        [root.trailingAnchor constraintEqualToAnchor:page.view.trailingAnchor constant:-22],
-        [root.topAnchor constraintEqualToAnchor:page.view.topAnchor constant:18],
-        [root.bottomAnchor constraintEqualToAnchor:page.view.bottomAnchor constant:-18]
+        [root.leadingAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.leadingAnchor constant:22],
+        [root.trailingAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.trailingAnchor constant:-22],
+        [root.topAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.topAnchor constant:18],
+        [root.bottomAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.bottomAnchor constant:-18]
     ]];
     UIButton* back = [UIButton buttonWithType:UIButtonTypeSystem];
     [back setTitle:@"‹  ตั้งค่า" forState:UIControlStateNormal]; back.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
@@ -1573,10 +1573,10 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     root.axis = UILayoutConstraintAxisVertical; root.spacing = 10; root.translatesAutoresizingMaskIntoConstraints = NO;
     [page.view addSubview:root];
     [NSLayoutConstraint activateConstraints:@[
-        [root.leadingAnchor constraintEqualToAnchor:page.view.leadingAnchor constant:22],
-        [root.trailingAnchor constraintEqualToAnchor:page.view.trailingAnchor constant:-22],
-        [root.topAnchor constraintEqualToAnchor:page.view.topAnchor constant:18],
-        [root.bottomAnchor constraintEqualToAnchor:page.view.bottomAnchor constant:-18]
+        [root.leadingAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.leadingAnchor constant:22],
+        [root.trailingAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.trailingAnchor constant:-22],
+        [root.topAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.topAnchor constant:18],
+        [root.bottomAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.bottomAnchor constant:-18]
     ]];
     UIButton* back = [UIButton buttonWithType:UIButtonTypeSystem];
     [back setTitle:@"‹  กลับไปหมวดเดิม" forState:UIControlStateNormal];
