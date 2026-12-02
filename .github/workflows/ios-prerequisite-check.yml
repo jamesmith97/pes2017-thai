@@ -10,6 +10,8 @@ on:
       - 'runtime/ios/download.mm'
       - 'runtime/ios/network_safety.h'
       - 'tools/tests/ios_network_safety.cpp'
+      - 'cmake/ios.cmake'
+      - '.github/workflows/ios-compile-check.yml'
   workflow_dispatch:
 
 permissions:
@@ -44,6 +46,17 @@ jobs:
             -isysroot "$(xcrun --sdk iphoneos --show-sdk-path)" \
             -Iruntime/ios \
             -fsyntax-only tools/tests/ios_network_safety.cpp
+
+      - name: Verify iOS CMake and packaging prerequisites
+        run: |
+          set -euo pipefail
+          grep -Fq -- '-DPES_LIVE_ACTIVITY_FRAMEWORK_DIR="$PES_LIVE_ACTIVITY_FRAMEWORK_DIR"' .github/workflows/ios-compile-check.yml
+          grep -Fq 'PESLiveActivity.framework must be built before configuring the app' cmake/ios.cmake
+          test -f runtime/ios/21923050-BFD1-418F-9D89-1C07A63062E0.png
+          test -f runtime/ios/pes2017-launcher.jpg
+          grep -Fq 'cp runtime/ios/pes2017-launcher.jpg' .github/workflows/ios.yml
+          grep -Fq 'PES_LIVE_ACTIVITY_EXTENSION' .github/workflows/ios.yml
+          echo "PASS: CMake receives the built framework and all required launcher resources are present."
 
       - name: Generate Xcode project
         working-directory: runtime/ios/liveactivity
