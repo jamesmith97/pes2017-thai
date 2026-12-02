@@ -31,6 +31,16 @@ inline constexpr bool IsNonPublicIPv4Address(uint32_t ip) noexcept {
 // ambiguity when extracting the mapped IPv4 address.
 inline bool IsNonPublicIPv6Address(const in6_addr& address) noexcept {
     const uint8_t* bytes = address.s6_addr;
+
+    // IPv4-mapped IPv6 uses the IPv4 policy, including public IPv4 addresses.
+    if (IN6_IS_ADDR_V4MAPPED(&address)) {
+        const uint32_t ipv4 =
+            (static_cast<uint32_t>(bytes[12]) << 24) |
+            (static_cast<uint32_t>(bytes[13]) << 16) |
+            (static_cast<uint32_t>(bytes[14]) << 8) |
+            static_cast<uint32_t>(bytes[15]);
+        return IsNonPublicIPv4Address(ipv4);
+    }
     if (IN6_IS_ADDR_UNSPECIFIED(&address) ||
         IN6_IS_ADDR_LOOPBACK(&address) ||
         IN6_IS_ADDR_MULTICAST(&address) ||
@@ -47,14 +57,6 @@ inline bool IsNonPublicIPv6Address(const in6_addr& address) noexcept {
         return true;
     }
 
-    if (IN6_IS_ADDR_V4MAPPED(&address)) {
-        const uint32_t ipv4 =
-            (static_cast<uint32_t>(bytes[12]) << 24) |
-            (static_cast<uint32_t>(bytes[13]) << 16) |
-            (static_cast<uint32_t>(bytes[14]) << 8) |
-            static_cast<uint32_t>(bytes[15]);
-        return IsNonPublicIPv4Address(ipv4);
-    }
     return false;
 }
 
