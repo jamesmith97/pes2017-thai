@@ -92,6 +92,23 @@ jobs:
           test -f "$dir/libavcodec/avcodec.c"
           echo "FETCHCONTENT_SOURCE_DIR_FFMPEG_XMA=$dir" >> "$GITHUB_ENV"
 
+      - name: Build Live Activity framework required by iOS CMake
+        run: |
+          cd runtime/ios/liveactivity
+          xcodegen generate --spec project.yml
+          cd "$GITHUB_WORKSPACE"
+          xcodebuild -project runtime/ios/liveactivity/PESLiveActivity.xcodeproj \\
+            -scheme PESDownloadActivity \\
+            -configuration Release \\
+            -sdk iphoneos \\
+            -destination 'generic/platform=iOS' \\
+            -derivedDataPath "$GITHUB_WORKSPACE/build-liveactivity" \\
+            CODE_SIGNING_ALLOWED=NO build
+          products="$GITHUB_WORKSPACE/build-liveactivity/Build/Products/Release-iphoneos"
+          test -d "$products/PESLiveActivity.framework"
+          test -f "$products/PESLiveActivity.framework/Headers/PESLiveActivity-Swift.h"
+          echo "PES_LIVE_ACTIVITY_FRAMEWORK_DIR=$products" >> "$GITHUB_ENV"
+
       - name: Recompile PowerPC game code
         run: |
           GAME="$GITHUB_WORKSPACE/../GAME" RECOMPILE_ONLY=1 ./build.sh
@@ -101,7 +118,7 @@ jobs:
           cmake -S . -B build-ios -G Ninja \
             -DCMAKE_SYSTEM_NAME=iOS \
             -DCMAKE_OSX_ARCHITECTURES=arm64 \
-            -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=16.1 \
             -DCMAKE_OSX_SYSROOT=iphoneos \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG" \
