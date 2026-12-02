@@ -76,13 +76,28 @@ static NSURL *PESResumeDataURL(void) {
         dispatch_async(dispatch_get_main_queue(), ^{
             PESDownloadManager *strongSelf = weakSelf;
             if (!strongSelf || strongSelf.task || downloadTasks.count == 0) return;
-            strongSelf.task = downloadTasks.firstObject;
-            strongSelf.running = strongSelf.task.state == NSURLSessionTaskStateRunning;
-            strongSelf.paused = strongSelf.task.state == NSURLSessionTaskStateSuspended;
+            // Adopt only the task created by this launcher. The background
+            // session has a dedicated identifier, but filtering the marker also
+            // prevents stale/foreign tasks from controlling the UI.
+            NSURLSessionDownloadTask *restored = nil;
+            for (NSURLSessionDownloadTask *candidate in downloadTasks) {
+                if ([candidate.taskDescription isEqualToString:@"pes2017-game-download"]) {
+                    restored = candidate;
+                    break;
+                }
+            }
+            if (!restored) return;
+            strongSelf.task = restored;
+            strongSelf.running = restored.state == NSURLSessionTaskStateRunning;
+            strongSelf.paused = restored.state == NSURLSessionTaskStateSuspended;
+            int64_t received = restored.countOfBytesReceived;
+            int64_t expected = restored.countOfBytesExpectedToReceive;
             [NSNotificationCenter.defaultCenter postNotificationName:PESDownloadStateDidChangeNotification
                 object:strongSelf userInfo:@{@"restored": @YES,
                                              @"running": @(strongSelf.running),
-                                             @"paused": @(strongSelf.paused)}];
+                                             @"paused": @(strongSelf.paused),
+                                             @"received": @(received),
+                                             @"expected": @(expected)}];
         });
     }];
 }
@@ -327,14 +342,17 @@ static NSURL *PESResumeDataURL(void) {
         self.lastSampleBytes = totalBytesWritten;
     }
     PESDownloadProgress progress = self.progressBlock;
-    if (progress) {
-        int64_t received = totalBytesWritten;
-        int64_t expected = totalBytesExpectedToWrite;
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (self.task == downloadTask && progress == self.progressBlock)
-                progress(received, expected, speed);
-        });
-    }
+    int64_t received = totalBytesWritten;
+    int64_t expected = totalBytesExpectedToWrite;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (self.task != downloadTask) return;
+        // Notifications keep the launcher progress current after a relaunch,
+        // even when the original view-controller completion block no longer exists.
+        [NSNotificationCenter.defaultCenter postNotificationName:PESDownloadStateDidChangeNotification
+            object:self userInfo:@{@"running": @YES, @"paused": @NO,
+                                   @"received": @(received), @"expected": @(expected)}];
+        if (progress == self.progressBlock && progress) progress(received, expected, speed);
+    });
 }
 
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task
