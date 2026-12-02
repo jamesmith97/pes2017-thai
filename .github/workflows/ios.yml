@@ -3,6 +3,11 @@
 name: iOS build
 
 on:
+  push:
+    branches:
+      - feature/ios-launcher-settings
+    paths:
+      - 'tools/ios/build-trigger.txt'
   workflow_dispatch:
     inputs:
       profile:
