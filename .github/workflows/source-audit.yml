@@ -7,6 +7,7 @@ on:
       - feature/ios-launcher-settings
     paths:
       - ".github/workflows/source-audit.yml"
+      - ".github/workflows/ios-prerequisite-check.yml"
       - "runtime/ios/app.mm"
       - "runtime/ios/download.h"
       - "runtime/ios/download.mm"
@@ -37,6 +38,20 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+
+      - name: Validate workflow YAML syntax
+        run: |
+          ruby -e 'require "yaml"; ARGV.each { |file| YAML.parse_file(file); puts "PASS: #{file}" }' .github/workflows/*.yml
+
+      - name: Verify lightweight iOS prerequisite workflow scope
+        run: |
+          file=".github/workflows/ios-prerequisite-check.yml"
+          test -f "$file"
+          grep -Fq "runs-on: macos-15" "$file"
+          grep -Fq "xcodegen generate --spec project.yml" "$file"
+          grep -Fq "-scheme PESDownloadActivity" "$file"
+          grep -Fq "CODE_SIGNING_ALLOWED=NO" "$file"
+          echo "PASS: prerequisite workflow is present and scoped to unsigned iOS framework/extension compilation."
 
       - name: Run synthetic XDVDFS regression tests
         run: python3 -m unittest discover -s tools/tests -v
