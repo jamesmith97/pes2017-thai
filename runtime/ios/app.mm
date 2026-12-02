@@ -1824,6 +1824,10 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         const int imported = install::ImportPatches(folders, report);
         if (imported) LOGI("ios: %d patch item(s) imported:\n%s", imported, report.c_str());
     }
+    // Retain the download coordinator from process launch so background-session
+    // restoration can be wired here without tying its lifetime to a view controller.
+    [PESDownloadManager sharedManager];
+
     ApplyUserSettings();   // first: it registers the defaults BackupSaves reads
     ObserveThermalState(); // live iOS thermal updates feed dynamic resolution during play
     BackupSaves(paths.external + "/saves", paths.external + "/backups");
