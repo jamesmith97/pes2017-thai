@@ -8,7 +8,7 @@ settings:
     IPHONEOS_DEPLOYMENT_TARGET: "16.1"
     CODE_SIGNING_ALLOWED: "NO"
 targets:
-  PESLiveActivityKit:
+  PESLiveActivity:
     type: framework
     platform: iOS
     sources:
@@ -16,7 +16,7 @@ targets:
       - Manager
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.pes2017.recomp.liveactivitykit
+        PRODUCT_BUNDLE_IDENTIFIER: com.pes2017.recomp.liveactivity
         DEFINES_MODULE: YES
         SKIP_INSTALL: YES
   PESDownloadActivity:
