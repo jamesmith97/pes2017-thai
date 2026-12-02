@@ -511,15 +511,20 @@ static NSURL *PESResumeDataURL(void) {
         [self finish:nil digest:nil error:[self error:8 text:@"ไฟล์มีขนาดเกินขีดจำกัด 20 GB"]];
         return;
     }
-    if (totalBytesExpectedToWrite > 0) {
+    {
         NSError *spaceError = nil;
         NSString *cachePath = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject;
         NSDictionary *space = [NSFileManager.defaultManager attributesOfFileSystemForPath:cachePath error:&spaceError];
         unsigned long long freeBytes = [space[NSFileSystemFreeSize] unsignedLongLongValue];
-        unsigned long long remaining = (unsigned long long)MAX((int64_t)0, totalBytesExpectedToWrite - totalBytesWritten);
-        if (spaceError || freeBytes < remaining) {
+        // Keep at least 512 MB free for iOS and the launcher after the transfer.
+        // Some providers omit Content-Length; in that case stop before the
+        // download consumes the device's remaining safety reserve.
+        unsigned long long remaining = totalBytesExpectedToWrite > 0
+            ? (unsigned long long)MAX((int64_t)0, totalBytesExpectedToWrite - totalBytesWritten) : 0;
+        unsigned long long required = remaining + (512ull * 1024ull * 1024ull);
+        if (spaceError || freeBytes < required) {
             [downloadTask cancel];
-            [self finish:nil digest:nil error:[self error:10 text:@"พื้นที่ว่างไม่พอสำหรับไฟล์ดาวน์โหลดทั้งหมด"]];
+            [self finish:nil digest:nil error:[self error:10 text:@"พื้นที่ว่างไม่พอสำหรับดาวน์โหลดไฟล์และสำรองพื้นที่ระบบอย่างน้อย 512 MB"]];
             return;
         }
     }
