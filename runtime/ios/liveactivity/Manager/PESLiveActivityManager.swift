@@ -4,6 +4,9 @@ import Foundation
 @available(iOS 16.1, *)
 public final class PESLiveActivityManager: NSObject {
     private static var activity: Activity<PESDownloadAttributes>?
+    // ActivityKit activities survive process death. Keep request state serialized
+    // on the main actor and re-adopt an existing activity after app relaunch.
+    private static var requestInFlight = false
     private static var lastReceivedBytes: Int64 = 0
     private static var lastExpectedBytes: Int64 = 0
 
@@ -11,15 +14,15 @@ public final class PESLiveActivityManager: NSObject {
     public static func start(withFileName fileName: String, received: Int64,
                              expected: Int64, paused: Bool) {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
-        lastReceivedBytes = received
-        lastExpectedBytes = expected
         let state = PESDownloadAttributes.ContentState(
             fileName: fileName, receivedBytes: received, expectedBytes: expected,
             isPaused: paused, status: paused ? "พักการดาวน์โหลด" : "กำลังดาวน์โหลด")
         let attributes = PESDownloadAttributes(downloadID: UUID().uuidString)
         Task { @MainActor in
-            // A replacement download must not leave an earlier Dynamic Island
-            // activity visible after the user starts a new transfer.
+            guard !requestInFlight else { return }
+            requestInFlight = true
+            // A newly started transfer replaces any stale activity left by an
+            // earlier transfer. The state is process-local, so query ActivityKit.
             for previous in Activity<PESDownloadAttributes>.activities {
                 if #available(iOS 16.2, *) {
                     await previous.end(nil, dismissalPolicy: .immediate)
@@ -38,49 +41,82 @@ public final class PESLiveActivityManager: NSObject {
                     contentState: state,
                     pushType: nil)
             }
+            lastReceivedBytes = received
+            lastExpectedBytes = expected
+            requestInFlight = false
         }
     }
 
     @objc(updateWithFileName:received:expected:paused:)
     public static func update(withFileName fileName: String, received: Int64,
                               expected: Int64, paused: Bool) {
-        lastReceivedBytes = received
-        lastExpectedBytes = expected
         let state = PESDownloadAttributes.ContentState(
             fileName: fileName, receivedBytes: received, expectedBytes: expected,
             isPaused: paused, status: paused ? "พักการดาวน์โหลด" : "กำลังดาวน์โหลด")
         Task { @MainActor in
-            if activity == nil {
-                start(withFileName: fileName, received: received, expected: expected, paused: paused)
+            lastReceivedBytes = received
+            lastExpectedBytes = expected
+
+            // When iOS relaunches the app for a background URLSession callback,
+            // the static reference is gone but the Lock Screen activity remains.
+            if activity == nil, let restored = Activity<PESDownloadAttributes>.activities.first {
+                activity = restored
+            }
+
+            if let current = activity {
+                if #available(iOS 16.2, *) {
+                    await current.update(ActivityContent(state: state, staleDate: nil))
+                } else {
+                    await current.update(using: state)
+                }
                 return
             }
+
+            // Avoid racing repeated progress callbacks while Activity.request is
+            // still pending on the main actor.
+            guard !requestInFlight, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+            requestInFlight = true
+            let attributes = PESDownloadAttributes(downloadID: UUID().uuidString)
             if #available(iOS 16.2, *) {
-                await activity?.update(ActivityContent(state: state, staleDate: nil))
+                activity = try? Activity.request(
+                    attributes: attributes,
+                    content: ActivityContent(state: state, staleDate: nil),
+                    pushType: nil)
             } else {
-                await activity?.update(using: state)
+                activity = try? Activity.request(
+                    attributes: attributes,
+                    contentState: state,
+                    pushType: nil)
             }
+            requestInFlight = false
         }
     }
 
     @objc(endWithFileName:success:)
     public static func end(withFileName fileName: String, success: Bool) {
-        // Preserve the final byte counters so the Lock Screen and Dynamic
-        // Island show 100% on success instead of reverting to an indeterminate
-        // progress indicator during the terminal dismissal window.
-        let finalExpected = max(lastExpectedBytes, lastReceivedBytes)
-        let finalReceived = success ? finalExpected : lastReceivedBytes
-        let state = PESDownloadAttributes.ContentState(
-            fileName: fileName, receivedBytes: finalReceived, expectedBytes: finalExpected,
-            isPaused: false, status: success ? "ดาวน์โหลดเสร็จแล้ว" : "ดาวน์โหลดไม่สำเร็จ")
         Task { @MainActor in
-            if #available(iOS 16.2, *) {
-                await activity?.end(ActivityContent(state: state, staleDate: nil), dismissalPolicy: .after(Date().addingTimeInterval(5)))
-            } else {
-                await activity?.end(using: state, dismissalPolicy: .after(Date().addingTimeInterval(5)))
+            // Preserve final byte counters so successful downloads show 100%
+            // during the terminal dismissal window, even after process restore.
+            let finalExpected = max(lastExpectedBytes, lastReceivedBytes)
+            let finalReceived = success ? finalExpected : lastReceivedBytes
+            let state = PESDownloadAttributes.ContentState(
+                fileName: fileName, receivedBytes: finalReceived, expectedBytes: finalExpected,
+                isPaused: false, status: success ? "ดาวน์โหลดเสร็จแล้ว" : "ดาวน์โหลดไม่สำเร็จ")
+
+            let current = activity ?? Activity<PESDownloadAttributes>.activities.first
+            if let current {
+                if #available(iOS 16.2, *) {
+                    await current.end(ActivityContent(state: state, staleDate: nil),
+                                      dismissalPolicy: .after(Date().addingTimeInterval(5)))
+                } else {
+                    await current.end(using: state,
+                                      dismissalPolicy: .after(Date().addingTimeInterval(5)))
+                }
             }
             activity = nil
             lastReceivedBytes = 0
             lastExpectedBytes = 0
+            requestInFlight = false
         }
     }
 }
