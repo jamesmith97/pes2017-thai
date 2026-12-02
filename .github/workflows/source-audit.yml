@@ -1,6 +1,19 @@
 name: PES2017 source audit
 
 on:
+  # Lightweight checks only: this workflow never compiles or packages an IPA.
+  push:
+    branches:
+      - feature/ios-launcher-settings
+    paths:
+      - ".github/workflows/source-audit.yml"
+      - "runtime/ios/app.mm"
+      - "runtime/ios/download.h"
+      - "runtime/ios/download.mm"
+      - "runtime/ios/liveactivity/**"
+      - "launcher/disc.cpp"
+      - "tools/xdvdfs.py"
+      - "tools/tests/**"
   workflow_dispatch:
   schedule:
     - cron: "17 1 * * 1" # Every Monday at 08:17 Asia/Bangkok
