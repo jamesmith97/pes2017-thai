@@ -65,13 +65,7 @@ namespace
                 return false;
             }
 
-            std::vector<uint8_t> root(rootSize);
-            if (!ReadAt(rootOffset, root.data(), root.size()))
-            {
-                error = "the disc image is cut short";
-                return false;
-            }
-            Walk(root);
+            Walk();
             if (files_.empty()) { error = "the disc image has no files"; return false; }
             return true;
         }
@@ -150,7 +144,7 @@ namespace
             }
         }
 
-        void Walk(const std::vector<uint8_t>&)
+        void Walk()
         {
             visitedDirectories_.clear();
             WalkDirectory(Le32(volume_.data() + 0x14),
