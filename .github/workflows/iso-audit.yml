@@ -14,6 +14,7 @@ on:
       - ".github/workflows/iso-audit.yml"
       - "tools/xdvdfs.py"
       - "tools/cpk_audit.py"
+      - "tools/tests/**"
 
 permissions:
   contents: read
@@ -32,6 +33,9 @@ jobs:
 
       - name: Check runner disk space
         run: df -h /
+
+      - name: Run XDVDFS regression tests
+        run: python3 -m unittest discover -s tools/tests -v
 
       - name: Download full game image
         env:
