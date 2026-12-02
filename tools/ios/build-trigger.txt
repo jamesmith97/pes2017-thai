@@ -1,1 +1,1 @@
-Build trigger: validate GoFile/Google Drive landing-page URL resolver changes.
+Build trigger: authorized Live Activities and Dynamic Island IPA test build #1.
