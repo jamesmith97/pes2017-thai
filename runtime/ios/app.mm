@@ -782,7 +782,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
                 self->_downloadProgress.progress = (float)fraction;
                 self->_status.text = [NSString stringWithFormat:@"%.1f%%  ·  %.2f / %.2f GB",
                     100.0 * fraction, double(received) / 1e9, double(expected) / 1e9];
-            } else if (note.userInfo[@"restored"]) {
+            } else if ([note.userInfo[@"restored"] boolValue]) {
                 self->_status.text = @"กู้คืนรายการดาวน์โหลดแล้ว · กำลังตรวจสอบข้อมูล…";
             }
             if (paused) self->_status.text = @"พักดาวน์โหลดแล้ว · สามารถกด ต่อ เพื่อดาวน์โหลดต่อ";
