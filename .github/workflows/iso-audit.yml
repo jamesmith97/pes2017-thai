@@ -1,6 +1,15 @@
 name: PES2017 ISO Deep Audit
 
 on:
+  # Full-media audit is triggered only by changes to the XDVDFS parser/harness.
+  # It downloads a test image and never compiles or packages an IPA.
+  push:
+    branches:
+      - feature/ios-launcher-settings
+    paths:
+      - ".github/workflows/iso-audit.yml"
+      - "launcher/disc.cpp"
+      - "tools/tests/xdvdfs_cpp_audit.cpp"
   workflow_dispatch:
     inputs:
       drive_file_id:
@@ -177,6 +186,15 @@ jobs:
               sys.exit(2)
           PY
 
+      - name: Compile and audit the C++ XDVDFS parser
+        run: |
+          set -euo pipefail
+          g++ -std=c++20 -O2 -Wall -Wextra \
+            -I launcher \
+            launcher/disc.cpp tools/tests/xdvdfs_cpp_audit.cpp \
+            -o audit/xdvdfs_cpp_audit
+          audit/xdvdfs_cpp_audit audit/game.iso | tee audit/cpp-parser-audit.txt
+
       - name: Validate CPK outer headers
         run: |
           set -euo pipefail
@@ -234,6 +252,7 @@ jobs:
             audit/iso-sha256.txt
             audit/file-type.txt
             audit/cpk-audit.txt
+            audit/cpp-parser-audit.txt
             audit/xex-info.txt
           if-no-files-found: warn
           retention-days: 7
