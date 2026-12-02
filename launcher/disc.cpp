@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <unordered_set>
 
 namespace fs = std::filesystem;
 using install::Utf8;
@@ -93,20 +94,25 @@ namespace
         // contain valid files and must be processed.
         void Walk(const std::vector<uint8_t>& dir)
         {
-            std::vector<uint32_t> pending{ 0 }, seen;
+            // A directory tree is attacker-controlled image data. Use constant-
+            // time membership checks so a large but valid tree does not turn
+            // duplicate/cyclic pointers into quadratic parser work.
+            std::vector<uint32_t> pending{ 0 };
+            std::unordered_set<uint32_t> seen;
             while (!pending.empty())
             {
                 const uint32_t at = pending.back() * 4;
                 pending.pop_back();
-                if (std::find(seen.begin(), seen.end(), at) != seen.end() || at + 14 > dir.size()) continue;
-                seen.push_back(at);
+                if (at > dir.size() || dir.size() - at < 14 || !seen.insert(at).second) continue;
                 const uint8_t* e = dir.data() + at;
+                const uint8_t attributes = e[12], length = e[13];
+                if (size_t(length) > dir.size() - at - 14) continue;
+
                 const uint16_t left = Le16(e), right = Le16(e + 2);
                 if (left != 0xFFFF) pending.push_back(left);
                 if (right != 0xFFFF) pending.push_back(right);
 
-                const uint8_t attributes = e[12], length = e[13];
-                if (attributes & 0x10 || at + 14 + length > dir.size()) continue;   // a directory
+                if (attributes & 0x10) continue;   // directory entries are not files
 
                 std::string name(reinterpret_cast<const char*>(e + 14), length);
                 if (name.empty() || name == "." || name == ".." ||
