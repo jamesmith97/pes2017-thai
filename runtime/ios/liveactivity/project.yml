@@ -26,9 +26,11 @@ targets:
       - Widget
     dependencies:
       - target: PESLiveActivity
+        embed: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.pes2017.recomp.DownloadActivity
         INFOPLIST_KEY_NSExtension_NSExtensionPointIdentifier: com.apple.widgetkit-extension
+        INFOPLIST_KEY_NSExtension_NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME)
         SKIP_INSTALL: YES
         APPLICATION_EXTENSION_API_ONLY: YES
