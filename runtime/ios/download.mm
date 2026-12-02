@@ -587,9 +587,10 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLReques
         BOOL safe = [self isSafeHTTPSURL:target];
         dispatch_async(dispatch_get_main_queue(), ^{
             NSMutableURLRequest *redirect = [request mutableCopy];
-            NSString *sourceHost = task.currentRequest.URL.host.lowercaseString ?: task.originalRequest.URL.host.lowercaseString ?: @"";
-            NSString *targetHost = request.URL.host.lowercaseString ?: @"";
-            if (![sourceHost isEqualToString:targetHost]) {
+            NSURL *sourceURL = task.currentRequest.URL ?: task.originalRequest.URL;
+            NSString *sourceOrigin = PESOriginKey(sourceURL);
+            NSString *targetOrigin = PESOriginKey(request.URL);
+            if (!sourceOrigin.length || ![sourceOrigin isEqualToString:targetOrigin]) {
                 [redirect setValue:nil forHTTPHeaderField:@"Cookie"];
                 [redirect setValue:nil forHTTPHeaderField:@"Authorization"];
             }
