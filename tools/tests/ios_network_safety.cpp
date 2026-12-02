@@ -61,6 +61,12 @@ int main() {
     ok &= CheckIPv4(240, 0, 0, 1, true);
 
     ok &= CheckIPv6("2606:4700:4700::1111", false);
+    ok &= CheckIPv6("2001:4860:4860::8888", false);
+    ok &= CheckIPv6("4000::1", true);
+    ok &= CheckIPv6("64:ff9b::808:808", true);
+    ok &= CheckIPv6("2001::1", true);
+    ok &= CheckIPv6("2002:0808:0808::1", true);
+    ok &= CheckIPv6("3fff::1", true);
     ok &= CheckIPv6("::", true);
     ok &= CheckIPv6("::1", true);
     ok &= CheckIPv6("fe80::1", true);
