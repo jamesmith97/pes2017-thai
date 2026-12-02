@@ -90,6 +90,13 @@ jobs:
             echo "| Unknown-length download progress | FAIL | Check indeterminate progress and byte-only notification |" >> "$report"
           fi
 
+          if grep -q "UIScrollView\* categoryScroll" "$app" && \
+             grep -q "categoryScroll.contentLayoutGuide" "$app"; then
+            echo "| Compact-screen settings layout | PASS | Settings categories use a scrollable content area |" >> "$report"
+          else
+            echo "| Compact-screen settings layout | FAIL | Category list must scroll on landscape iPhone |" >> "$report"
+          fi
+
           if grep -q "reloadSettings" runtime/ios/touch.h && \
              grep -q "_touch reloadSettings" "$app"; then
             echo "| Live touch settings refresh | PASS | Runtime reload is declared and invoked |" >> "$report"
