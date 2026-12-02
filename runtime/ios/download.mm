@@ -12,6 +12,16 @@ static NSString * const PESDownloadErrorDomain = @"com.jpc.pes2017.download";
 NSNotificationName const PESDownloadStateDidChangeNotification = @"PESDownloadStateDidChangeNotification";
 static constexpr uint64_t kMaximumDownloadBytes = 20ull * 1024ull * 1024ull * 1024ull;
 
+// Keep resume data out of NSTemporaryDirectory, which iOS may purge while suspended.
+static NSURL *PESResumeDataURL(void) {
+    NSURL *support = [NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory
+                                                          inDomains:NSUserDomainMask].firstObject;
+    NSURL *directory = [support URLByAppendingPathComponent:@"PES2017" isDirectory:YES];
+    [NSFileManager.defaultManager createDirectoryAtURL:directory
+                           withIntermediateDirectories:YES attributes:nil error:nil];
+    return [directory URLByAppendingPathComponent:@"download.resume"];
+}
+
 @interface PESDownloadManager () <NSURLSessionDownloadDelegate, NSURLSessionTaskDelegate>
 @property(nonatomic, strong) NSURLSession *session;
 @property(nonatomic, strong) NSURLSessionDownloadTask *task;
@@ -140,8 +150,7 @@ static constexpr uint64_t kMaximumDownloadBytes = 20ull * 1024ull * 1024ull * 10
     self.paused = YES;
     [task cancelByProducingResumeData:^(NSData *resumeData) {
         if (task != self.task) return;
-        NSURL *resumeURL = [NSURL fileURLWithPath:[NSTemporaryDirectory()
-            stringByAppendingPathComponent:@"pes17-download.resume"]];
+        NSURL *resumeURL = PESResumeDataURL();
         NSError *writeError = nil;
         if (resumeData.length && [resumeData writeToURL:resumeURL options:NSDataWritingAtomic error:&writeError]) {
             self.running = NO;
@@ -163,7 +172,7 @@ static constexpr uint64_t kMaximumDownloadBytes = 20ull * 1024ull * 1024ull * 10
 
 - (void)resume {
     if (!self.paused || self.running || !self.session) return;
-    NSURL *resumeURL = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"pes17-download.resume"]];
+    NSURL *resumeURL = PESResumeDataURL();
     NSData *resumeData = [NSData dataWithContentsOfURL:resumeURL];
     if (!resumeData.length) {
         self.paused = NO;
@@ -187,8 +196,7 @@ static constexpr uint64_t kMaximumDownloadBytes = 20ull * 1024ull * 1024ull * 10
     self.paused = NO;
     if (self.session) [self.session invalidateAndCancel];
     self.session = nil;
-    NSURL *resume = [NSURL fileURLWithPath:[NSTemporaryDirectory()
-        stringByAppendingPathComponent:@"pes17-download.resume"]];
+    NSURL *resume = PESResumeDataURL();
     [NSFileManager.defaultManager removeItemAtURL:resume error:nil];
 }
 
@@ -364,8 +372,7 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLReques
     self.completionBlock = nil;
     self.progressBlock = nil;
 
-    NSURL *resumeURL = [NSURL fileURLWithPath:[NSTemporaryDirectory()
-        stringByAppendingPathComponent:@"pes17-download.resume"]];
+    NSURL *resumeURL = PESResumeDataURL();
     [NSFileManager.defaultManager removeItemAtURL:resumeURL error:nil];
 
     NSURLSession *finishedSession = self.session;
