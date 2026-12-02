@@ -81,6 +81,24 @@
 			</array>
 		</dict>
 		<dict>
+			<key>FooterText</key>
+			<string>Automatically reduces rendering load when iPhone thermal state rises, and gradually restores the selected quality after cooling. Uses iOS thermal status, not a fabricated temperature reading.</string>
+			<key>Title</key>
+			<string>Thermal protection</string>
+			<key>Type</key>
+			<string>PSGroupSpecifier</string>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<true/>
+			<key>Key</key>
+			<string>thermal_protection</string>
+			<key>Title</key>
+			<string>Automatic thermal protection</string>
+			<key>Type</key>
+			<string>PSToggleSwitchSpecifier</string>
+		</dict>
+		<dict>
 			<key>DefaultValue</key>
 			<false/>
 			<key>Key</key>
