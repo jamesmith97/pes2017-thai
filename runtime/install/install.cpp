@@ -401,6 +401,11 @@ namespace
             // Existing symlinks inside the destination must not redirect a
             // nested install outside the selected game folder.
             const fs::path canonicalRoot = fs::weakly_canonical(folder, directoryError);
+            if (directoryError)
+            {
+                error = "Cannot verify the game folder: " + directoryError.message();
+                return false;
+            }
             const fs::path canonicalParent = fs::weakly_canonical(to.parent_path(), directoryError);
             if (directoryError)
             {
