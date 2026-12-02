@@ -36,10 +36,12 @@ class XDvdFs:
         return self.f.read(size)
 
     def _walk_dir(self, sector, size, prefix="", depth=0):
-        if size == 0 or depth > 32:
+        if size == 0:
             return
+        if depth > 32 or size > 32 * 1024 * 1024:
+            raise RuntimeError("Invalid nested XDVDFS directory metadata")
         if sector in self.visited_dirs:
-            return
+            raise RuntimeError("XDVDFS directory cycle or duplicate directory sector")
         self.visited_dirs.add(sector)
 
         data = self._read(sector, size)
@@ -47,29 +49,39 @@ class XDvdFs:
         seen = set()
         while stack:
             off = stack.pop()
-            if off in seen or off * 4 + 14 > len(data):
-                continue
+            # Entry offsets are stored in four-byte units. Reject bad pointers
+            # rather than silently skipping metadata and auditing a partial tree.
+            if len(data) < 14 or off > (len(data) - 14) // 4:
+                raise RuntimeError("XDVDFS directory contains an out-of-range B-tree pointer")
+            if off in seen:
+                raise RuntimeError("XDVDFS directory contains a cyclic or duplicate B-tree entry")
             seen.add(off)
             p = off * 4
             left, right, start, fsize, attr, nlen = struct.unpack_from("<HHIIBB", data, p)
-            # 0xFFFF means there is no child at that side; it does not
-            # invalidate this directory entry. Leaf files still need extraction.
             if p + 14 + nlen > len(data):
-                continue
+                raise RuntimeError("XDVDFS directory entry name extends beyond its directory")
+
             raw_name = data[p + 14 : p + 14 + nlen].decode("latin-1", errors="replace")
-            # Sanitize name to avoid directory traversal
-            name = raw_name.replace("/", "_").replace("\\", "_")
-            if name in (".", "..") or not name:
-                continue
+            if (not raw_name or raw_name in (".", "..") or
+                    "/" in raw_name or "\\" in raw_name or "\0" in raw_name):
+                raise RuntimeError("XDVDFS directory contains an invalid file name")
+            name = raw_name
+            full = prefix + name
+            if len(full) > 4096:
+                raise RuntimeError("XDVDFS path exceeds the supported maximum length")
+
             if left != 0xFFFF:
                 stack.append(left)
             if right != 0xFFFF:
                 stack.append(right)
-            full = prefix + name
-            if attr & 0x10:  # directory
+
+            if attr & 0x10:
                 yield (full + "/", start, fsize, attr, True)
                 yield from self._walk_dir(start, fsize, full + "/", depth + 1)
             else:
+                file_start = self.base + start * SECTOR
+                if file_start > self.image_size or fsize > self.image_size - file_start:
+                    raise RuntimeError(f"XDVDFS file extends beyond image: {full}")
                 yield (full, start, fsize, attr, False)
 
     def walk(self):
