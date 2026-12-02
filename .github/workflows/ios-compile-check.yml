@@ -97,12 +97,12 @@ jobs:
           cd runtime/ios/liveactivity
           xcodegen generate --spec project.yml
           cd "$GITHUB_WORKSPACE"
-          xcodebuild -project runtime/ios/liveactivity/PESLiveActivity.xcodeproj \\
-            -scheme PESDownloadActivity \\
-            -configuration Release \\
-            -sdk iphoneos \\
-            -destination 'generic/platform=iOS' \\
-            -derivedDataPath "$GITHUB_WORKSPACE/build-liveactivity" \\
+          xcodebuild -project runtime/ios/liveactivity/PESLiveActivity.xcodeproj \
+            -scheme PESDownloadActivity \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$GITHUB_WORKSPACE/build-liveactivity" \
             CODE_SIGNING_ALLOWED=NO build
           products="$GITHUB_WORKSPACE/build-liveactivity/Build/Products/Release-iphoneos"
           test -d "$products/PESLiveActivity.framework"
