@@ -1382,6 +1382,24 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         @{@"title":@"ประสิทธิภาพ", @"detail":@"FPS และพรีเซ็ตเครื่อง", @"key":@"performance"},
         @{@"title":@"การควบคุม", @"detail":@"ปุ่มบังคับและการตอบสนอง", @"key":@"controls"}
     ];
+    // Keep the category list scrollable on the short landscape display of an
+    // iPhone. Fixed-height root stacks otherwise compress/clip the last rows.
+    UIScrollView* categoryScroll = [UIScrollView new];
+    categoryScroll.translatesAutoresizingMaskIntoConstraints = NO;
+    categoryScroll.alwaysBounceVertical = YES;
+    [root addArrangedSubview:categoryScroll];
+    UIStackView* categoryRows = [[UIStackView alloc] initWithFrame:CGRectZero];
+    categoryRows.axis = UILayoutConstraintAxisVertical;
+    categoryRows.spacing = 10;
+    categoryRows.translatesAutoresizingMaskIntoConstraints = NO;
+    [categoryScroll addSubview:categoryRows];
+    [NSLayoutConstraint activateConstraints:@[
+        [categoryRows.leadingAnchor constraintEqualToAnchor:categoryScroll.contentLayoutGuide.leadingAnchor],
+        [categoryRows.trailingAnchor constraintEqualToAnchor:categoryScroll.contentLayoutGuide.trailingAnchor],
+        [categoryRows.topAnchor constraintEqualToAnchor:categoryScroll.contentLayoutGuide.topAnchor],
+        [categoryRows.bottomAnchor constraintEqualToAnchor:categoryScroll.contentLayoutGuide.bottomAnchor],
+        [categoryRows.widthAnchor constraintEqualToAnchor:categoryScroll.frameLayoutGuide.widthAnchor]
+    ]];
     for (NSDictionary* item in categories) {
         UIButton* row = [UIButton buttonWithType:UIButtonTypeSystem];
         row.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
@@ -1393,7 +1411,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         [row addAction:[UIAction actionWithHandler:^(__kindof UIAction* action) {
             [page dismissViewControllerAnimated:YES completion:^{ [self showLauncherSettingsCategory:item[@"key"]]; }];
         }] forControlEvents:UIControlEventTouchUpInside];
-        [root addArrangedSubview:row]; [row.heightAnchor constraintGreaterThanOrEqualToConstant:66].active = YES;
+        [categoryRows addArrangedSubview:row];
+        [row.heightAnchor constraintGreaterThanOrEqualToConstant:66].active = YES;
     }
     UIButton* close = [UIButton buttonWithType:UIButtonTypeSystem];
     [close setTitle:@"ปิด" forState:UIControlStateNormal]; [close setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
