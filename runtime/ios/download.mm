@@ -533,6 +533,33 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLReques
             [NSString stringWithFormat:@"เซิร์ฟเวอร์ตอบกลับ HTTP %ld", (long)response.statusCode]]];
         return;
     }
+    // Sniff the XDVDFS volume descriptor before hashing or exposing the file
+    // to the installer. MIME type and filename are not trustworthy: several
+    // hosts return an HTML/error payload as application/octet-stream.
+    // Keep the exact sector/base candidates supported by launcher/disc.cpp.
+    {
+        std::ifstream probe(location.path.UTF8String, std::ios::binary);
+        bool hasXDVDFS = false;
+        constexpr uint64_t sector = 2048;
+        constexpr char magic[] = "MICROSOFT*XBOX*MEDIA";
+        if (probe) {
+            for (uint64_t base : { 0x0ull, 0xFD90000ull, 0x2080000ull, 0x18300000ull, 0x18310000ull }) {
+                char signature[sizeof(magic) - 1] = {};
+                probe.clear();
+                probe.seekg(std::streamoff(base + 32 * sector), std::ios::beg);
+                probe.read(signature, sizeof(signature));
+                if (probe.gcount() == std::streamsize(sizeof(signature)) &&
+                    std::memcmp(signature, magic, sizeof(signature)) == 0) {
+                    hasXDVDFS = true;
+                    break;
+                }
+            }
+        }
+        if (!hasXDVDFS) {
+            [self finish:nil digest:nil error:[self error:19 text:@"ไฟล์ที่ได้รับไม่ใช่ภาพแผ่น Xbox 360/XDVDFS ที่รองรับ หรือเซิร์ฟเวอร์ส่งหน้าเว็บ/ไฟล์ผิดพลาดมาแทน"]]; 
+            return;
+        }
+    }
     NSNumber *size = nil;
     [location getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
     if (!size || size.unsignedLongLongValue == 0 ||
