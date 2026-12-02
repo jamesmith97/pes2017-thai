@@ -7,6 +7,9 @@ on:
     paths:
       - '.github/workflows/ios-prerequisite-check.yml'
       - 'runtime/ios/liveactivity/**'
+      - 'runtime/ios/download.mm'
+      - 'runtime/ios/network_safety.h'
+      - 'tools/tests/ios_network_safety.cpp'
   workflow_dispatch:
 
 permissions:
@@ -32,6 +35,15 @@ jobs:
         run: |
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Compile network safety policy against the iOS SDK
+        run: |
+          xcrun --sdk iphoneos clang++ \
+            -target arm64-apple-ios16.1 \
+            -std=c++20 -Wall -Wextra -Werror \
+            -isysroot "$(xcrun --sdk iphoneos --show-sdk-path)" \
+            -Iruntime/ios \
+            -fsyntax-only tools/tests/ios_network_safety.cpp
 
       - name: Generate Xcode project
         working-directory: runtime/ios/liveactivity
