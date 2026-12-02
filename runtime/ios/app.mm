@@ -413,24 +413,15 @@ namespace
         if ([rate isEqualToString:@"30"])
             setenv("PES17_FPS_LIMIT", "30", 0);
 
-        // Thermal state is a system-wide signal, not a temperature reading.
-        // Renderer settings are read at startup, so this is a launch-time fallback.
+        // Thermal load is handled by the renderer's live controller. Do not
+        // force a lower scene-scale ceiling or overwrite FPS/MSAA/crowd choices
+        // here: those launch-time overrides would remain after the phone cooled
+        // and prevent the controller from restoring the player's selected quality.
         const NSProcessInfoThermalState thermal = NSProcessInfo.processInfo.thermalState;
         if ([d boolForKey:@"thermal_protection"] && thermal >= NSProcessInfoThermalStateSerious)
-        {
-            setenv("PES17_SCENE_SCALE", "0.75", 1);
-            setenv("PES17_FPS_LIMIT", "30", 1);
-            setenv("PES17_NO_MSAA", "1", 1);
-            setenv("PES17_NO_CROWD", "1", 1);
-            setenv("PES17_MAX_ANISO", "4", 1);
-            LOGW("ios: serious thermal state at launch; using 30 fps low-load profile");
-        }
+            LOGW("ios: serious thermal state at launch; renderer will lower scene scale and recover after cooling");
         else if ([d boolForKey:@"thermal_protection"] && thermal == NSProcessInfoThermalStateFair)
-        {
-            setenv("PES17_DYNAMIC_SCALE", "1", 1);
-            setenv("PES17_MAX_ANISO", "8", 1);
-            LOGI("ios: fair thermal state at launch; enabling conservative graphics settings");
-        }
+            LOGI("ios: fair thermal state at launch; monitoring live thermal status");
         LOGI("ios: settings: resolution %s, widescreen %s (aspect %s), frame rate %s, compressed textures %d, "
              "anti-aliasing %s, dynamic resolution %d, crowd %d, filtering %sx, sharpness %s, colour %s, brightness %s, ball %s, "
              "manual pass %d, full pad %d",
