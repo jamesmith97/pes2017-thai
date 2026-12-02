@@ -21,6 +21,9 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
+      - name: Run synthetic XDVDFS regression tests
+        run: python3 -m unittest tools.test_xdvdfs -v
+
       - name: Inspect required implementation points
         shell: bash
         run: |
