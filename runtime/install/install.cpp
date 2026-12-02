@@ -139,6 +139,19 @@ namespace
     // build was made from.
     Installed LoadInstalled(std::vector<uint8_t>& image, std::string& error)
     {
+        // Never launch a mixed or partially replaced game after an interrupted
+        // install. The installer removes this marker only after every file has
+        // been copied and atomically renamed into place.
+        std::error_code guardError;
+        const fs::path installGuard = fs::path(g_gameFolder) / ".installing";
+        if (fs::exists(installGuard, guardError)) return Installed::No;
+        if (guardError)
+        {
+            error = "Cannot inspect the game installation state: " + Utf8(installGuard) +
+                    ": " + guardError.message();
+            return Installed::Unreadable;
+        }
+
         const fs::path path = fs::path(g_gameFolder) / kXex;
         std::vector<uint8_t> file;
         {
