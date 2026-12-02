@@ -12,6 +12,7 @@ on:
       - "runtime/ios/download.mm"
       - "runtime/ios/liveactivity/**"
       - "launcher/disc.cpp"
+      - "cmake/ios.cmake"
       - "tools/xdvdfs.py"
       - "tools/tests/**"
   workflow_dispatch:
@@ -99,6 +100,13 @@ jobs:
                 echo "| Download control: $marker | ACTION REQUIRED | Marker not found |" >> "$report"
               fi
             done
+          fi
+
+          ios_cmake="cmake/ios.cmake"
+          if grep -q '"-framework WebKit"' "$ios_cmake"; then
+            echo "| WebKit framework link | PASS | In-app WKWebView symbols are linked |" >> "$report"
+          else
+            echo "| WebKit framework link | FAIL | WKWebView requires -framework WebKit |" >> "$report"
           fi
 
           if [ -f "$workflow" ]; then
