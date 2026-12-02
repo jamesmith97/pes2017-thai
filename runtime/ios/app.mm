@@ -585,7 +585,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 // In-app download popup. Hosts such as GoFile and Google Drive require JavaScript,
 // cookies and user interaction; a WKWebView keeps that flow inside the launcher.
 @interface PESDownloadWebViewController : UIViewController <WKNavigationDelegate, WKUIDelegate>
-@property(nonatomic, copy) void (^onDirectURL)(NSURL* url);
+@property(nonatomic, copy) void (^onDirectURL)(NSURL* url, NSDictionary<NSString *, NSString *> *headers);
 @property(nonatomic, strong) WKWebView* webView;
 @property(nonatomic, strong) UILabel* hintLabel;
 @end
@@ -652,9 +652,27 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         NSURL* directURL = response.URL;
         decisionHandler(WKNavigationResponsePolicyCancel);
         if (directURL && self.onDirectURL) {
-            self.hintLabel.text = @"พบลิงก์ไฟล์โดยตรงแล้ว กำลังเริ่มดาวน์โหลดในแอป…";
-            self.onDirectURL(directURL);
-            [self dismissViewControllerAnimated:YES completion:nil];
+            self.hintLabel.text = @"พบลิงก์ไฟล์โดยตรงแล้ว กำลังเตรียม Session เพื่อดาวน์โหลด…";
+            NSHTTPCookieStorage *unusedCookieStorage = NSHTTPCookieStorage.sharedHTTPCookieStorage;
+            (void)unusedCookieStorage;
+            [webView.configuration.websiteDataStore.httpCookieStore getAllCookies:^(NSArray<NSHTTPCookie *> *cookies) {
+                NSMutableArray<NSString *> *pairs = [NSMutableArray array];
+                NSString *host = directURL.host.lowercaseString ?: @"";
+                for (NSHTTPCookie *cookie in cookies) {
+                    NSString *domain = cookie.domain.lowercaseString;
+                    if (domain.length && ([host isEqualToString:domain] ||
+                        ([domain hasPrefix:@"."] && [host hasSuffix:domain])))
+                        [pairs addObject:[NSString stringWithFormat:@"%@=%@", cookie.name, cookie.value]];
+                }
+                NSMutableDictionary<NSString *, NSString *> *headers = [NSMutableDictionary dictionary];
+                if (pairs.count) headers[@"Cookie"] = [pairs componentsJoinedByString:@"; "];
+                if (response.URL.absoluteString.length) headers[@"Referer"] = response.URL.absoluteString;
+                if (webView.customUserAgent.length) headers[@"User-Agent"] = webView.customUserAgent;
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    self.onDirectURL(directURL, headers);
+                    [self dismissViewControllerAnimated:YES completion:nil];
+                });
+            }];
         } else {
             self.hintLabel.text = @"เว็บไซต์ส่งไฟล์ที่ไม่รองรับ กรุณาลองปุ่มดาวน์โหลดบนหน้าเว็บอีกครั้ง";
         }
@@ -1212,9 +1230,9 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     popup.modalPresentationStyle = UIModalPresentationFormSheet;
     popup.preferredContentSize = CGSizeMake(900, 620);
     __weak typeof(self) weakSelf = self;
-    popup.onDirectURL = ^(NSURL* directURL) {
+    popup.onDirectURL = ^(NSURL* directURL, NSDictionary<NSString *, NSString *> *headers) {
         __strong typeof(weakSelf) self = weakSelf;
-        if (self) [self startGameDownload:directURL];
+        if (self) [self startGameDownload:directURL headers:headers];
     };
     [self presentViewController:popup animated:YES completion:^{
         [popup loadShareURL:url];
@@ -1222,6 +1240,11 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 }
 
 - (void)startGameDownload:(NSURL*)url
+{
+    [self startGameDownload:url headers:@{}];
+}
+
+- (void)startGameDownload:(NSURL*)url headers:(NSDictionary<NSString *, NSString *> *)headers
 {
     if (g_started.load() || g_installing.load()) return;
     if (!_downloadManager) _downloadManager = [PESDownloadManager sharedManager];
@@ -1231,7 +1254,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _downloadMainButton.enabled = NO;
     _downloadURLButton.enabled = NO;
     _downloadBackupButton.enabled = NO;
-    [_downloadManager startURL:url progress:^(int64_t received, int64_t expected, double speed) {
+    [_downloadManager startURL:url headers:headers ?: @{} progress:^(int64_t received, int64_t expected, double speed) {
         double mb = double(received) / (1024.0 * 1024.0);
         double mbps = speed / (1024.0 * 1024.0);
         self->_pauseButton.enabled = self->_downloadManager.isRunning && !self->_downloadManager.isPaused;
