@@ -35,6 +35,7 @@ static NSURL *PESResumeDataURL(void) {
 @property(nonatomic, readwrite, getter=isRunning) BOOL running;
 @property(nonatomic, copy) void (^backgroundEventsCompletion)(void);
 @property(nonatomic) BOOL backgroundEventsFinished;
+@property(nonatomic, strong) NSMutableSet<NSNumber *> *ignoredTaskIdentifiers;
 @end
 
 @implementation PESDownloadManager
@@ -49,6 +50,7 @@ static NSURL *PESResumeDataURL(void) {
 - (instancetype)init {
     self = [super init];
     if (!self) return nil;
+    self.ignoredTaskIdentifiers = [NSMutableSet set];
     [self createBackgroundSession];
     return self;
 }
@@ -128,8 +130,18 @@ static NSURL *PESResumeDataURL(void) {
     });
 }
 
+- (void)ignoreDownloadTask:(NSURLSessionTask *)task {
+    if (!task) return;
+    @synchronized (self) {
+        [self.ignoredTaskIdentifiers addObject:@(task.taskIdentifier)];
+    }
+}
+
 - (BOOL)isCurrentDownloadTask:(NSURLSessionTask *)candidate {
     if (!candidate) return NO;
+    @synchronized (self) {
+        if ([self.ignoredTaskIdentifiers containsObject:@(candidate.taskIdentifier)]) return NO;
+    }
     // The task may already have been adopted by getTasksWithCompletionHandler.
     // Accept that exact object even if iOS did not retain taskDescription.
     if (self.task == candidate) return YES;
@@ -244,6 +256,7 @@ static NSURL *PESResumeDataURL(void) {
     // Mark the task paused before asking NSURLSession for resume data so its
     // cancellation callback cannot be mistaken for a user cancellation.
     self.paused = YES;
+    [self ignoreDownloadTask:task];
     [task cancelByProducingResumeData:^(NSData *resumeData) {
         // NSURLSession may invoke this completion on a private queue. Serialize
         // identity checking, persistence and state changes on main so a late
@@ -302,7 +315,9 @@ static NSURL *PESResumeDataURL(void) {
     self.generation++;
     self.completionBlock = nil;
     self.progressBlock = nil;
-    [self.task cancel];
+    NSURLSessionDownloadTask *cancelledTask = self.task;
+    [self ignoreDownloadTask:cancelledTask];
+    [cancelledTask cancel];
     self.task = nil;
     self.running = NO;
     self.paused = NO;
@@ -310,6 +325,23 @@ static NSURL *PESResumeDataURL(void) {
     // coordinator and must remain available for iOS relaunch callbacks.
     NSURL *resume = PESResumeDataURL();
     [NSFileManager.defaultManager removeItemAtURL:resume error:nil];
+    [NSNotificationCenter.defaultCenter postNotificationName:PESDownloadStateDidChangeNotification
+        object:self userInfo:@{@"running": @NO, @"paused": @NO, @"received": @0, @"expected": @0}];
+}
+
+- (void)publishCurrentState {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NSURLSessionDownloadTask *task = self.task;
+        BOOL hasResumeData = [NSFileManager.defaultManager fileExistsAtPath:PESResumeDataURL().path];
+        BOOL running = task ? task.state == NSURLSessionTaskStateRunning : self.running;
+        BOOL paused = task ? task.state == NSURLSessionTaskStateSuspended : (self.paused || hasResumeData);
+        int64_t received = task ? task.countOfBytesReceived : 0;
+        int64_t expected = task ? task.countOfBytesExpectedToReceive : 0;
+        [NSNotificationCenter.defaultCenter postNotificationName:PESDownloadStateDidChangeNotification
+            object:self userInfo:@{@"running": @(running), @"paused": @(paused),
+                                   @"received": @(received), @"expected": @(expected),
+                                   @"restored": @YES}];
+    });
 }
 
 - (void)URLSession:(NSURLSession *)session downloadTask:(NSURLSessionDownloadTask *)downloadTask
