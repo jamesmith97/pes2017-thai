@@ -1,7 +1,7 @@
 import ActivityKit
 import SwiftUI
 import WidgetKit
-import PESLiveActivityKit
+import PESLiveActivity
 
 @available(iOS 16.1, *)
 struct DownloadActivityWidget: Widget {
