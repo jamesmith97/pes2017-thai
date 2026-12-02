@@ -279,7 +279,9 @@ jobs:
 
       - name: Build Live Activity and Dynamic Island extension
         run: |
-          xcodegen generate --spec runtime/ios/liveactivity/project.yml --project runtime/ios/liveactivity/PESLiveActivity.xcodeproj
+          cd runtime/ios/liveactivity
+          xcodegen generate --spec project.yml
+          cd "$GITHUB_WORKSPACE"
           xcodebuild -project runtime/ios/liveactivity/PESLiveActivity.xcodeproj \
             -scheme PESDownloadActivity \
             -configuration Release \
