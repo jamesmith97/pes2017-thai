@@ -17,8 +17,12 @@ class XDvdFs:
         assert vd[:20] == MAGIC and vd[0x7EC:0x800] == MAGIC, "bad volume descriptor"
         self.root_sector, self.root_size = struct.unpack_from("<II", vd, 0x14)
         root_start = self.base + self.root_sector * SECTOR
-        if (self.root_size == 0 or self.root_size > 32 * 1024 * 1024 or
-                root_start > self.image_size or self.root_size > self.image_size - root_start):
+        empty_root = self.root_sector == 0 and self.root_size == 0
+        # XDVDFS uses (sector, size) = (0, 0) for an empty root table.
+        if ((self.root_sector == 0) != (self.root_size == 0) or
+                self.root_size > 32 * 1024 * 1024 or
+                (not empty_root and
+                 (root_start > self.image_size or self.root_size > self.image_size - root_start))):
             raise RuntimeError("Root directory sector range exceeds supported image bounds")
         self.visited_dirs = set()
 
