@@ -9,6 +9,7 @@
 #include <fstream>
 
 static NSString * const PESDownloadErrorDomain = @"com.jpc.pes2017.download";
+NSNotificationName const PESDownloadStateDidChangeNotification = @"PESDownloadStateDidChangeNotification";
 static constexpr uint64_t kMaximumDownloadBytes = 20ull * 1024ull * 1024ull * 1024ull;
 
 @interface PESDownloadManager () <NSURLSessionDownloadDelegate, NSURLSessionTaskDelegate>
@@ -146,6 +147,10 @@ static constexpr uint64_t kMaximumDownloadBytes = 20ull * 1024ull * 1024ull * 10
             self.running = NO;
             self.paused = YES;
             self.task = nil;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [NSNotificationCenter.defaultCenter postNotificationName:PESDownloadStateDidChangeNotification
+                    object:self userInfo:@{@"paused": @YES, @"running": @NO}];
+            });
         } else {
             self.running = NO;
             self.paused = NO;
