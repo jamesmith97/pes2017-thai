@@ -88,7 +88,7 @@ download_file() {
     elif [[ "$GAME_URL" == *gofile.io/d/* || "$GAME_URL" == *gofile.io/file/* ]]; then
         echo "Resolving GoFile share link through the authenticated GoFile API..."
 
-        : "\${GOFILE_ACCOUNT_TOKEN:?Set the GOFILE_ACCOUNT_TOKEN GitHub Actions secret to use GoFile links}"
+        : "${GOFILE_ACCOUNT_TOKEN:?Set the GOFILE_ACCOUNT_TOKEN GitHub Actions secret to use GoFile links}"
         CONTENT_ID="$(printf '%s' "$GAME_URL" | sed -nE 's#.*gofile\.io/d/([^/?#]+).*#\1#p; s#.*gofile\.io/file/([^/?#]+).*#\1#p' | head -1)"
         [ -n "$CONTENT_ID" ] || {
             echo "::error::Could not extract a GoFile share ID from GAME_URL"
