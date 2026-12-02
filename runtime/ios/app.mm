@@ -307,7 +307,7 @@ namespace
         NSUserDefaults* d = NSUserDefaults.standardUserDefaults;
         // Clear optional switches so repeated launcher edits cannot leave stale runtime values.
         const char* optionalKeys[] = { "PES17_UPSCALER", "PES17_SCALE", "PES17_FPS_LIMIT",
-                                         "PES17_DYNAMIC_SCALE", "PES17_HEAT_SCALE", "PES17_LOAD_SCALE", "PES17_NO_CROWD",
+                                         "PES17_DYNAMIC_SCALE", "PES17_HEAT_SCALE", "PES17_LOAD_SCALE", "PES17_SCENE_SCALE", "PES17_NO_CROWD",
                                          "PES17_NO_MSAA", "PES17_MSAA", "PES17_BC_ASTC",
                                          "PES17_TEXTURE_STORE", "PES17_TEXTURE_STORE_MB", "PES17_ASPECT" };
         for (const char* key : optionalKeys) unsetenv(key);
@@ -1469,6 +1469,9 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
                 @{@"title":@"กำหนดเอง", @"value":@"custom"}]},
             @{@"key":@"framerate", @"title":@"จำกัด FPS", @"options":@[
                 @{@"title":@"60 FPS", @"value":@"60"}, @{@"title":@"30 FPS", @"value":@"30"}]},
+            @{@"key":@"thermal_protection", @"title":@"ระบบป้องกันความร้อนอัตโนมัติ", @"options":@[
+                @{@"title":@"เปิด · ลดภาระเมื่อเครื่องร้อน", @"value":@YES},
+                @{@"title":@"ปิด · ใช้ค่ากราฟิกตามปกติ", @"value":@NO}]},
             @{@"key":@"show_fps", @"title":@"แสดง FPS", @"options":@[
                 @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]},
             @{@"key":@"fps_top_right", @"title":@"ตำแหน่งตัวเลข FPS", @"options":@[
@@ -1555,6 +1558,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     ]];
     if ([profileKeys containsObject:key]) [defaults setObject:@"custom" forKey:@"quality_preset"];
     ApplyUserSettings();
+    if ([key isEqualToString:@"thermal_protection"])
+        UpdateThermalStatus(); // apply the current iOS thermal state immediately, without waiting for another notification
     if ([key isEqualToString:@"haptics"] || [key isEqualToString:@"manual_pass"] ||
         [key isEqualToString:@"full_pad"] || [key isEqualToString:@"button_type"])
         [_touch reloadSettings];
