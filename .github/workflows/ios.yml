@@ -351,20 +351,34 @@ jobs:
             exit 0
           }
 
-          rid=$(gh api "repos/$RELEASE_REPO/releases/tags/build-cache" --jq .id 2>/dev/null || true)
-
-          if [ -z "$rid" ]; then
-            gh api -X POST "repos/$RELEASE_REPO/releases" \
-              -f tag_name=build-cache \
-              -f name="Build cache" \
-              -f body="Private compiled game code cache." >/dev/null 2>&1 || true
+          # The earlier implementation swallowed release-creation errors and
+          # then attempted to upload to a release that did not exist. The
+          # previous successful IPA build produced an 80 MB cache archive but
+          # failed here with "release not found", forcing the next run to
+          # recompile the entire PowerPC game.
+          if ! gh release view build-cache --repo "$RELEASE_REPO" >/dev/null 2>&1; then
+            echo "Creating private build-cache release in $RELEASE_REPO"
+            if ! gh release create build-cache --repo "$RELEASE_REPO" \
+                --title "Build cache" \
+                --notes "Private compiled game code cache. Do not make this release public."; then
+              echo "::warning::Could not create build-cache release; compiled game remains valid, but next build may recompile."
+              rm -f "../$name"
+              exit 0
+            fi
           fi
 
-          if GH_TOKEN="$RELEASE_TOKEN" gh release upload build-cache \
-              "../$name" --repo "$RELEASE_REPO" --clobber; then
-            echo "Compiled game code cache uploaded: $name"
+          if ! gh release upload build-cache "../$name" --repo "$RELEASE_REPO" --clobber; then
+            echo "::warning::Could not upload compiled game code cache; next build may recompile."
+            rm -f "../$name"
+            exit 0
+          fi
+
+          asset_id=$(gh api "repos/$RELEASE_REPO/releases/tags/build-cache" \
+            --jq ".assets[] | select(.name==\"$name\") | .id" 2>/dev/null || true)
+          if [ -n "$asset_id" ]; then
+            echo "Verified private compiled game code cache asset: $name (asset $asset_id)"
           else
-            echo "::warning::Could not upload compiled game code cache"
+            echo "::warning::Upload returned success but the expected cache asset was not found."
           fi
 
           rm -f "../$name"
