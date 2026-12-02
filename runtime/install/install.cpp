@@ -212,17 +212,45 @@ namespace
         auto source = install::Source::Open(from, error);
         if (!source) return false;
 
-        // iOS commonly uses a case-insensitive filesystem. Reject ambiguous
-        // source names before copying, rather than allowing two disc entries
-        // such as DATA.CPK and data.cpk to overwrite the same destination.
+        // Validate relative paths before using them on the destination filesystem.
+        // iOS is commonly case-insensitive: reject duplicate paths and file/directory
+        // prefix collisions before any data is written.
         std::set<std::string> sourceNames;
         for (const auto& file : source->Files())
         {
-            std::string normalized = file.name;
+            if (file.name.empty() || file.name.find('\\') != std::string::npos ||
+                file.name.find('\0') != std::string::npos)
+            {
+                error = "The disc contains an invalid relative file path: " + file.name;
+                return false;
+            }
+            const fs::path relative = install::FromUtf8(file.name);
+            if (relative.empty() || relative.is_absolute() || relative.has_root_name() ||
+                relative.has_root_directory())
+            {
+                error = "The disc contains an unsafe file path: " + file.name;
+                return false;
+            }
+            for (const auto& component : relative)
+                if (component.empty() || component == "." || component == "..")
+                {
+                    error = "The disc contains an unsafe file path: " + file.name;
+                    return false;
+                }
+            std::string normalized = relative.generic_string();
             for (char& c : normalized) c = char(std::tolower(uint8_t(c)));
             if (!sourceNames.insert(normalized).second)
             {
-                error = "The disc contains duplicate file names (case-insensitive): " + file.name;
+                error = "The disc contains duplicate file paths (case-insensitive): " + file.name;
+                return false;
+            }
+        }
+        for (const auto& name : sourceNames)
+        {
+            const auto child = sourceNames.lower_bound(name + "/");
+            if (child != sourceNames.end() && child->compare(0, name.size() + 1, name + "/") == 0)
+            {
+                error = "The disc has a file/directory path collision: " + name;
                 return false;
             }
         }
@@ -290,14 +318,16 @@ namespace
 
         uint64_t needed = 0;
         std::vector<const install::Source::File*> copy;
-        const fs::path canonicalFolder = folder.lexically_normal();
         for (const auto* file : files)
         {
-            if (file->name.empty() || file->name == "." || file->name == ".." ||
-                file->name.find('/') != std::string::npos || file->name.find('\\') != std::string::npos)
-                continue;
-            const fs::path to = (folder / install::FromUtf8(file->name)).lexically_normal();
-            if (to.parent_path() != canonicalFolder) continue;
+            const fs::path relative = install::FromUtf8(file->name);
+            const fs::path to = (folder / relative).lexically_normal();
+            const fs::path within = to.lexically_relative(folder.lexically_normal());
+            if (within.empty() || within.is_absolute() || *within.begin() == "..")
+            {
+                error = "The disc contains a file path outside the game folder: " + file->name;
+                return false;
+            }
 
             if (fs::is_regular_file(to, ec) && fs::file_size(to, ec) == file->size)
             {
@@ -358,7 +388,15 @@ namespace
                 std::lock_guard lock(progress.lock);
                 progress.file = file->name;
             }
-            const fs::path to = folder / install::FromUtf8(file->name), partial = fs::path(to) += ".part";
+            const fs::path to = folder / install::FromUtf8(file->name);
+            std::error_code directoryError;
+            fs::create_directories(to.parent_path(), directoryError);
+            if (directoryError)
+            {
+                error = "Cannot create directory for " + file->name + ": " + directoryError.message();
+                return false;
+            }
+            const fs::path partial = fs::path(to.string() + ".part");
 
             struct PartCleaner
             {
