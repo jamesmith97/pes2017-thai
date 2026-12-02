@@ -261,7 +261,14 @@ case "$kind" in
         ;;
 
     *)
-        if [[ "$kind" == *"Xbox"* || "$kind" == *"ISO 9660"* ]] \
+        # A standalone Xbox 360 XEX is also reported by macOS file(1) as
+        # "Microsoft Xbox 360 executable". Do not confuse that with an
+        # Xbox 360 disc image; only route actual disc/container signatures
+        # through the XDVDFS extractor.
+        if [[ "$kind" == *"Xbox 360 executable"* || "$kind" == *"Xbox executable"* ]]; then
+            echo "Detected standalone Xbox executable; staging it directly..."
+            cp download.bin extracted/default.xex
+        elif [[ "$kind" == *"Xbox"* || "$kind" == *"ISO 9660"* ]] \
             || [ "$size" -gt 100000000 ]; then
             extract_iso download.bin
         else
