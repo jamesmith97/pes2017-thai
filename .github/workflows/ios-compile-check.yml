@@ -86,7 +86,7 @@ jobs:
           sha=d980192e175e6ff95bcd287af77e16fcb6597974
           dir="$GITHUB_WORKSPACE/../ffmpeg_xma"
           rm -rf "$dir" && mkdir -p "$dir"
-          curl -fsSL --retry 3 -o ../ffmpeg_xma.tar.gz "https://github.com/has207/FFmpeg/archive/$sha.tar.gz"
+          curl --fail --show-error --location --silent --retry 8 --retry-all-errors --retry-delay 5 --connect-timeout 30 --max-time 600 -o ../ffmpeg_xma.tar.gz "https://codeload.github.com/has207/FFmpeg/tar.gz/$sha"
           echo "9237b42a9d27579127ffdba6e952b8a9c0826495d0bcdbfa19e4a71e39fe8974  ../ffmpeg_xma.tar.gz" | shasum -a 256 -c -
           tar -xzf ../ffmpeg_xma.tar.gz -C "$dir" --strip-components=1
           test -f "$dir/libavcodec/avcodec.c"
