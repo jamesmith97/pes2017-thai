@@ -27,6 +27,19 @@ static NSString *PESRedirectURLsKey(NSString *identifier) {
 }
 static constexpr NSUInteger kMaximumLandingPageRedirects = 5;
 
+// Compare complete origins before forwarding credentials across redirects.
+// Host-only comparison would also forward cookies to a different port.
+static NSString *PESOriginKey(NSURL *url) {
+    NSString *scheme = url.scheme.lowercaseString ?: @"";
+    NSString *host = url.host.lowercaseString ?: @"";
+    if (!scheme.length || !host.length) return @"";
+    NSInteger port = url.port.integerValue;
+    if (port <= 0) port = [scheme isEqualToString:@"https"] ? 443 :
+                          ([scheme isEqualToString:@"http"] ? 80 : -1);
+    if (port < 0) return @"";
+    return [NSString stringWithFormat:@"%@://%@:%ld", scheme, host, (long)port];
+}
+
 // Keep resume data out of NSTemporaryDirectory, which iOS may purge while suspended.
 static NSURL *PESResumeDataURL(void) {
     NSURL *support = [NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory
@@ -343,7 +356,7 @@ static NSURL *PESResumeDataURL(void) {
     self.redirectCount = 0;
     self.visitedRedirectURLs = [NSMutableSet setWithObject:url.absoluteString ?: @""];
     self.requestHeaders = [headers copy] ?: @{};
-    self.initialRequestHost = url.host.lowercaseString ?: @"";
+    self.initialRequestHost = PESOriginKey(url);
     [NSUserDefaults.standardUserDefaults setObject:self.downloadIdentifier forKey:PESDownloadIdentifierDefaultsKey];
     [NSUserDefaults.standardUserDefaults setInteger:0 forKey:PESRedirectCountKey(self.downloadIdentifier)];
     [NSUserDefaults.standardUserDefaults setObject:self.visitedRedirectURLs.allObjects forKey:PESRedirectURLsKey(self.downloadIdentifier)];
@@ -668,15 +681,14 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLReques
                 // belonging to this exact task; never use a global cookie jar.
                 NSDictionary<NSString *, NSString *> *savedHeaders =
                     self.requestHeaders ?: downloadTask.originalRequest.allHTTPHeaderFields ?: @{};
-                NSString *originHost = self.initialRequestHost.length
-                    ? self.initialRequestHost : downloadTask.originalRequest.URL.host.lowercaseString;
-                NSString *nextHost = nextURL.host.lowercaseString ?: @"";
-                BOOL sameOriginHost = originHost.length && [nextHost isEqualToString:originHost];
+                NSString *originKey = self.initialRequestHost.length
+                    ? self.initialRequestHost : PESOriginKey(downloadTask.originalRequest.URL);
+                BOOL sameOrigin = originKey.length && [PESOriginKey(nextURL) isEqualToString:originKey];
                 [savedHeaders enumerateKeysAndObjectsUsingBlock:^(NSString *key, NSString *value, BOOL *stop) {
                     NSString *lowerKey = key.lowercaseString;
                     if (!key.length || !value.length || [lowerKey isEqualToString:@"host"] ||
                         [lowerKey isEqualToString:@"content-length"] ||
-                        (!sameOriginHost && ([lowerKey isEqualToString:@"cookie"] || [lowerKey isEqualToString:@"authorization"]))) return;
+                        (!sameOrigin && ([lowerKey isEqualToString:@"cookie"] || [lowerKey isEqualToString:@"authorization"]))) return;
                     [nextRequest setValue:value forHTTPHeaderField:key];
                 }];
                 if (downloadTask.response.URL.absoluteString.length)
