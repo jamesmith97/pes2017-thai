@@ -96,6 +96,7 @@ jobs:
           RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           RELEASE_REPO: ${{ secrets.RELEASE_REPO }}
           GOFILE_ACCOUNT_TOKEN: ${{ secrets.GOFILE_ACCOUNT_TOKEN }}
+          EXPECTED_XEX_SHA256: ${{ secrets.EXPECTED_XEX_SHA256 || '21919c88892d1c83300d3123a880df21e72f75e16bcbd604a4878f4060a8e84a' }}
         timeout-minutes: 45
         run: |
           mkdir -p ../GAME
@@ -140,7 +141,15 @@ jobs:
             exit 1
           }
 
-          echo "XEX_SHA=$(shasum -a 256 ../GAME/default.xex | cut -d' ' -f1)" >> "$GITHUB_ENV"
+          actual_sha=$(shasum -a 256 ../GAME/default.xex | cut -d' ' -f1)
+          expected_sha=$(printf '%s' "$EXPECTED_XEX_SHA256" | tr '[:upper:]' '[:lower:]')
+          [ "$actual_sha" = "$expected_sha" ] || {
+            echo "::error::Extracted default.xex SHA-256 does not match the verified PES 2017 executable."
+            echo "Expected: $expected_sha"
+            echo "Actual:   $actual_sha"
+            exit 1
+          }
+          echo "XEX_SHA=$actual_sha" >> "$GITHUB_ENV"
 
       - name: Stage the executable for CMake
         run: |
