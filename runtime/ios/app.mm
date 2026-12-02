@@ -1217,7 +1217,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         [root.bottomAnchor constraintEqualToAnchor:page.view.bottomAnchor constant:-20]
     ]];
     UILabel* title = [UILabel new]; title.text = @"การตั้งค่า PES 2017";
-    title.font = [UIFont systemFontOfSize:25 weight:UIFontWeightBold]; title.textColor = UIColor.whiteColor;
+    title.font = [UIFont systemFontOfSize:25 weight:UIFontWeightBold]; title.textColor = UIColor.labelColor;
     [root addArrangedSubview:title];
     UILabel* subtitle = [UILabel new]; subtitle.text = @"เลือกหมวดหมู่ แล้วแตะรายการเพื่อเปลี่ยนค่า";
     subtitle.font = [UIFont systemFontOfSize:14]; subtitle.textColor = UIColor.secondaryLabelColor;
@@ -1426,7 +1426,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     }] forControlEvents:UIControlEventTouchUpInside];
     [root addArrangedSubview:back];
     UILabel* title = [UILabel new]; title.text = item[@"title"];
-    title.font = [UIFont systemFontOfSize:23 weight:UIFontWeightBold]; title.textColor = UIColor.whiteColor;
+    title.font = [UIFont systemFontOfSize:23 weight:UIFontWeightBold]; title.textColor = UIColor.labelColor;
     [root addArrangedSubview:title];
     UILabel* hint = [UILabel new]; hint.text = @"เลือกค่าที่ต้องการ ระบบจะบันทึกให้อัตโนมัติ";
     hint.font = [UIFont systemFontOfSize:14]; hint.textColor = UIColor.secondaryLabelColor;
