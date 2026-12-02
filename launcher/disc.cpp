@@ -58,8 +58,12 @@ namespace
             std::copy(volume, volume + kSector, volume_.begin());
             const uint32_t rootSector = Le32(volume + 0x14), rootSize = Le32(volume + 0x18);
             const uint64_t rootOffset = base_ + uint64_t(rootSector) * kSector;
-            if (rootSize == 0 || rootSize > 32 * 1024 * 1024 ||
-                rootOffset > imageSize_ || rootSize > imageSize_ - rootOffset)
+            const bool emptyRoot = rootSector == 0 && rootSize == 0;
+            // XDVDFS specifies (sector,size) = (0,0) for an empty root table.
+            // Reject only mismatched zero metadata; a valid empty volume then
+            // reaches the normal "no files" result instead of a corrupt-header error.
+            if ((rootSector == 0) != (rootSize == 0) || rootSize > 32 * 1024 * 1024 ||
+                (!emptyRoot && (rootOffset > imageSize_ || rootSize > imageSize_ - rootOffset)))
             {
                 error = "the disc image has invalid root directory metadata";
                 return false;
