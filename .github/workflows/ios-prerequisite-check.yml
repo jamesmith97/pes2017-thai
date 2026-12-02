@@ -59,5 +59,7 @@ jobs:
           products="$GITHUB_WORKSPACE/build-liveactivity/Build/Products/Release-iphoneos"
           test -d "$products/PESLiveActivity.framework"
           test -f "$products/PESLiveActivity.framework/Headers/PESLiveActivity-Swift.h"
+          test -f "$products/PESLiveActivity.framework/PESLiveActivity"
           test -d "$products/PESDownloadActivity.appex"
-          echo "PASS: framework and extension compiled for iOS device SDK."
+          test -f "$products/PESDownloadActivity.appex/Info.plist"
+          echo "PASS: framework binary, Swift interface, and extension bundle exist for iOS device SDK."
