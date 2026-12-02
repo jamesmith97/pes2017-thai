@@ -407,15 +407,21 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLReques
         return;
     }
     NSString *digest = [NSString stringWithUTF8String:hash.FinalHex().c_str()];
-    NSURL *cache = [NSFileManager.defaultManager URLsForDirectory:NSCachesDirectory
-                                                        inDomains:NSUserDomainMask].firstObject;
+    // Keep the completed ISO in Documents, not Caches: iOS may purge Caches
+    // while the app is suspended or before the user relaunches it. The existing
+    // launcher scanner already searches imported disc images in this folder,
+    // so a relaunch can hand the file to the installer without a lost callback.
+    NSURL *documents = [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory
+                                                            inDomains:NSUserDomainMask].firstObject;
     NSString *name = [NSString stringWithFormat:@"PES2017-%@.iso", NSUUID.UUID.UUIDString];
-    NSURL *target = [cache URLByAppendingPathComponent:name];
+    NSURL *target = [documents URLByAppendingPathComponent:name];
     NSError *moveError = nil;
     if (![NSFileManager.defaultManager moveItemAtURL:location toURL:target error:&moveError]) {
-        [self finish:nil digest:nil error:moveError ?: [self error:7 text:@"ย้ายไฟล์เข้า Cache ไม่สำเร็จ"]];
+        [self finish:nil digest:nil error:moveError ?: [self error:7 text:@"ย้ายไฟล์ดาวน์โหลดเข้า Documents ไม่สำเร็จ"]];
         return;
     }
+    // Large game images are user content, but should not inflate device backups.
+    [target setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:nil];
     [self finish:target digest:digest error:nil];
 }
 
