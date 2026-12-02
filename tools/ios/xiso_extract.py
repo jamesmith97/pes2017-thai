@@ -55,8 +55,8 @@ def find_entry(f, base, sector, size, wanted):
     stack = [0]
     while stack:
         index = stack.pop()
-        # B-tree pointers are four-byte units. 0xFFFF is the no-child marker;
-        # entries with two 0xFFFF children are valid leaves, not padding.
+        # B-tree pointers are four-byte units. Retail images use 0 and
+        # 0xFFFF as absent-child markers; zero must not recurse to the root.
         if len(table) < 14 or index > (len(table) - 14) // 4:
             raise RuntimeError("XDVDFS directory contains an out-of-range B-tree pointer")
         if index in seen:
@@ -74,9 +74,9 @@ def find_entry(f, base, sector, size, wanted):
             raise RuntimeError("XDVDFS directory contains an invalid entry name")
         if name.lower() == wanted.lower():
             return start, length, attributes
-        if left != 0xFFFF:
+        if left not in (0, 0xFFFF):
             stack.append(left)
-        if right != 0xFFFF:
+        if right not in (0, 0xFFFF):
             stack.append(right)
     return None
 
