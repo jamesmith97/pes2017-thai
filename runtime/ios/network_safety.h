@@ -37,8 +37,13 @@ inline bool IsNonPublicIPv6Address(const in6_addr& address) noexcept {
         IN6_IS_ADDR_LINKLOCAL(&address) ||
         IN6_IS_ADDR_SITELOCAL(&address) ||
         (bytes[0] & 0xfeu) == 0xfcu || // fc00::/7 unique-local
+        (bytes[0] & 0xe0u) != 0x20u || // only 2000::/3 global-unicast space
         (bytes[0] == 0x20u && bytes[1] == 0x01u &&
-         bytes[2] == 0x0du && bytes[3] == 0xb8u)) { // 2001:db8::/32 documentation
+         bytes[2] == 0x0du && bytes[3] == 0xb8u) || // 2001:db8::/32 documentation
+        (bytes[0] == 0x20u && bytes[1] == 0x01u &&
+         bytes[2] == 0x00u && (bytes[3] & 0xfeu) == 0x00u) || // 2001:0000::/23 protocol assignments
+        (bytes[0] == 0x20u && bytes[1] == 0x02u) || // 2002::/16 6to4 (embedded IPv4)
+        (bytes[0] == 0x3fu && (bytes[1] & 0xf0u) == 0xf0u)) { // 3fff::/20 documentation
         return true;
     }
 
