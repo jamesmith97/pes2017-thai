@@ -73,9 +73,9 @@ jobs:
           check_file() {
             local label="$1" file="$2"
             if [ -f "$file" ]; then
-              echo "| $label | PASS | `$file` exists |" >> "$report"
+              echo "| $label | PASS | \`$file\` exists |" >> "$report"
             else
-              echo "| $label | FAIL | `$file` missing |" >> "$report"
+              echo "| $label | FAIL | \`$file\` missing |" >> "$report"
             fi
           }
 
@@ -195,6 +195,13 @@ jobs:
           } >> "$report"
 
           cat "$report"
+
+          # A green workflow must mean every required source check passed.
+          # Do not silently succeed when a marker reports FAIL or ACTION REQUIRED.
+          if grep -Eq '\\| (FAIL|ACTION REQUIRED) \\|' "$report"; then
+            echo "::error::Source audit reported a failed or action-required check."
+            exit 1
+          fi
 
       - name: Save audit report
         uses: actions/upload-artifact@v4
