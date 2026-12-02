@@ -5,7 +5,10 @@ import struct
 import tempfile
 import unittest
 
-from xdvdfs import MAGIC, SECTOR, XDvdFs
+try:
+    from .xdvdfs import MAGIC, SECTOR, XDvdFs
+except ImportError:  # Allow running this file directly from tools/.
+    from xdvdfs import MAGIC, SECTOR, XDvdFs
 
 
 class XDvdFsTests(unittest.TestCase):
