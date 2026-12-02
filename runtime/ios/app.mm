@@ -75,7 +75,7 @@ namespace
             default:                                status = 0; break;
         }
         // A disabled protection mode must not trigger thermal scaling.
-        if (NSUserDefaults.standardUserDefaults.boolForKey(@"thermal_protection"))
+        if ([NSUserDefaults.standardUserDefaults boolForKey:@"thermal_protection"])
             vk::renderer::SetThermalStatus(status);
         else
             vk::renderer::SetThermalStatus(0);
@@ -652,7 +652,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
                         [host hasSuffix:[@"." stringByAppendingString:domain]]);
                     NSString *cookiePath = cookie.path.length ? cookie.path : @"/";
                     BOOL pathMatches = [requestPath hasPrefix:cookiePath] &&
-                        ([requestPath.length == cookiePath.length] ||
+                        ((requestPath.length == cookiePath.length) ||
                          [cookiePath hasSuffix:@"/"] ||
                          [requestPath characterAtIndex:cookiePath.length] == '/');
                     BOOL notExpired = !cookie.expiresDate || [cookie.expiresDate compare:now] == NSOrderedDescending;
