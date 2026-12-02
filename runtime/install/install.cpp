@@ -398,7 +398,24 @@ namespace
                 error = "Cannot create directory for " + file->name + ": " + directoryError.message();
                 return false;
             }
-            const fs::path partial = fs::path(to.string() + ".part");
+            // Existing symlinks inside the destination must not redirect a
+            // nested install outside the selected game folder.
+            const fs::path canonicalRoot = fs::weakly_canonical(folder, directoryError);
+            const fs::path canonicalParent = fs::weakly_canonical(to.parent_path(), directoryError);
+            if (directoryError)
+            {
+                error = "Cannot verify the destination for " + file->name + ": " + directoryError.message();
+                return false;
+            }
+            const fs::path canonicalRelative = canonicalParent.lexically_relative(canonicalRoot);
+            if (canonicalRelative.empty() || canonicalRelative.is_absolute() ||
+                *canonicalRelative.begin() == "..")
+            {
+                error = "The destination for " + file->name + " resolves outside the game folder.";
+                return false;
+            }
+            fs::path partial = to;
+            partial += ".part";
 
             struct PartCleaner
             {
