@@ -7,6 +7,13 @@ on:
         description: "Google Drive file ID (public link)"
         required: true
         default: "1lyfGeyiBoq0a06VzwfTPyKjZJOcR-37T"
+  push:
+    branches:
+      - feature/ios-launcher-settings
+    paths:
+      - ".github/workflows/iso-audit.yml"
+      - "tools/xdvdfs.py"
+      - "tools/cpk_audit.py"
 
 permissions:
   contents: read
