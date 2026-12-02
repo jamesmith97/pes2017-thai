@@ -475,12 +475,18 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLReques
                 @"(?i)href\\s*=\\s*[\"'](https?://[^\"'<> ]+)[\"']",
                 @"(?i)(?:window\\.location(?:\\.href)?|location\\.replace)\\s*\\(?\\s*[\"'](https?://[^\"']+)[\"']",
                 @"(?i)content\\s*=\\s*[\"'][^;\"']*;\\s*url=(https?://[^\"']+)"
+                // Some hosts embed the direct file URL in JSON/script data rather
+                // than an href or location assignment. Scan absolute URLs too.
+                @"(?i)(https?://[^\"'<>\\s]+)"
             ];
             for (NSString *pattern in patterns) {
                 NSRegularExpression *regex = [NSRegularExpression regularExpressionWithPattern:pattern options:0 error:nil];
                 for (NSTextCheckingResult *match in [regex matchesInString:html options:0 range:NSMakeRange(0, html.length)]) {
                     if (match.numberOfRanges < 2) continue;
                     NSString *value = [[html substringWithRange:[match rangeAtIndex:1]] stringByReplacingOccurrencesOfString:@"&amp;" withString:@"&"];
+                    // Normalize JSON-escaped URL separators before NSURL parsing.
+                    value = [value stringByReplacingOccurrencesOfString:@"\\\\/" withString:@"/"];
+                    value = [value stringByReplacingOccurrencesOfString:@"\\\\u0026" withString:@"&"];
                     NSString *lower = value.lowercaseString;
                     if ([lower containsString:@".iso"] || [lower containsString:@".xiso"] ||
                         [lower containsString:@".zip"] || [lower containsString:@"drive.usercontent.google.com/download"] ||
