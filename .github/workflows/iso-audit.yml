@@ -10,6 +10,9 @@ on:
       - ".github/workflows/iso-audit.yml"
       - "launcher/disc.cpp"
       - "tools/tests/xdvdfs_cpp_audit.cpp"
+      - "tools/xdvdfs.py"
+      - "tools/cpk_audit.py"
+      - "tools/tests/test_xdvdfs.py"
   workflow_dispatch:
     inputs:
       drive_file_id:
