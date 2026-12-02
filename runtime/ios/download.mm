@@ -104,6 +104,9 @@ static NSURL *PESResumeDataURL(void) {
             // Migrate one legacy task; never adopt an ambiguous set.
             if (!identifier.length) {
                 if (duplicates.count) {
+                    // Multiple legacy tasks cannot be distinguished safely.
+                    // Cancel every matching task rather than leave one orphaned.
+                    [restored cancel];
                     for (NSURLSessionDownloadTask *duplicate in duplicates) [duplicate cancel];
                     return;
                 }
