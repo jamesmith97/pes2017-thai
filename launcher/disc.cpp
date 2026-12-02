@@ -175,7 +175,7 @@ namespace
                 if (ec) break;
                 if (fs::is_symlink(status))
                 {
-                    if (it->is_directory(ec)) it.disable_recursion_pending();
+                    it.disable_recursion_pending();
                     continue;
                 }
                 if (!fs::is_regular_file(status)) continue;
