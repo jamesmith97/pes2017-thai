@@ -77,13 +77,70 @@ download_file() {
             "https://api.onedrive.com/v1.0/shares/u!${encoded}/root/content"
 
     elif [[ "$GAME_URL" == *github.com/*/releases/download/* ]]; then
-        echo "Downloading private GitHub Release asset..."
+        echo "Resolving private GitHub Release asset through the GitHub API..."
         : "${GITHUB_RELEASE_TOKEN:?Set PES_GAME_RELEASE_TOKEN with read access to the private game-release repository}"
-        curl -fL --retry 4 --retry-all-errors \
+
+        # Resolve the release tag and asset ID first. This distinguishes an inaccessible
+        # private repository/release from a stale or incorrect browser-download URL.
+        if [[ "$GAME_URL" =~ ^https://github.com/([^/]+)/([^/]+)/releases/download/([^/]+)/(.+)$ ]]; then
+            RELEASE_OWNER="${BASH_REMATCH[1]}"
+            RELEASE_REPO="${BASH_REMATCH[2]}"
+            RELEASE_TAG="${BASH_REMATCH[3]}"
+            RELEASE_ASSET_PATH="${BASH_REMATCH[4]}"
+        else
+            echo "::error::Unsupported GitHub Release URL format."
+            exit 1
+        fi
+
+        RELEASE_API_URL="https://api.github.com/repos/${RELEASE_OWNER}/${RELEASE_REPO}/releases/tags/${RELEASE_TAG}"
+        API_STATUS="$(curl -sS -L --retry 3 --retry-all-errors \
+            --connect-timeout 30 \
+            -H "Authorization: Bearer $GITHUB_RELEASE_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            -o release.json -w '%{http_code}' "$RELEASE_API_URL")"
+
+        if [ "$API_STATUS" != "200" ]; then
+            echo "::error::GitHub Release API returned HTTP $API_STATUS for ${RELEASE_OWNER}/${RELEASE_REPO} tag ${RELEASE_TAG}."
+            echo "Check that the token can read this private repository and that the release tag exists."
+            if [ "$API_STATUS" = "404" ]; then
+                echo "GitHub returns 404 for both missing releases and private resources the token cannot access."
+            fi
+            exit 1
+        fi
+
+        ASSET_NAME="$(basename "$RELEASE_ASSET_PATH")"
+        python3 - "$ASSET_NAME" <<'PY'
+import json, sys
+wanted = sys.argv[1]
+with open("release.json", encoding="utf-8") as f:
+    release = json.load(f)
+matches = [a for a in release.get("assets", []) if a.get("name") == wanted]
+if len(matches) != 1:
+    print(f"::error::Expected exactly one release asset named {wanted!r}; found {len(matches)}.")
+    print("Available assets:", [a.get("name") for a in release.get("assets", [])])
+    sys.exit(1)
+asset = matches[0]
+if not asset.get("id"):
+    print("::error::GitHub Release asset has no numeric ID.")
+    sys.exit(1)
+with open("release-asset-id.txt", "w", encoding="ascii") as f:
+    f.write(str(asset["id"]))
+print("Resolved release asset:", asset["name"], "size:", asset.get("size"), "bytes")
+PY
+        ASSET_ID="$(cat release-asset-id.txt)"
+        ASSET_STATUS="$(curl -sS -L --retry 4 --retry-all-errors \
             --connect-timeout 30 \
             -H "Authorization: Bearer $GITHUB_RELEASE_TOKEN" \
             -H "Accept: application/octet-stream" \
-            -o download.bin "$GAME_URL"
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            -o download.bin -w '%{http_code}' \
+            "https://api.github.com/repos/${RELEASE_OWNER}/${RELEASE_REPO}/releases/assets/${ASSET_ID}")"
+
+        if [ "$ASSET_STATUS" != "200" ]; then
+            echo "::error::GitHub Release asset API returned HTTP $ASSET_STATUS for asset ID $ASSET_ID."
+            exit 1
+        fi
 
     elif [[ "$GAME_URL" == *gofile.io/d/* || "$GAME_URL" == *gofile.io/file/* ]]; then
         echo "Resolving GoFile share link through the authenticated GoFile API..."
