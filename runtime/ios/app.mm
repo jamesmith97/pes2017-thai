@@ -74,7 +74,11 @@ namespace
             case NSProcessInfoThermalStateNominal:
             default:                                status = 0; break;
         }
-        vk::renderer::SetThermalStatus(status);
+        // A disabled protection mode must not trigger thermal scaling.
+        if (NSUserDefaults.standardUserDefaults.boolForKey(@"thermal_protection"))
+            vk::renderer::SetThermalStatus(status);
+        else
+            vk::renderer::SetThermalStatus(0);
     }
 
     void ObserveThermalState()
@@ -309,7 +313,7 @@ namespace
         for (const char* key : optionalKeys) unsetenv(key);
         // Settings.bundle's DefaultValues only reach NSUserDefaults once the
         // page has been opened, so the same defaults are registered here.
-        [d registerDefaults:@{ @"resolution": @"native", @"widescreen": @YES, @"framerate": @"60",
+        [d registerDefaults:@{ @"resolution": @"native", @"widescreen": @YES, @"framerate": @"60", @"thermal_protection": @YES,
                                @"manual_pass": @NO, @"full_pad": @NO, @"haptics": @YES,
                                @"backups_kept": @"5", @"astc": @YES, @"gesture_ms": @"500", @"swipe_distance": @"medium",
                                @"msaa": @YES, @"aniso": @"16", @"fsr_sharpness": @"0.2", @"colour": @"natural",
@@ -386,12 +390,12 @@ namespace
         NSString* aa = [d stringForKey:@"aa_level"] ?: ([d boolForKey:@"msaa"] ? @"on" : @"off");
         setenv("PES17_NO_MSAA", [aa isEqualToString:@"off"] ? "1" : "0", 0);
         if ([aa isEqualToString:@"4"]) setenv("PES17_MSAA", "4", 0);
-        // Always enable the renderer's thermal rule on iOS. The live
-        // NSProcessInfo thermal observer feeds SetThermalStatus(), and the
-        // renderer lowers scene scale while the device is hot, then recovers
-        // toward the user's selected resolution as the thermal state improves.
-        // The optional dynamic_res setting additionally enables GPU-time scaling.
-        setenv("PES17_HEAT_SCALE", "1", 0);
+        // Thermal protection is user-controllable in Settings.bundle.
+        // When disabled, do not feed a non-nominal thermal status to the renderer.
+        if ([d boolForKey:@"thermal_protection"])
+            setenv("PES17_HEAT_SCALE", "1", 0);
+        else
+            setenv("PES17_HEAT_SCALE", "0", 1);
         if ([d boolForKey:@"dynamic_res"]) setenv("PES17_DYNAMIC_SCALE", "1", 0);
         // Crowd: off saves the GPU (the stands stay, empty).
         if (![d boolForKey:@"crowd"]) setenv("PES17_NO_CROWD", "1", 0);
@@ -410,7 +414,7 @@ namespace
         // Thermal state is a system-wide signal, not a temperature reading.
         // Renderer settings are read at startup, so this is a launch-time fallback.
         const NSProcessInfoThermalState thermal = NSProcessInfo.processInfo.thermalState;
-        if (thermal >= NSProcessInfoThermalStateSerious)
+        if ([d boolForKey:@"thermal_protection"] && thermal >= NSProcessInfoThermalStateSerious)
         {
             setenv("PES17_SCENE_SCALE", "0.75", 1);
             setenv("PES17_FPS_LIMIT", "30", 1);
@@ -419,7 +423,7 @@ namespace
             setenv("PES17_MAX_ANISO", "4", 1);
             LOGW("ios: serious thermal state at launch; using 30 fps low-load profile");
         }
-        else if (thermal == NSProcessInfoThermalStateFair)
+        else if ([d boolForKey:@"thermal_protection"] && thermal == NSProcessInfoThermalStateFair)
         {
             setenv("PES17_DYNAMIC_SCALE", "1", 1);
             setenv("PES17_MAX_ANISO", "8", 1);
