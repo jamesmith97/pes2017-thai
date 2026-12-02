@@ -18,6 +18,7 @@ typedef void (^PESDownloadCompletion)(NSURL * _Nullable fileURL, NSString * _Nul
 - (void)pause;
 - (void)resume;
 - (void)cancel;
+- (void)setBackgroundEventsCompletionHandler:(void (^)(void))completion;
 @end
 
 NS_ASSUME_NONNULL_END
