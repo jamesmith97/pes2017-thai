@@ -154,14 +154,15 @@ static NSURL *PESResumeDataURL(void) {
     // cancellation callback cannot be mistaken for a user cancellation.
     self.paused = YES;
     [task cancelByProducingResumeData:^(NSData *resumeData) {
-        NSURL *resumeURL = PESResumeDataURL();
-        NSError *writeError = nil;
-        BOOL saved = resumeData.length &&
-            [resumeData writeToURL:resumeURL options:NSDataWritingAtomic error:&writeError];
-        // NSURLSession may invoke this completion on a private queue. Keep all
-        // manager state transitions and UI notifications serialized on main.
+        // NSURLSession may invoke this completion on a private queue. Serialize
+        // identity checking, persistence and state changes on main so a late
+        // pause callback cannot overwrite resume data for a newer download.
         dispatch_async(dispatch_get_main_queue(), ^{
             if (task != self.task) return;
+            NSURL *resumeURL = PESResumeDataURL();
+            NSError *writeError = nil;
+            BOOL saved = resumeData.length &&
+                [resumeData writeToURL:resumeURL options:NSDataWritingAtomic error:&writeError];
             if (saved) {
                 self.running = NO;
                 self.paused = YES;
