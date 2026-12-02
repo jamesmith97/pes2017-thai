@@ -47,6 +47,13 @@ namespace
 
             uint8_t volume[kSector];
             if (!ReadAt(base_ + 32 * kSector, volume, kSector)) { error = "the disc image is cut short"; return false; }
+            // Match the complete descriptor validation used by tools/xdvdfs.py:
+            // the XDVDFS magic is mirrored in the final 20 bytes of the sector.
+            if (std::memcmp(volume + 0x7EC, kMagic, 20) != 0)
+            {
+                error = "the Xbox 360 volume descriptor is incomplete or corrupt";
+                return false;
+            }
             const uint32_t rootSector = Le32(volume + 0x14), rootSize = Le32(volume + 0x18);
             const uint64_t rootOffset = base_ + uint64_t(rootSector) * kSector;
             if (rootSize == 0 || rootSize > 32 * 1024 * 1024 ||
