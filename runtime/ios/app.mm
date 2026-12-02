@@ -759,6 +759,19 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _modsButton = [UIButton buttonWithType:UIButtonTypeSystem];
     _modsButton.hidden = YES;
 
+    __weak typeof(self) weakSelf = self;
+    [NSNotificationCenter.defaultCenter addObserverForName:PESDownloadStateDidChangeNotification
+        object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self || note.object != self->_downloadManager) return;
+            BOOL paused = [note.userInfo[@"paused"] boolValue];
+            BOOL running = [note.userInfo[@"running"] boolValue];
+            self->_pauseButton.enabled = running && !paused;
+            self->_resumeButton.enabled = paused && !running;
+            self->_cancelButton.enabled = running || paused;
+            if (paused) self->_status.text = @"พักดาวน์โหลดแล้ว · สามารถกด ต่อ เพื่อดาวน์โหลดต่อ";
+        }];
+
     if ([NSUserDefaults.standardUserDefaults boolForKey:@"show_fps"]) {
         _fps = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, 74, 22)];
         _fps.font = [UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightBold];
