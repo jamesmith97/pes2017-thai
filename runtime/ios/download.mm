@@ -558,7 +558,7 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLReques
         BOOL safe = [self isSafeHTTPSURL:target];
         dispatch_async(dispatch_get_main_queue(), ^{
             NSMutableURLRequest *redirect = [request mutableCopy];
-            NSString *sourceHost = task.originalRequest.URL.host.lowercaseString ?: @"";
+            NSString *sourceHost = task.currentRequest.URL.host.lowercaseString ?: task.originalRequest.URL.host.lowercaseString ?: @"";
             NSString *targetHost = request.URL.host.lowercaseString ?: @"";
             if (![sourceHost isEqualToString:targetHost]) {
                 [redirect setValue:nil forHTTPHeaderField:@"Cookie"];
@@ -756,6 +756,8 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLReques
     [NSUserDefaults.standardUserDefaults removeObjectForKey:PESRedirectCountKey(self.downloadIdentifier)];
     [NSUserDefaults.standardUserDefaults removeObjectForKey:PESRedirectURLsKey(self.downloadIdentifier)];
     self.downloadIdentifier = nil;
+    self.requestHeaders = nil;
+    self.initialRequestHost = nil;
     [NSUserDefaults.standardUserDefaults removeObjectForKey:PESDownloadIdentifierDefaultsKey];
     self.redirectCount = 0;
     [self.visitedRedirectURLs removeAllObjects];
