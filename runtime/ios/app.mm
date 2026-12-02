@@ -833,7 +833,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     const CGFloat playW = MIN(190.0 * scale, usableW * 0.30);
     const CGFloat playH = 46.0 * scale;
     _playButton.frame = CGRectMake(usableW - playW - 18.0 * scale,
-                                   panelH - 116.0 * scale,
+                                   panelH - 136.0 * scale,
                                    playW, playH);
     [_downloadPanel bringSubviewToFront:_playButton];
 
@@ -922,6 +922,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 
 - (void)showAbout
 {
+    if (!self.isViewLoaded || !self.view.window || self.presentedViewController) return;
     UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"PES2017"
         message:@"PES2017 Launcher · Thai localization\nNative iOS port\n\nจัดการไฟล์เกม ดาวน์โหลด และตั้งค่าการเล่นได้จากหน้านี้"
         preferredStyle:UIAlertControllerStyleAlert];
@@ -938,7 +939,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     [_downloadManager pause];
     _status.text = @"กำลังพักดาวน์โหลดและบันทึกจุดดาวน์โหลด…";
     _pauseButton.enabled = NO;
-    _resumeButton.enabled = YES;
+    _resumeButton.enabled = NO; // Resume is enabled only after resume data is safely written.
 }
 
 - (void)resumeGameDownload
