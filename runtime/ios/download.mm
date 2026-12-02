@@ -228,6 +228,16 @@ static NSURL *PESResumeDataURL(void) {
 
 - (void)resume {
     if (!self.paused || self.running || !self.session) return;
+    // A task restored by the background session is resumed directly. Tasks
+    // paused by this manager instead use the persisted NSURLSession resume data.
+    if (self.task && self.task.state == NSURLSessionTaskStateSuspended) {
+        self.running = YES;
+        self.paused = NO;
+        [self.task resume];
+        [NSNotificationCenter.defaultCenter postNotificationName:PESDownloadStateDidChangeNotification
+            object:self userInfo:@{@ "paused": @NO, @ "running": @YES}];
+        return;
+    }
     NSURL *resumeURL = PESResumeDataURL();
     NSData *resumeData = [NSData dataWithContentsOfURL:resumeURL];
     if (!resumeData.length) {
