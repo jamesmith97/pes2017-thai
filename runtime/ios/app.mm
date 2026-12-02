@@ -787,6 +787,9 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
             }
             if (paused) self->_status.text = @"พักดาวน์โหลดแล้ว · สามารถกด ต่อ เพื่อดาวน์โหลดต่อ";
         }];
+    // Replay the manager snapshot in case background-task enumeration finished
+    // before this view controller registered its observer.
+    [_downloadManager publishCurrentState];
 
     if ([NSUserDefaults.standardUserDefaults boolForKey:@"show_fps"]) {
         _fps = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, 74, 22)];
