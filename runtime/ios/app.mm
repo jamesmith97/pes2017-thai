@@ -1539,6 +1539,9 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     ]];
     if ([profileKeys containsObject:key]) [defaults setObject:@"custom" forKey:@"quality_preset"];
     ApplyUserSettings();
+    if ([key isEqualToString:@"haptics"] || [key isEqualToString:@"manual_pass"] ||
+        [key isEqualToString:@"full_pad"] || [key isEqualToString:@"button_type"])
+        [_touch reloadSettings];
     if ([key isEqualToString:@"show_fps"]) {
         const BOOL show = [defaults boolForKey:@"show_fps"];
         if (show && !_fps) {
