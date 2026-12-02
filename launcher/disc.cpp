@@ -164,10 +164,18 @@ namespace
                 std::string name(reinterpret_cast<const char*>(e + 14), length);
                 if (name.empty() || name == "." || name == ".." ||
                     name.find('/') != std::string::npos || name.find('\\') != std::string::npos ||
-                    name.find('\0') != std::string::npos) continue;
+                    name.find('\0') != std::string::npos)
+                {
+                    walkError_ = "a disc directory contains an invalid file name";
+                    return;
+                }
 
                 const std::string fullName = prefix.empty() ? name : prefix + "/" + name;
-                if (fullName.size() > kMaximumPathLength) continue;
+                if (fullName.size() > kMaximumPathLength)
+                {
+                    walkError_ = "a disc path exceeds the supported maximum length";
+                    return;
+                }
                 const uint32_t startSector = Le32(e + 4);
                 const uint32_t entrySize = Le32(e + 8);
                 if (attributes & 0x10)
