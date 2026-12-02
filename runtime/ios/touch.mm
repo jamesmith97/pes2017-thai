@@ -427,6 +427,12 @@ namespace
 @class PESTouchControls;
 static __weak PESTouchControls* g_controls;   // for +tapStart
 
+@interface PESTouchControls ()
+- (void)releaseAll;
+- (void)showLayout;
+- (void)drawState;
+@end
+
 @implementation PESTouchControls
 {
     std::vector<Control> _controls;
@@ -681,6 +687,7 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
     [self releaseAll];
 
     _fullPad = [d boolForKey:@"full_pad"];
+    _tactics = false;
     _manual = [d boolForKey:@"manual_pass"];
     const BOOL haptics = [d objectForKey:@"haptics"] ? [d boolForKey:@"haptics"] : YES;
     if (haptics != _haptics) {
