@@ -10,6 +10,8 @@ on:
       - "runtime/ios/app.mm"
       - "runtime/ios/download.h"
       - "runtime/ios/download.mm"
+      - "runtime/ios/touch.h"
+      - "runtime/ios/touch.mm"
       - "runtime/ios/liveactivity/**"
       - "launcher/disc.cpp"
       - "cmake/ios.cmake"
@@ -79,6 +81,13 @@ jobs:
           check_file "Download manager source" "$download"
           check_file "Launcher source" "$app"
           check_file "IPA workflow source" "$workflow"
+
+          if grep -q "reloadSettings" runtime/ios/touch.h && \
+             grep -q "_touch reloadSettings" "$app"; then
+            echo "| Live touch settings refresh | PASS | Runtime reload is declared and invoked |" >> "$report"
+          else
+            echo "| Live touch settings refresh | FAIL | The custom settings page must refresh the touch overlay |" >> "$report"
+          fi
 
           if [ -f "$download" ]; then
             if grep -q "backgroundSessionConfigurationWithIdentifier" "$download"; then
