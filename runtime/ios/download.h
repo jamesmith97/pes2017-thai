@@ -15,6 +15,8 @@ typedef void (^PESDownloadCompletion)(NSURL * _Nullable fileURL, NSString * _Nul
 + (instancetype)sharedManager;
 - (void)startURL:(NSURL *)url progress:(PESDownloadProgress)progress
       completion:(PESDownloadCompletion)completion;
+- (void)startURL:(NSURL *)url headers:(NSDictionary<NSString *, NSString *> *)headers
+        progress:(PESDownloadProgress)progress completion:(PESDownloadCompletion)completion;
 - (void)pause;
 - (void)resume;
 - (void)cancel;
