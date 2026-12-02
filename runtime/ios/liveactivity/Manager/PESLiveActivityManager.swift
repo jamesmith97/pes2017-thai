@@ -1,0 +1,63 @@
+import ActivityKit
+import Foundation
+import PESLiveActivityKit
+
+@available(iOS 16.1, *)
+@objcMembers
+public final class PESLiveActivityManager: NSObject {
+    private static var activity: Activity<PESDownloadAttributes>?
+
+    public static func start(withFileName fileName: String, received: Int64,
+                             expected: Int64, paused: Bool) {
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        let state = PESDownloadAttributes.ContentState(
+            fileName: fileName, receivedBytes: received, expectedBytes: expected,
+            isPaused: paused, status: paused ? "พักการดาวน์โหลด" : "กำลังดาวน์โหลด")
+        let attributes = PESDownloadAttributes(downloadID: UUID().uuidString)
+        Task { @MainActor in
+            if #available(iOS 16.2, *) {
+                activity = try? Activity.request(
+                    attributes: attributes,
+                    content: ActivityContent(state: state, staleDate: nil),
+                    pushType: nil)
+            } else {
+                activity = try? Activity.request(
+                    attributes: attributes,
+                    contentState: state,
+                    pushType: nil)
+            }
+        }
+    }
+
+    public static func update(withFileName fileName: String, received: Int64,
+                              expected: Int64, paused: Bool) {
+        let state = PESDownloadAttributes.ContentState(
+            fileName: fileName, receivedBytes: received, expectedBytes: expected,
+            isPaused: paused, status: paused ? "พักการดาวน์โหลด" : "กำลังดาวน์โหลด")
+        Task { @MainActor in
+            if activity == nil {
+                start(withFileName: fileName, received: received, expected: expected, paused: paused)
+                return
+            }
+            if #available(iOS 16.2, *) {
+                await activity?.update(ActivityContent(state: state, staleDate: nil))
+            } else {
+                await activity?.update(using: state)
+            }
+        }
+    }
+
+    public static func end(withFileName fileName: String, success: Bool) {
+        let state = PESDownloadAttributes.ContentState(
+            fileName: fileName, receivedBytes: 0, expectedBytes: 0,
+            isPaused: false, status: success ? "ดาวน์โหลดเสร็จแล้ว" : "ดาวน์โหลดไม่สำเร็จ")
+        Task { @MainActor in
+            if #available(iOS 16.2, *) {
+                await activity?.end(ActivityContent(state: state, staleDate: nil), dismissalPolicy: .after(Date().addingTimeInterval(5)))
+            } else {
+                await activity?.end(using: state, dismissalPolicy: .after(Date().addingTimeInterval(5)))
+            }
+            activity = nil
+        }
+    }
+}
