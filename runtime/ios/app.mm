@@ -1656,7 +1656,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 - (void)chooseGameImage
 {
     if (g_installing.load() || g_importingDisc.load() || g_started.load()) return;
-    g_installFailed.store(false);
+    // Keep a previous installation error visible if the picker is cancelled.
+    // A newly copied ISO clears the flag in documentPicker:didPickDocumentsAtURLs:.
     _playRequested = false;
     UIDocumentPickerViewController* picker = [[UIDocumentPickerViewController alloc]
         initWithDocumentTypes:@[@"public.iso-image", @"public.data"]
