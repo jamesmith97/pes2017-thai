@@ -1840,6 +1840,20 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     return YES;
 }
 
+// iOS calls this when a background URLSession has events to deliver after
+// the process was suspended or relaunched. Retain the completion until the
+// session delegate confirms that all queued events have been delivered.
+- (void)application:(UIApplication *)application
+handleEventsForBackgroundURLSession:(NSString *)identifier
+  completionHandler:(void (^)(void))completionHandler
+{
+    if ([identifier isEqualToString:@"com.jpc.pes2017.game-download"]) {
+        [[PESDownloadManager sharedManager] setBackgroundEventsCompletionHandler:completionHandler];
+    } else if (completionHandler) {
+        completionHandler();
+    }
+}
+
 - (UISceneConfiguration*)application:(UIApplication*)application
     configurationForConnectingSceneSession:(UISceneSession*)session
                                    options:(UISceneConnectionOptions*)options
