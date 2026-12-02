@@ -196,7 +196,9 @@ namespace
             const size_t n = std::strlen(suffix);
             return lower.size() >= n && lower.compare(lower.size() - n, n, suffix) == 0;
         };
-        return endsWith(".cpk") || lower == "nxeart";   // PES 2017: the CPK archives
+        const size_t slash = lower.find_last_of('/');
+        const std::string baseName = slash == std::string::npos ? lower : lower.substr(slash + 1);
+        return endsWith(".cpk") || baseName == "nxeart";   // PES 2017: the CPK archives
     }
 
     struct Progress
