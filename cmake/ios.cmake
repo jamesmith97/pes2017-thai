@@ -21,7 +21,11 @@ set(PES_LIVE_ACTIVITY_FRAMEWORK_DIR "" CACHE PATH "Directory containing PESLiveA
 if(NOT EXISTS "${PES_LIVE_ACTIVITY_FRAMEWORK_DIR}/PESLiveActivity.framework/Headers/PESLiveActivity-Swift.h")
     message(FATAL_ERROR "iOS: PESLiveActivity.framework must be built before configuring the app")
 endif()
-target_include_directories(pes17 PRIVATE "${PES_LIVE_ACTIVITY_FRAMEWORK_DIR}/PESLiveActivity.framework/Headers")
+# The Objective-C++ import uses <PESLiveActivity/PESLiveActivity-Swift.h>,
+# so the include root must be the directory containing the .framework bundle.
+target_include_directories(pes17 PRIVATE
+    "${PES_LIVE_ACTIVITY_FRAMEWORK_DIR}"
+    "${PES_LIVE_ACTIVITY_FRAMEWORK_DIR}/PESLiveActivity.framework/Headers")
 target_link_options(pes17 PRIVATE "-F${PES_LIVE_ACTIVITY_FRAMEWORK_DIR}")
 
 # The same function-pointer loader as on Android (runtime/gpu/vulkan/loader.h).
