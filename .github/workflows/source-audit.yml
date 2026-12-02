@@ -82,6 +82,14 @@ jobs:
           check_file "Launcher source" "$app"
           check_file "IPA workflow source" "$workflow"
 
+          if grep -q "expected > 0" runtime/ios/liveactivity/Widget/DownloadActivityWidget.swift && \
+             grep -q "byteSummary(context.state)" runtime/ios/liveactivity/Widget/DownloadActivityWidget.swift && \
+             grep -q "ดาวน์โหลดแล้ว %.0f MB" "$download"; then
+            echo "| Unknown-length download progress | PASS | Activity and notification handle missing Content-Length |" >> "$report"
+          else
+            echo "| Unknown-length download progress | FAIL | Check indeterminate progress and byte-only notification |" >> "$report"
+          fi
+
           if grep -q "reloadSettings" runtime/ios/touch.h && \
              grep -q "_touch reloadSettings" "$app"; then
             echo "| Live touch settings refresh | PASS | Runtime reload is declared and invoked |" >> "$report"
