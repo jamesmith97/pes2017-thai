@@ -14,8 +14,10 @@ public final class PESLiveActivityManager: NSObject {
     public static func start(withFileName fileName: String, received: Int64,
                              expected: Int64, paused: Bool) {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        let safeReceived = max(0, received)
+        let safeExpected = max(0, expected)
         let state = PESDownloadAttributes.ContentState(
-            fileName: fileName, receivedBytes: received, expectedBytes: expected,
+            fileName: fileName, receivedBytes: safeReceived, expectedBytes: safeExpected,
             isPaused: paused, status: paused ? "พักการดาวน์โหลด" : "กำลังดาวน์โหลด")
         let attributes = PESDownloadAttributes(downloadID: UUID().uuidString)
         Task { @MainActor in
@@ -41,8 +43,8 @@ public final class PESLiveActivityManager: NSObject {
                     contentState: state,
                     pushType: nil)
             }
-            lastReceivedBytes = received
-            lastExpectedBytes = expected
+            lastReceivedBytes = safeReceived
+            lastExpectedBytes = safeExpected
             requestInFlight = false
         }
     }
@@ -50,12 +52,14 @@ public final class PESLiveActivityManager: NSObject {
     @objc(updateWithFileName:received:expected:paused:)
     public static func update(withFileName fileName: String, received: Int64,
                               expected: Int64, paused: Bool) {
+        let safeReceived = max(0, received)
+        let safeExpected = max(0, expected)
         let state = PESDownloadAttributes.ContentState(
-            fileName: fileName, receivedBytes: received, expectedBytes: expected,
+            fileName: fileName, receivedBytes: safeReceived, expectedBytes: safeExpected,
             isPaused: paused, status: paused ? "พักการดาวน์โหลด" : "กำลังดาวน์โหลด")
         Task { @MainActor in
-            lastReceivedBytes = received
-            lastExpectedBytes = expected
+            lastReceivedBytes = safeReceived
+            lastExpectedBytes = safeExpected
 
             // When iOS relaunches the app for a background URLSession callback,
             // the static reference is gone but the Lock Screen activity remains.
