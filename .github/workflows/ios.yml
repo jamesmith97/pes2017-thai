@@ -298,7 +298,7 @@ jobs:
           cmake -S . -B build-ios -G Ninja \
             -DCMAKE_SYSTEM_NAME=iOS \
             -DCMAKE_OSX_ARCHITECTURES=arm64 \
-            -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=16.1 \
             -DCMAKE_OSX_SYSROOT=iphoneos \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG" \
@@ -385,7 +385,7 @@ jobs:
           xcrun actool cmake/ios/Assets.xcassets \
             --compile "$app" \
             --platform iphoneos \
-            --minimum-deployment-target 16.0 \
+            --minimum-deployment-target 16.1 \
             --target-device iphone \
             --target-device ipad \
             --app-icon AppIcon \
