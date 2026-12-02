@@ -589,6 +589,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 @property(nonatomic, copy) void (^onDirectURL)(NSURL* url, NSDictionary<NSString *, NSString *> *headers);
 @property(nonatomic, strong) WKWebView* webView;
 @property(nonatomic, strong) UILabel* hintLabel;
+@property(nonatomic, copy) NSString* resolvedUserAgent;
 @end
 
 @implementation PESDownloadWebViewController
@@ -667,7 +668,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
                 NSMutableDictionary<NSString *, NSString *> *headers = [NSMutableDictionary dictionary];
                 if (pairs.count) headers[@"Cookie"] = [pairs componentsJoinedByString:@"; "];
                 if (response.URL.absoluteString.length) headers[@"Referer"] = response.URL.absoluteString;
-                if (webView.customUserAgent.length) headers[@"User-Agent"] = webView.customUserAgent;
+                NSString *userAgent = self.resolvedUserAgent ?: webView.customUserAgent;
+                if (userAgent.length) headers[@"User-Agent"] = userAgent;
                 dispatch_async(dispatch_get_main_queue(), ^{
                     self.onDirectURL(directURL, headers);
                     [self dismissViewControllerAnimated:YES completion:nil];
@@ -685,6 +687,13 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 }
 - (void)webView:(WKWebView*)webView didFinishNavigation:(WKNavigation*)navigation {
     self.hintLabel.text = @"กดปุ่ม Download บนเว็บไซต์เพื่อเริ่มดาวน์โหลด หากมีหน้าต่างยืนยันให้ดำเนินการภายในหน้านี้";
+    // NSURLSession does not inherit WKWebView's default Safari user agent.
+    // Capture it after the provider page loads so browser-gated CDNs receive
+    // the same UA as the in-app page that initiated the download.
+    [webView evaluateJavaScript:@"navigator.userAgent" completionHandler:^(id result, NSError *error) {
+        if ([result isKindOfClass:NSString.class] && [result length] > 0)
+            self.resolvedUserAgent = (NSString *)result;
+    }];
 }
 - (void)webView:(WKWebView*)webView didFailProvisionalNavigation:(WKNavigation*)navigation withError:(NSError*)error {
     if (error.code == NSURLErrorCancelled) return;
