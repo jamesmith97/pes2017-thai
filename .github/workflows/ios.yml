@@ -95,6 +95,7 @@ jobs:
           GAME_URL: ${{ secrets.GAME_URL || 'https://drive.google.com/file/d/1lyfGeyiBoq0a06VzwfTPyKjZJOcR-37T/view?usp=drivesdk' }}
           RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           RELEASE_REPO: ${{ secrets.RELEASE_REPO }}
+          GOFILE_ACCOUNT_TOKEN: ${{ secrets.GOFILE_ACCOUNT_TOKEN }}
         timeout-minutes: 45
         run: |
           mkdir -p ../GAME
