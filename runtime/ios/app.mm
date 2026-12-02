@@ -180,16 +180,27 @@ namespace
         if (!executable.eof() || digest.FinalHex() != PES17_XEX_SHA256_SP)
             return false;
 
-        NSFileManager* manager = NSFileManager.defaultManager;
+        // CPK archives may live in nested folders on extracted disc images.
+        // Enumerate recursively, but never follow symlinks or accept directories.
         NSString* folder = [NSString stringWithUTF8String:g_gameFolder.c_str()];
-        NSArray<NSString*>* names = [manager contentsOfDirectoryAtPath:folder error:nil];
-        for (NSString* name in names)
+        NSDirectoryEnumerator<NSURL*>* enumerator =
+            [NSFileManager.defaultManager enumeratorAtURL:[NSURL fileURLWithPath:folder isDirectory:YES]
+                               includingPropertiesForKeys:@[NSURLIsRegularFileKey, NSURLIsSymbolicLinkKey, NSURLFileSizeKey]
+                                                  options:0
+                                             errorHandler:^BOOL(NSURL*, NSError*) { return YES; }];
+        for (NSURL* url in enumerator)
         {
-            if (![name.lowercaseString hasSuffix:@".cpk"]) continue;
-            NSString* path = [folder stringByAppendingPathComponent:name];
-            NSDictionary<NSFileAttributeKey, id>* attributes = [manager attributesOfItemAtPath:path error:nil];
-            if ([attributes[NSFileType] isEqualToString:NSFileTypeRegular] &&
-                [attributes[NSFileSize] unsignedLongLongValue] > 0) return true;
+            NSNumber* isRegular = nil;
+            NSNumber* isSymlink = nil;
+            NSNumber* fileSize = nil;
+            if (![url getResourceValue:&isRegular forKey:NSURLIsRegularFileKey error:nil] ||
+                ![url getResourceValue:&isSymlink forKey:NSURLIsSymbolicLinkKey error:nil] ||
+                ![url getResourceValue:&fileSize forKey:NSURLFileSizeKey error:nil])
+                continue;
+            if (isSymlink.boolValue || !isRegular.boolValue || fileSize.unsignedLongLongValue == 0)
+                continue;
+            if ([url.lastPathComponent.lowercaseString hasSuffix:@".cpk"])
+                return true;
         }
         return false;
     }
