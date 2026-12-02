@@ -1071,62 +1071,13 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 
 - (void)downloadMainGame
 {
-    // Resolve the public GoFile share code through its content API first.
-    // This keeps the user inside the launcher; never open Safari for a share page.
-    _status.text = @"กำลังค้นหาลิงก์ไฟล์จาก GoFile…";
-    NSURL* apiURL = [NSURL URLWithString:@"https://api.gofile.io/contents/JlFYY36n"];
-    if (!apiURL) {
-        _status.text = @"ลิงก์ GoFile ไม่ถูกต้อง";
-        return;
-    }
-    __weak typeof(self) weakSelf = self;
-    NSURLSessionDataTask* task = [NSURLSession.sharedSession dataTaskWithURL:apiURL
-        completionHandler:^(NSData* data, NSURLResponse* response, NSError* error) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                __strong typeof(weakSelf) self = weakSelf;
-                if (!self) return;
-                NSURL* directURL = nil;
-                if (!error && data.length) {
-                    id json = [NSJSONSerialization JSONObjectWithData:data options:NSJSONReadingFragmentsAllowed error:nil];
-                    __block NSURL* (^findFileLink)(id) = ^NSURL*(id node) {
-                        if ([node isKindOfClass:NSDictionary.class]) {
-                            NSDictionary* dict = (NSDictionary*)node;
-                            id link = dict[@"link"];
-                            if ([link isKindOfClass:NSString.class]) {
-                                NSURL* candidate = [NSURL URLWithString:(NSString*)link];
-                                NSString* host = candidate.host.lowercaseString ?: @"";
-                                if ([candidate.scheme.lowercaseString isEqualToString:@"https"] &&
-                                    ([host hasSuffix:@"gofile.io"] || [host containsString:@".gofile.io"])) return candidate;
-                            }
-                            for (id value in dict.allValues) {
-                                NSURL* found = findFileLink(value);
-                                if (found) return found;
-                            }
-                        } else if ([node isKindOfClass:NSArray.class]) {
-                            for (id value in (NSArray*)node) {
-                                NSURL* found = findFileLink(value);
-                                if (found) return found;
-                            }
-                        }
-                        return nil;
-                    };
-                    directURL = findFileLink(json);
-                }
-                if (directURL) {
-                    self->_status.text = @"พบลิงก์ไฟล์แล้ว · เริ่มดาวน์โหลด…";
-                    [self startGameDownload:directURL];
-                } else {
-                    // Some public folders require a token or expose only a web page.
-                    // The download manager will report a clear in-app error if it
-                    // cannot resolve a direct file URL; it will not launch Safari.
-                    NSURL* shareURL = [NSURL URLWithString:@"https://gofile.io/d/JlFYY36n"];
-                    [self startGameDownload:shareURL];
-                }
-            });
-        }];
-    [task resume];
+    // GoFile's contents API requires an account token. Do not call it from the
+    // public iOS client or embed a secret in the IPA. Start from the public share
+    // page instead; PESDownloadManager resolves supported HTTPS landing-page
+    // links in-app and reports a clear error if GoFile requires browser-only JS.
+    NSURL* url = [NSURL URLWithString:@"https://gofile.io/d/JlFYY36n"];
+    if (url) [self startGameDownload:url];
 }
-
 
 - (void)downloadBackupGame
 {
