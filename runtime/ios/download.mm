@@ -337,10 +337,11 @@ static NSURL *PESResumeDataURL(void) {
         BOOL paused = task ? task.state == NSURLSessionTaskStateSuspended : (self.paused || hasResumeData);
         int64_t received = task ? task.countOfBytesReceived : 0;
         int64_t expected = task ? task.countOfBytesExpectedToReceive : 0;
+        NSMutableDictionary *state = [@{@"running": @(running), @"paused": @(paused),
+                                             @"received": @(received), @"expected": @(expected)} mutableCopy];
+        if (running || paused) state[@"restored"] = @YES;
         [NSNotificationCenter.defaultCenter postNotificationName:PESDownloadStateDidChangeNotification
-            object:self userInfo:@{@"running": @(running), @"paused": @(paused),
-                                   @"received": @(received), @"expected": @(expected),
-                                   @"restored": @YES}];
+            object:self userInfo:state];
     });
 }
 
