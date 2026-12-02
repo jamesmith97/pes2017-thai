@@ -12,6 +12,12 @@ static NSString * const PESDownloadErrorDomain = @"com.jpc.pes2017.download";
 NSNotificationName const PESDownloadStateDidChangeNotification = @"PESDownloadStateDidChangeNotification";
 static constexpr uint64_t kMaximumDownloadBytes = 20ull * 1024ull * 1024ull * 1024ull;
 
+static NSString * const PESDownloadIdentifierDefaultsKey = @"PES2017ActiveDownloadIdentifier";
+static NSString * const PESLegacyDownloadTaskTag = @"pes2017-game-download";
+static NSString *PESDownloadTaskTag(NSString *identifier) {
+    return identifier.length ? [@"pes2017-game-download:" stringByAppendingString:identifier] : PESLegacyDownloadTaskTag;
+}
+
 // Keep resume data out of NSTemporaryDirectory, which iOS may purge while suspended.
 static NSURL *PESResumeDataURL(void) {
     NSURL *support = [NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory
@@ -36,6 +42,7 @@ static NSURL *PESResumeDataURL(void) {
 @property(nonatomic, copy) void (^backgroundEventsCompletion)(void);
 @property(nonatomic) BOOL backgroundEventsFinished;
 @property(nonatomic, strong) NSMutableSet<NSNumber *> *ignoredTaskIdentifiers;
+@property(nonatomic, copy) NSString *downloadIdentifier;
 @end
 
 @implementation PESDownloadManager
@@ -51,6 +58,7 @@ static NSURL *PESResumeDataURL(void) {
     self = [super init];
     if (!self) return nil;
     self.ignoredTaskIdentifiers = [NSMutableSet set];
+    self.downloadIdentifier = [NSUserDefaults.standardUserDefaults stringForKey:PESDownloadIdentifierDefaultsKey];
     [self createBackgroundSession];
     return self;
 }
@@ -81,14 +89,30 @@ static NSURL *PESResumeDataURL(void) {
             // Adopt only the task created by this launcher. The background
             // session has a dedicated identifier, but filtering the marker also
             // prevents stale/foreign tasks from controlling the UI.
+            NSString *identifier = strongSelf.downloadIdentifier;
             NSURLSessionDownloadTask *restored = nil;
+            NSMutableArray<NSURLSessionDownloadTask *> *duplicates = [NSMutableArray array];
             for (NSURLSessionDownloadTask *candidate in downloadTasks) {
-                if ([candidate.taskDescription isEqualToString:@"pes2017-game-download"]) {
-                    restored = candidate;
-                    break;
-                }
+                BOOL matches = identifier.length
+                    ? [candidate.taskDescription isEqualToString:PESDownloadTaskTag(identifier)]
+                    : [candidate.taskDescription isEqualToString:PESLegacyDownloadTaskTag];
+                if (!matches) continue;
+                if (!restored) restored = candidate;
+                else [duplicates addObject:candidate];
             }
             if (!restored) return;
+            // Migrate one legacy task; never adopt an ambiguous set.
+            if (!identifier.length) {
+                if (duplicates.count) {
+                    for (NSURLSessionDownloadTask *duplicate in duplicates) [duplicate cancel];
+                    return;
+                }
+                identifier = NSUUID.UUID.UUIDString;
+                strongSelf.downloadIdentifier = identifier;
+                [NSUserDefaults.standardUserDefaults setObject:identifier forKey:PESDownloadIdentifierDefaultsKey];
+                restored.taskDescription = PESDownloadTaskTag(identifier);
+            }
+            for (NSURLSessionDownloadTask *duplicate in duplicates) [duplicate cancel];
             strongSelf.task = restored;
             strongSelf.running = restored.state == NSURLSessionTaskStateRunning;
             strongSelf.paused = restored.state == NSURLSessionTaskStateSuspended;
@@ -147,7 +171,8 @@ static NSURL *PESResumeDataURL(void) {
     if (self.task == candidate) return YES;
     // If a delegate callback beats task enumeration after relaunch, only adopt
     // our explicitly tagged task; never mistake another session task for PES.
-    if (!self.task && [candidate.taskDescription isEqualToString:@"pes2017-game-download"]) {
+    NSString *expectedTag = PESDownloadTaskTag(self.downloadIdentifier);
+    if (!self.task && [candidate.taskDescription isEqualToString:expectedTag]) {
         self.task = (NSURLSessionDownloadTask *)candidate;
         return YES;
     }
@@ -218,6 +243,8 @@ static NSURL *PESResumeDataURL(void) {
       completion:(PESDownloadCompletion)completion {
     [self cancel];
     NSUInteger generation = ++self.generation;
+    self.downloadIdentifier = NSUUID.UUID.UUIDString;
+    [NSUserDefaults.standardUserDefaults setObject:self.downloadIdentifier forKey:PESDownloadIdentifierDefaultsKey];
     self.progressBlock = progress;
     self.completionBlock = completion;
     // DNS resolution can block; perform URL safety checks off the UIKit thread.
@@ -244,7 +271,7 @@ static NSURL *PESResumeDataURL(void) {
             self.lastSampleBytes = 0;
             self.running = YES;
             self.task = [self.session downloadTaskWithURL:url];
-            self.task.taskDescription = @"pes2017-game-download";
+            self.task.taskDescription = PESDownloadTaskTag(self.downloadIdentifier);
             self.paused = NO;
             [self.task resume];
         });
@@ -306,7 +333,7 @@ static NSURL *PESResumeDataURL(void) {
     self.running = YES;
     self.paused = NO;
     self.task = [self.session downloadTaskWithResumeData:resumeData];
-    self.task.taskDescription = @"pes2017-game-download";
+    self.task.taskDescription = PESDownloadTaskTag(self.downloadIdentifier);
     [NSFileManager.defaultManager removeItemAtURL:resumeURL error:nil];
     [self.task resume];
 }
@@ -321,6 +348,8 @@ static NSURL *PESResumeDataURL(void) {
     self.task = nil;
     self.running = NO;
     self.paused = NO;
+    self.downloadIdentifier = nil;
+    [NSUserDefaults.standardUserDefaults removeObjectForKey:PESDownloadIdentifierDefaultsKey];
     // Do not invalidate a background session: it is a process-lifetime
     // coordinator and must remain available for iOS relaunch callbacks.
     NSURL *resume = PESResumeDataURL();
@@ -453,7 +482,7 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLReques
                 if (!safe) { [self finish:nil digest:nil error:[self error:16 text:@"ลิงก์ไฟล์ปลายทางไม่ปลอดภัยหรือไม่ใช่ HTTPS"]]; return; }
                 self.lastSampleTime = CFAbsoluteTimeGetCurrent(); self.lastSampleBytes = 0;
                 self.task = [self.session downloadTaskWithURL:nextURL];
-                self.task.taskDescription = @"pes2017-game-download";
+                self.task.taskDescription = PESDownloadTaskTag(self.downloadIdentifier);
                 [self.task resume];
             });
         });
@@ -522,6 +551,8 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLReques
     self.running = NO;
     self.paused = NO;
     self.task = nil;
+    self.downloadIdentifier = nil;
+    [NSUserDefaults.standardUserDefaults removeObjectForKey:PESDownloadIdentifierDefaultsKey];
 
     PESDownloadCompletion completion = self.completionBlock;
     self.completionBlock = nil;
