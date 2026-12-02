@@ -1,1 +1,1 @@
-Build trigger: retry IPA build after XcodeGen path correction and Live Activity product validation.
+Build trigger: regenerate WidgetKit extension Info.plist using XcodeGen info.properties.
