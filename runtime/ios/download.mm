@@ -98,6 +98,15 @@ static NSURL *PESResumeDataURL(void) {
     });
 }
 
+- (BOOL)isCurrentDownloadTask:(NSURLSessionTask *)candidate {
+    if (!candidate || ![candidate.taskDescription isEqualToString:@"pes2017-game-download"]) return NO;
+    // getTasksWithCompletionHandler is asynchronous. A relaunched background
+    // session can deliver a delegate callback before that enumeration finishes;
+    // adopt only our explicitly tagged task instead of dropping its file.
+    if (!self.task) self.task = (NSURLSessionDownloadTask *)candidate;
+    return self.task == candidate;
+}
+
 - (NSError *)error:(NSInteger)code text:(NSString *)text {
     return [NSError errorWithDomain:PESDownloadErrorDomain code:code
                             userInfo:@{NSLocalizedDescriptionKey:text}];
@@ -188,6 +197,7 @@ static NSURL *PESResumeDataURL(void) {
             self.lastSampleBytes = 0;
             self.running = YES;
             self.task = [self.session downloadTaskWithURL:url];
+            self.task.taskDescription = @"pes2017-game-download";
             self.paused = NO;
             [self.task resume];
         });
@@ -248,6 +258,7 @@ static NSURL *PESResumeDataURL(void) {
     self.running = YES;
     self.paused = NO;
     self.task = [self.session downloadTaskWithResumeData:resumeData];
+    self.task.taskDescription = @"pes2017-game-download";
     [NSFileManager.defaultManager removeItemAtURL:resumeURL error:nil];
     [self.task resume];
 }
@@ -269,7 +280,7 @@ static NSURL *PESResumeDataURL(void) {
 - (void)URLSession:(NSURLSession *)session downloadTask:(NSURLSessionDownloadTask *)downloadTask
       didWriteData:(int64_t)bytesWritten totalBytesWritten:(int64_t)totalBytesWritten
  totalBytesExpectedToWrite:(int64_t)totalBytesExpectedToWrite {
-    if (downloadTask != self.task) return;
+    if (![self isCurrentDownloadTask:downloadTask]) return;
     if (totalBytesExpectedToWrite > (int64_t)kMaximumDownloadBytes ||
         totalBytesWritten > (int64_t)kMaximumDownloadBytes) {
         [downloadTask cancel];
@@ -309,7 +320,7 @@ static NSURL *PESResumeDataURL(void) {
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task
 willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLRequest *)request
  completionHandler:(void (^)(NSURLRequest * _Nullable))completionHandler {
-    if (task != self.task) { completionHandler(nil); return; }
+    if (![self isCurrentDownloadTask:task]) { completionHandler(nil); return; }
     NSURL *target = request.URL;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
         BOOL safe = [self isSafeHTTPSURL:target];
@@ -321,7 +332,7 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLReques
 
 - (void)URLSession:(NSURLSession *)session downloadTask:(NSURLSessionDownloadTask *)downloadTask
  didFinishDownloadingToURL:(NSURL *)location {
-    if (downloadTask != self.task) return;
+    if (![self isCurrentDownloadTask:downloadTask]) return;
     NSHTTPURLResponse *response = (NSHTTPURLResponse *)downloadTask.response;
     NSString *mime = response.MIMEType.lowercaseString ?: @"";
     // URLSession follows HTTP 30x redirects automatically. Some hosts (notably
@@ -371,6 +382,7 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLReques
                 if (!safe) { [self finish:nil digest:nil error:[self error:16 text:@"ลิงก์ไฟล์ปลายทางไม่ปลอดภัยหรือไม่ใช่ HTTPS"]]; return; }
                 self.lastSampleTime = CFAbsoluteTimeGetCurrent(); self.lastSampleBytes = 0;
                 self.task = [self.session downloadTaskWithURL:nextURL];
+                self.task.taskDescription = @"pes2017-game-download";
                 [self.task resume];
             });
         });
@@ -427,7 +439,7 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLReques
 
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task
  didCompleteWithError:(NSError *)error {
-    if (task != self.task) return;
+    if (![self isCurrentDownloadTask:task]) return;
     if (error && error.code != NSURLErrorCancelled) [self finish:nil digest:nil error:error];
     else if (error && !self.paused && self.completionBlock) [self finish:nil digest:nil error:[self error:9 text:@"ดาวน์โหลดถูกยกเลิก"]];
 }
