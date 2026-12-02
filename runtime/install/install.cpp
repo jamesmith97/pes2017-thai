@@ -375,12 +375,25 @@ namespace
             std::lock_guard lock(progress.lock);
             progress.total = needed;
         }
+        // Keep a safety reserve for filesystem metadata, the install guard,
+        // temporary files and iOS activity while copying large CPK archives.
+        // A failed free-space query is not permission to proceed blindly.
+        constexpr uint64_t kInstallFreeSpaceReserve = 512ull * 1024ull * 1024ull;
         const auto space = fs::space(folder, ec);
-        if (!ec && space.available < needed)
+        if (ec)
         {
-            char text[160];
-            std::snprintf(text, sizeof(text), "Not enough disk space: %.1f GB needed, %.1f GB free.",
-                          needed / 1e9, space.available / 1e9);
+            error = "Cannot determine free space for the game folder: " + ec.message();
+            return false;
+        }
+        if (needed > std::numeric_limits<uint64_t>::max() - kInstallFreeSpaceReserve ||
+            space.available < needed + kInstallFreeSpaceReserve)
+        {
+            const uint64_t required = needed > std::numeric_limits<uint64_t>::max() - kInstallFreeSpaceReserve
+                ? std::numeric_limits<uint64_t>::max() : needed + kInstallFreeSpaceReserve;
+            char text[192];
+            std::snprintf(text, sizeof(text),
+                          "Not enough disk space: %.2f GB required including 512 MB reserve, %.2f GB free.",
+                          required / 1e9, space.available / 1e9);
             error = text;
             return false;
         }
