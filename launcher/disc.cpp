@@ -158,8 +158,11 @@ namespace
                     return;
                 }
                 const uint16_t left = Le16(e), right = Le16(e + 2);
-                if (left != 0xFFFF) pending.push_back(left);
-                if (right != 0xFFFF) pending.push_back(right);
+                // XDVDFS uses both 0x0000 and 0xFFFF as null child
+                // pointers. Entry index 0 is the root only; treating a null
+                // child as index 0 revisits the root and falsely reports a cycle.
+                if (left != 0 && left != 0xFFFF) pending.push_back(left);
+                if (right != 0 && right != 0xFFFF) pending.push_back(right);
 
                 std::string name(reinterpret_cast<const char*>(e + 14), length);
                 if (name.empty() || name == "." || name == ".." ||
