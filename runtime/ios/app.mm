@@ -1094,7 +1094,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 - (void)startGameDownload:(NSURL*)url
 {
     if (g_started.load() || g_installing.load()) return;
-    if (!_downloadManager) _downloadManager = [PESDownloadManager new];
+    if (!_downloadManager) _downloadManager = [PESDownloadManager sharedManager];
     _launcher.hidden = NO;
     _status.text = @"กำลังเชื่อมต่อเซิร์ฟเวอร์…";
     _downloadProgress.progress = 0;
