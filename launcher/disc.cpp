@@ -126,8 +126,8 @@ namespace
 
                 std::string name(reinterpret_cast<const char*>(e + 14), length);
                 if (name.empty() || name == "." || name == ".." ||
-                    name.find('/') != std::string::npos || name.find('\\\\') != std::string::npos ||
-                    name.find('\\0') != std::string::npos) continue;
+                    name.find('/') != std::string::npos || name.find('\\') != std::string::npos ||
+                    name.find('\0') != std::string::npos) continue;
 
                 const std::string fullName = prefix.empty() ? name : prefix + "/" + name;
                 if (fullName.size() > kMaximumPathLength) continue;
