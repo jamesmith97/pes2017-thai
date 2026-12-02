@@ -59,6 +59,16 @@ class CpkAuditTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
         self.assertIn("BAD_SIGNATURE", result.stdout)
 
+    def test_cpk_smaller_than_minimum_header_fails(self):
+        make_iso(self.image)
+        # XDVDFS directory entry stores file size at byte offset 8.
+        with self.image.open("r+b") as stream:
+            stream.seek(33 * SECTOR + 8)
+            stream.write(struct.pack("<I", 8))
+        result = self.run_audit()
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("INVALID_BOUNDS_OR_SIZE", result.stdout)
+
     def test_image_without_cpk_fails(self):
         make_iso(self.image)
         # Replace the only file's extension in the directory entry.
