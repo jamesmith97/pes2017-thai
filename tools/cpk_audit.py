@@ -16,17 +16,26 @@ def main():
 
     fs = XDvdFs(str(iso_path))
     rows = []
-    for name, sector, size, attr, isdir in fs.walk():
-        if isdir or not name.lower().endswith(".cpk"):
-            continue
-        offset = fs.base + sector * SECTOR
-        if size < 16 or offset < 0 or offset + size > fs.image_size:
-            status, signature = "INVALID_BOUNDS_OR_SIZE", ""
-        else:
-            fs.f.seek(offset)
-            signature = fs.f.read(4).decode("ascii", errors="replace")
-            status = "CPK_SIGNATURE_OK" if signature == "CPK " else "BAD_SIGNATURE"
-        rows.append((name, size, signature, status))
+    try:
+        for name, sector, size, attr, isdir in fs.walk():
+            if isdir or not name.lower().endswith(".cpk"):
+                continue
+            offset = fs.base + sector * SECTOR
+            # Subtraction-based bounds checks avoid overflow-prone end offsets
+            # and keep malformed sector metadata from seeking outside the image.
+            if (size < 16 or offset > fs.image_size or
+                    size > fs.image_size - offset):
+                status, signature = "INVALID_BOUNDS_OR_SIZE", ""
+            else:
+                fs.f.seek(offset)
+                header = fs.f.read(4)
+                signature = header.decode("ascii", errors="replace")
+                status = ("CPK_SIGNATURE_OK"
+                          if len(header) == 4 and signature == "CPK "
+                          else "BAD_SIGNATURE")
+            rows.append((name, size, signature, status))
+    finally:
+        fs.f.close()
 
     print("CPK OUTER-HEADER PREFLIGHT")
     print("==========================")
