@@ -1165,10 +1165,11 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 
 - (void)downloadBackupGame
 {
-    // Pixeldrain file API endpoint. The /u/ URL is a viewer page; /api/file/
-    // returns the file stream and ?download requests attachment disposition.
-    NSURL* url = [NSURL URLWithString:@"https://pixeldrain.com/api/file/eQgC27e9?download"];
-    if (url) [self startGameDownload:url];
+    // Open the Pixeldrain share page inside the in-app web popup. The page may
+    // require a user gesture before it exposes the final file response; do not
+    // bypass the popup with a raw API URL that can fail or lose session state.
+    NSURL* url = [NSURL URLWithString:@"https://pixeldrain.com/u/eQgC27e9"];
+    if (url) [self openDownloadPopup:url];
 }
 
 - (void)downloadCustomURL
@@ -1182,7 +1183,13 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 
 - (void)openDownloadPopup:(NSURL*)url
 {
-    if (g_started.load() || g_installing.load() || _downloadManager.isRunning) return;
+    if (g_started.load() || g_installing.load() || _downloadManager.isRunning) {
+        UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"ยังไม่สามารถเปิดดาวน์โหลดได้"
+            message:@"กรุณารอให้การติดตั้งหรือดาวน์โหลดปัจจุบันเสร็จ หรือยกเลิกงานเดิมก่อน" preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"ตกลง" style:UIAlertActionStyleDefault handler:nil]];
+        [self presentViewController:alert animated:YES completion:nil];
+        return;
+    }
     PESDownloadWebViewController* popup = [PESDownloadWebViewController new];
     popup.modalPresentationStyle = UIModalPresentationFormSheet;
     popup.preferredContentSize = CGSizeMake(900, 620);
