@@ -653,15 +653,13 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         decisionHandler(WKNavigationResponsePolicyCancel);
         if (directURL && self.onDirectURL) {
             self.hintLabel.text = @"พบลิงก์ไฟล์โดยตรงแล้ว กำลังเตรียม Session เพื่อดาวน์โหลด…";
-            NSHTTPCookieStorage *unusedCookieStorage = NSHTTPCookieStorage.sharedHTTPCookieStorage;
-            (void)unusedCookieStorage;
             [webView.configuration.websiteDataStore.httpCookieStore getAllCookies:^(NSArray<NSHTTPCookie *> *cookies) {
                 NSMutableArray<NSString *> *pairs = [NSMutableArray array];
                 NSString *host = directURL.host.lowercaseString ?: @"";
                 for (NSHTTPCookie *cookie in cookies) {
                     NSString *domain = cookie.domain.lowercaseString;
                     if (domain.length && ([host isEqualToString:domain] ||
-                        ([domain hasPrefix:@"."] && [host hasSuffix:domain])))
+                        ([host hasSuffix:[@"." stringByAppendingString:domain]])))
                         [pairs addObject:[NSString stringWithFormat:@"%@=%@", cookie.name, cookie.value]];
                 }
                 NSMutableDictionary<NSString *, NSString *> *headers = [NSMutableDictionary dictionary];
@@ -705,6 +703,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 - (void)showLauncherSettingsCategory:(NSString*)category;
 - (void)showLauncherSettingChoice:(NSDictionary*)item category:(NSString*)category;
 - (void)startGameDownload:(NSURL*)url;
+- (void)startGameDownload:(NSURL*)url headers:(NSDictionary<NSString *, NSString *> *)headers;
 - (void)openDownloadPopup:(NSURL*)url;
 - (void)downloadMainGame;
 - (void)downloadCustomURL;
