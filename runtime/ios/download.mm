@@ -33,6 +33,7 @@ static NSURL *PESResumeDataURL(void) {
 @property(nonatomic) int64_t lastSampleBytes;
 @property(nonatomic) NSUInteger generation;
 @property(nonatomic, readwrite, getter=isRunning) BOOL running;
+@property(nonatomic, copy) void (^backgroundEventsCompletion)(void);
 @end
 
 @implementation PESDownloadManager
@@ -42,6 +43,59 @@ static NSURL *PESResumeDataURL(void) {
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{ manager = [PESDownloadManager new]; });
     return manager;
+}
+
+- (instancetype)init {
+    self = [super init];
+    if (!self) return nil;
+    [self createBackgroundSession];
+    return self;
+}
+
+- (void)createBackgroundSession {
+    if (self.session) return;
+    NSURLSessionConfiguration *configuration =
+        [NSURLSessionConfiguration backgroundSessionConfigurationWithIdentifier:@"com.jpc.pes2017.game-download"];
+    configuration.sessionSendsLaunchEvents = YES;
+    configuration.discretionary = NO;
+    configuration.waitsForConnectivity = YES;
+    configuration.allowsCellularAccess = YES;
+    configuration.timeoutIntervalForRequest = 60;
+    configuration.timeoutIntervalForResource = 24 * 60 * 60;
+    configuration.HTTPMaximumConnectionsPerHost = 1;
+    NSOperationQueue *delegateQueue = [NSOperationQueue new];
+    delegateQueue.name = @"com.pes2017.download.delegate";
+    delegateQueue.maxConcurrentOperationCount = 1;
+    delegateQueue.qualityOfService = NSQualityOfServiceUtility;
+    self.session = [NSURLSession sessionWithConfiguration:configuration delegate:self delegateQueue:delegateQueue];
+    __weak PESDownloadManager *weakSelf = self;
+    [self.session getTasksWithCompletionHandler:^(NSArray<NSURLSessionDataTask *> *dataTasks,
+                                                  NSArray<NSURLSessionUploadTask *> *uploadTasks,
+                                                  NSArray<NSURLSessionDownloadTask *> *downloadTasks) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            PESDownloadManager *strongSelf = weakSelf;
+            if (!strongSelf || strongSelf.task || downloadTasks.count == 0) return;
+            strongSelf.task = downloadTasks.firstObject;
+            strongSelf.running = strongSelf.task.state == NSURLSessionTaskStateRunning;
+            strongSelf.paused = strongSelf.task.state == NSURLSessionTaskStateSuspended;
+            [NSNotificationCenter.defaultCenter postNotificationName:PESDownloadStateDidChangeNotification
+                object:strongSelf userInfo:@{@ "restored": @YES,
+                                             @ "running": @(strongSelf.running),
+                                             @ "paused": @(strongSelf.paused)}];
+        });
+    }];
+}
+
+- (void)setBackgroundEventsCompletionHandler:(void (^)(void))completion {
+    self.backgroundEventsCompletion = [completion copy];
+}
+
+- (void)URLSessionDidFinishEventsForBackgroundURLSession:(NSURLSession *)session {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        void (^completion)(void) = self.backgroundEventsCompletion;
+        self.backgroundEventsCompletion = nil;
+        if (completion) completion();
+    });
 }
 
 - (NSError *)error:(NSInteger)code text:(NSString *)text {
@@ -127,24 +181,9 @@ static NSURL *PESResumeDataURL(void) {
                 [self finish:nil digest:nil error:[self error:2 text:@"พื้นที่ว่างในเครื่องไม่เพียงพอสำหรับเริ่มดาวน์โหลด"]];
                 return;
             }
-            NSURLSessionConfiguration *configuration = NSURLSessionConfiguration.defaultSessionConfiguration;
-            configuration.timeoutIntervalForRequest = 60;
-            configuration.timeoutIntervalForResource = 24 * 60 * 60;
-            configuration.HTTPMaximumConnectionsPerHost = 1;
-            // Keep transfers alive across temporary Wi-Fi/cellular hand-offs.
-            // This is a connectivity wait, not background-session support; the
-            // app lifecycle integration is handled separately before claiming that.
-            configuration.waitsForConnectivity = YES;
-            configuration.allowsCellularAccess = YES;
-            // Keep large-file transfer callbacks and SHA-256 work off the
-            // UIKit main thread. A multi-GB ISO hash on the main queue can
-            // trigger the iOS watchdog and make the app appear to exit.
-            NSOperationQueue *delegateQueue = [NSOperationQueue new];
-            delegateQueue.name = @"com.pes2017.download.delegate";
-            delegateQueue.maxConcurrentOperationCount = 1;
-            delegateQueue.qualityOfService = NSQualityOfServiceUtility;
-            self.session = [NSURLSession sessionWithConfiguration:configuration delegate:self
-                                                    delegateQueue:delegateQueue];
+            // Reuse the stable background session. iOS can relaunch the app to
+            // deliver transfer events and reconnects tasks by this identifier.
+            [self createBackgroundSession];
             self.lastSampleTime = CFAbsoluteTimeGetCurrent();
             self.lastSampleBytes = 0;
             self.running = YES;
@@ -211,8 +250,8 @@ static NSURL *PESResumeDataURL(void) {
     self.task = nil;
     self.running = NO;
     self.paused = NO;
-    if (self.session) [self.session invalidateAndCancel];
-    self.session = nil;
+    // Do not invalidate a background session: it is a process-lifetime
+    // coordinator and must remain available for iOS relaunch callbacks.
     NSURL *resume = PESResumeDataURL();
     [NSFileManager.defaultManager removeItemAtURL:resume error:nil];
 }
@@ -392,9 +431,8 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLReques
     NSURL *resumeURL = PESResumeDataURL();
     [NSFileManager.defaultManager removeItemAtURL:resumeURL error:nil];
 
-    NSURLSession *finishedSession = self.session;
-    self.session = nil;
-    [finishedSession finishTasksAndInvalidate];
+    // Keep the background session alive for subsequent transfers and iOS
+    // background-event delivery. Only the individual task has completed.
 
     if (completion) {
         dispatch_async(dispatch_get_main_queue(), ^{
