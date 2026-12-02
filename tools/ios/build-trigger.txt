@@ -1,1 +1,1 @@
-Build trigger: retry after switching to direct generated Swift header include.
+Build trigger: validate in-app GoFile/Google Drive browser popup changes.
