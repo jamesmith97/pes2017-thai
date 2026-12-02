@@ -13,8 +13,6 @@ public final class PESLiveActivityManager: NSObject {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         lastReceivedBytes = received
         lastExpectedBytes = expected
-        lastReceivedBytes = received
-        lastExpectedBytes = expected
         let state = PESDownloadAttributes.ContentState(
             fileName: fileName, receivedBytes: received, expectedBytes: expected,
             isPaused: paused, status: paused ? "พักการดาวน์โหลด" : "กำลังดาวน์โหลด")
@@ -46,6 +44,8 @@ public final class PESLiveActivityManager: NSObject {
     @objc(updateWithFileName:received:expected:paused:)
     public static func update(withFileName fileName: String, received: Int64,
                               expected: Int64, paused: Bool) {
+        lastReceivedBytes = received
+        lastExpectedBytes = expected
         let state = PESDownloadAttributes.ContentState(
             fileName: fileName, receivedBytes: received, expectedBytes: expected,
             isPaused: paused, status: paused ? "พักการดาวน์โหลด" : "กำลังดาวน์โหลด")
