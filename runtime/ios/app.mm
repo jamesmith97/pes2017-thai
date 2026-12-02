@@ -635,16 +635,27 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
             [webView.configuration.websiteDataStore.httpCookieStore getAllCookies:^(NSArray<NSHTTPCookie *> *cookies) {
                 NSMutableArray<NSString *> *pairs = [NSMutableArray array];
                 NSString *host = directURL.host.lowercaseString ?: @"";
+                NSString *requestPath = directURL.path.length ? directURL.path : @"/";
+                BOOL isHTTPS = [directURL.scheme.lowercaseString isEqualToString:@"https"];
+                NSDate *now = [NSDate date];
                 for (NSHTTPCookie *cookie in cookies) {
                     NSString *domain = cookie.domain.lowercaseString;
                     while ([domain hasPrefix:@"."]) domain = [domain substringFromIndex:1];
-                    if (domain.length && ([host isEqualToString:domain] ||
-                        [host hasSuffix:[@"." stringByAppendingString:domain]]))
+                    BOOL domainMatches = domain.length && ([host isEqualToString:domain] ||
+                        [host hasSuffix:[@"." stringByAppendingString:domain]]);
+                    NSString *cookiePath = cookie.path.length ? cookie.path : @"/";
+                    BOOL pathMatches = [requestPath hasPrefix:cookiePath] &&
+                        ([requestPath.length == cookiePath.length] ||
+                         [cookiePath hasSuffix:@"/"] ||
+                         [requestPath characterAtIndex:cookiePath.length] == '/');
+                    BOOL notExpired = !cookie.expiresDate || [cookie.expiresDate compare:now] == NSOrderedDescending;
+                    if (domainMatches && pathMatches && notExpired && (!cookie.isSecure || isHTTPS))
                         [pairs addObject:[NSString stringWithFormat:@"%@=%@", cookie.name, cookie.value]];
                 }
                 NSMutableDictionary<NSString *, NSString *> *headers = [NSMutableDictionary dictionary];
                 if (pairs.count) headers[@"Cookie"] = [pairs componentsJoinedByString:@"; "];
-                if (response.URL.absoluteString.length) headers[@"Referer"] = response.URL.absoluteString;
+                // Referer is the page that initiated the download, not the file URL itself.
+                if (webView.URL.absoluteString.length) headers[@"Referer"] = webView.URL.absoluteString;
                 NSString *userAgent = self.resolvedUserAgent ?: webView.customUserAgent;
                 if (userAgent.length) headers[@"User-Agent"] = userAgent;
                 dispatch_async(dispatch_get_main_queue(), ^{
