@@ -9,10 +9,7 @@ on:
         description: "Recompiler profile (safe, balanced, aggressive)"
         default: balanced
         required: false
-  push:
-    branches:
-      - feature/ios-launcher-settings
-  # Keep the explicit workflow_dispatch option for manual profile selection.
+  # Builds are manual only; do not start IPA builds on source edits.
 
 concurrency:
   group: ios-${{ github.ref }}
