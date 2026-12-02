@@ -1,6 +1,5 @@
 import ActivityKit
 import Foundation
-import PESLiveActivityKit
 
 @available(iOS 16.1, *)
 @objcMembers
