@@ -833,7 +833,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     const CGFloat playW = MIN(190.0 * scale, usableW * 0.30);
     const CGFloat playH = 46.0 * scale;
     _playButton.frame = CGRectMake(usableW - playW - 18.0 * scale,
-                                   panelH - 92.0 * scale,
+                                   panelH - 116.0 * scale,
                                    playW, playH);
     [_downloadPanel bringSubviewToFront:_playButton];
 
@@ -918,6 +918,61 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _playRequested = true;
     ApplyUserSettings(); // Apply the latest launcher choices before the renderer starts.
     [self startWhenFilesAreThere];
+}
+
+- (void)showAbout
+{
+    UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"PES2017"
+        message:@"PES2017 Launcher · Thai localization\nNative iOS port\n\nจัดการไฟล์เกม ดาวน์โหลด และตั้งค่าการเล่นได้จากหน้านี้"
+        preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"ปิด" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)pauseGameDownload
+{
+    if (!_downloadManager || !_downloadManager.isRunning || _downloadManager.isPaused) {
+        _status.text = @"ไม่มีรายการดาวน์โหลดที่กำลังทำงาน";
+        return;
+    }
+    [_downloadManager pause];
+    _status.text = @"กำลังพักดาวน์โหลดและบันทึกจุดดาวน์โหลด…";
+    _pauseButton.enabled = NO;
+    _resumeButton.enabled = YES;
+}
+
+- (void)resumeGameDownload
+{
+    if (!_downloadManager || !_downloadManager.isPaused) {
+        _status.text = @"ไม่มีรายการดาวน์โหลดที่พักไว้";
+        return;
+    }
+    [_downloadManager resume];
+    if (_downloadManager.isRunning) {
+        _status.text = @"กำลังดาวน์โหลดต่อ…";
+        _pauseButton.enabled = YES;
+        _resumeButton.enabled = NO;
+    } else {
+        _status.text = @"ดาวน์โหลดต่อไม่ได้ · ข้อมูล Resume อาจหมดอายุหรือเซิร์ฟเวอร์ไม่รองรับ";
+    }
+}
+
+- (void)cancelGameDownload
+{
+    if (!_downloadManager || (!_downloadManager.isRunning && !_downloadManager.isPaused)) {
+        _status.text = @"ไม่มีรายการดาวน์โหลดให้ยกเลิก";
+        _cancelButton.enabled = NO;
+        return;
+    }
+    [_downloadManager cancel];
+    _downloadProgress.progress = 0;
+    _status.text = @"ยกเลิกการดาวน์โหลดแล้ว";
+    _downloadMainButton.enabled = YES;
+    _downloadURLButton.enabled = YES;
+    _downloadBackupButton.enabled = YES;
+    _pauseButton.enabled = NO;
+    _resumeButton.enabled = NO;
+    _cancelButton.enabled = NO;
 }
 
 - (void)showGameManager
