@@ -113,6 +113,29 @@ jobs:
             echo "| Installer free-space preflight | FAIL | Required-space reserve or error handling missing |" >> "$report"
           fi
 
+          if grep -q 'numeric_limits<uint64_t>::max() - needed' "$installer" && \
+             grep -q 'needed += file->size' "$installer"; then
+            echo "| Installer size overflow guard | PASS | Aggregate copy size is checked before addition |" >> "$report"
+          else
+            echo "| Installer size overflow guard | FAIL | Aggregate copy size overflow check missing |" >> "$report"
+          fi
+
+          if grep -q 'struct PartCleaner' "$installer" && \
+             grep -q 'fs::remove(target, ec)' "$installer" && \
+             grep -q 'cleaner.disarmed = true' "$installer"; then
+            echo "| Installer partial-file cleanup | PASS | Failed writes remove .part files; successful rename disarms cleanup |" >> "$report"
+          else
+            echo "| Installer partial-file cleanup | FAIL | .part cleanup/commit lifecycle needs review |" >> "$report"
+          fi
+
+          if grep -q 'folder / ".installing"' "$installer" && \
+             grep -q 'fs::remove(installGuard, ec)' "$installer" && \
+             grep -q 'Cannot finalize installation' "$installer"; then
+            echo "| Installer incomplete-state guard | PASS | Guard remains on failed install and is removed only on finalization |" >> "$report"
+          else
+            echo "| Installer incomplete-state guard | FAIL | Incomplete-install guard lifecycle needs review |" >> "$report"
+          fi
+
           if grep -q "PESOriginKey(sourceURL)" "$download" && \
              grep -q "PESOriginKey(request.URL)" "$download"; then
             echo "| Redirect credential origin isolation | PASS | Cookie/Authorization forwarding checks scheme, host and port |" >> "$report"
