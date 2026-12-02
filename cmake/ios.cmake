@@ -6,7 +6,7 @@
 # paths, and runtime/ios/ stands in for JNI, AAudio and the NDK.
 #
 #   cmake -S . -B build-ios -G Ninja -DCMAKE_SYSTEM_NAME=iOS \
-#         -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 \
+#         -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=16.1 \
 #         -DPES17_VULKAN_INCLUDE=<MoltenVK>/include -DPES17_DIAGNOSTICS=OFF
 
 target_compile_definitions(pes17 PRIVATE PES17_ANDROID=1 PES17_IOS=1)
