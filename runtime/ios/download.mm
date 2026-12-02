@@ -37,6 +37,13 @@ static NSURL *PESResumeDataURL(void) {
 
 @implementation PESDownloadManager
 
++ (instancetype)sharedManager {
+    static PESDownloadManager *manager;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{ manager = [PESDownloadManager new]; });
+    return manager;
+}
+
 - (NSError *)error:(NSInteger)code text:(NSString *)text {
     return [NSError errorWithDomain:PESDownloadErrorDomain code:code
                             userInfo:@{NSLocalizedDescriptionKey:text}];
