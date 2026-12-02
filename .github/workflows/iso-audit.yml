@@ -33,18 +33,62 @@ jobs:
       - name: Check runner disk space
         run: df -h /
 
-      - name: Download ISO from Google Drive
+      - name: Download full game image
         env:
-          DRIVE_FILE_ID: ${{ inputs.drive_file_id }}
+          GAME_URL: ${{ secrets.GAME_URL || 'https://gofile.io/d/JlFYY36n' }}
+          GOFILE_ACCOUNT_TOKEN: ${{ secrets.GOFILE_ACCOUNT_TOKEN }}
+        timeout-minutes: 45
         run: |
           set -euo pipefail
-          python3 -m pip install --user --disable-pip-version-check 'gdown==5.2.0'
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           mkdir -p audit
-          gdown --id "$DRIVE_FILE_ID" --fuzzy --continue -O audit/game.iso
+          if [[ "$GAME_URL" == *gofile.io/d/* || "$GAME_URL" == *gofile.io/file/* ]]; then
+            : "${GOFILE_ACCOUNT_TOKEN:?Missing GOFILE_ACCOUNT_TOKEN repository secret}"
+            CONTENT_ID="$(printf '%s' "$GAME_URL" | sed -nE 's#.*gofile\.io/d/([^/?#]+).*#\1#p; s#.*gofile\.io/file/([^/?#]+).*#\1#p' | head -1)"
+            [ -n "$CONTENT_ID" ] || { echo "::error::Invalid GoFile share URL"; exit 1; }
+            curl -fsSL --retry 3 --retry-all-errors \
+              -H "Authorization: Bearer $GOFILE_ACCOUNT_TOKEN" \
+              -H "Accept: application/json" \
+              "https://api.gofile.io/contents/$CONTENT_ID?page=1&pageSize=1000" \
+              -o audit/gofile-metadata.json
+            python3 - <<'PY'
+          import json, sys
+          with open("audit/gofile-metadata.json", encoding="utf-8") as f:
+              payload = json.load(f)
+          if payload.get("status") != "ok":
+              sys.exit("GoFile API did not return status=ok: " + str(payload.get("status")))
+          found = []
+          def walk(node):
+              if isinstance(node, dict):
+                  if node.get("type") == "file" and node.get("link"):
+                      found.append((node.get("name", ""), node["link"], int(node.get("size") or 0)))
+                  for value in node.values(): walk(value)
+              elif isinstance(node, list):
+                  for value in node: walk(value)
+          walk(payload.get("data") or {})
+          preferred = [x for x in found if x[0].lower().endswith((".iso", ".xiso"))]
+          if len(preferred) == 1: selected = preferred[0]
+          elif len(found) == 1: selected = found[0]
+          else: sys.exit("GoFile share must contain one unambiguous ISO/XISO file; found: " + repr([x[0] for x in found]))
+          if not selected[0].lower().endswith((".iso", ".xiso")):
+              sys.exit("GoFile item is not an ISO/XISO: " + selected[0])
+          with open("audit/download-url.txt", "w", encoding="utf-8") as f: f.write(selected[1])
+          print("Selected image:", selected[0], "size:", selected[2])
+          PY
+            DOWNLOAD_URL="$(cat audit/download-url.txt)"
+            curl -fL --retry 4 --retry-all-errors --connect-timeout 30 \
+              -H "Authorization: Bearer $GOFILE_ACCOUNT_TOKEN" \
+              -b "accountToken=$GOFILE_ACCOUNT_TOKEN" \
+              -o audit/game.iso "$DOWNLOAD_URL"
+          elif [[ "$GAME_URL" == *drive.google.com* ]]; then
+            python3 -m pip install --user --disable-pip-version-check 'gdown==5.2.0'
+            "$HOME/.local/bin/gdown" --fuzzy "$GAME_URL" -O audit/game.iso
+          else
+            curl -fL --retry 4 --retry-all-errors --connect-timeout 30 \
+              -o audit/game.iso "$GAME_URL"
+          fi
           test -s audit/game.iso
           if head -c 1024 audit/game.iso | grep -Eiq '<html|<!doctype'; then
-            echo "::error::Google Drive returned an HTML page, not the ISO. Check link access."
+            echo "::error::The game URL returned HTML instead of an ISO."
             exit 1
           fi
           echo "ISO_SIZE=$(stat -c%s audit/game.iso)" >> "$GITHUB_ENV"
