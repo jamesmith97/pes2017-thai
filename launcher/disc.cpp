@@ -100,7 +100,8 @@ namespace
             constexpr unsigned kMaximumDirectoryDepth = 32;
             constexpr size_t kMaximumPathLength = 4096;
             constexpr uint32_t kMaximumDirectorySize = 32 * 1024 * 1024;
-            if (depth > kMaximumDirectoryDepth || size == 0 || size > kMaximumDirectorySize)
+            if (size == 0) return; // Empty directories have no entries to walk.
+            if (depth > kMaximumDirectoryDepth || size > kMaximumDirectorySize)
             {
                 walkError_ = "the disc image contains invalid nested directory metadata";
                 return;
