@@ -532,6 +532,12 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLReques
 
     // Keep the background session alive for subsequent transfers and iOS
     // background-event delivery. Only the individual task has completed.
+    // Publish the terminal idle state even after a relaunch, when the original
+    // view-controller completion block no longer exists.
+    [NSNotificationCenter.defaultCenter postNotificationName:PESDownloadStateDidChangeNotification
+        object:self userInfo:@{@"running": @NO, @"paused": @NO,
+                               @"received": @0, @"expected": @0,
+                               @"finished": @(url != nil), @"failed": @(error != nil)}];
 
     if (completion) {
         dispatch_async(dispatch_get_main_queue(), ^{
