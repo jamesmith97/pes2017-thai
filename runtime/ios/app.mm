@@ -303,7 +303,7 @@ namespace
         NSUserDefaults* d = NSUserDefaults.standardUserDefaults;
         // Clear optional switches so repeated launcher edits cannot leave stale runtime values.
         const char* optionalKeys[] = { "PES17_UPSCALER", "PES17_SCALE", "PES17_FPS_LIMIT",
-                                         "PES17_DYNAMIC_SCALE", "PES17_NO_CROWD",
+                                         "PES17_DYNAMIC_SCALE", "PES17_HEAT_SCALE", "PES17_NO_CROWD",
                                          "PES17_NO_MSAA", "PES17_MSAA", "PES17_BC_ASTC",
                                          "PES17_TEXTURE_STORE", "PES17_TEXTURE_STORE_MB", "PES17_ASPECT" };
         for (const char* key : optionalKeys) unsetenv(key);
@@ -386,8 +386,12 @@ namespace
         NSString* aa = [d stringForKey:@"aa_level"] ?: ([d boolForKey:@"msaa"] ? @"on" : @"off");
         setenv("PES17_NO_MSAA", [aa isEqualToString:@"off"] ? "1" : "0", 0);
         if ([aa isEqualToString:@"4"]) setenv("PES17_MSAA", "4", 0);
-        // Dynamic resolution: below the chosen resolution for a moment when the
-        // phone runs hot or a frame takes too long (never under half of 720p).
+        // Always enable the renderer's thermal rule on iOS. The live
+        // NSProcessInfo thermal observer feeds SetThermalStatus(), and the
+        // renderer lowers scene scale while the device is hot, then recovers
+        // toward the user's selected resolution as the thermal state improves.
+        // The optional dynamic_res setting additionally enables GPU-time scaling.
+        setenv("PES17_HEAT_SCALE", "1", 0);
         if ([d boolForKey:@"dynamic_res"]) setenv("PES17_DYNAMIC_SCALE", "1", 0);
         // Crowd: off saves the GPU (the stands stay, empty).
         if (![d boolForKey:@"crowd"]) setenv("PES17_NO_CROWD", "1", 0);
