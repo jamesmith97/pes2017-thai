@@ -129,14 +129,34 @@ namespace
             std::unordered_set<uint32_t> seen;
             while (!pending.empty())
             {
-                const uint32_t entryOffset = pending.back() * 4;
+                const uint32_t entryIndex = pending.back();
                 pending.pop_back();
-                if (entryOffset > dir.size() || dir.size() - entryOffset < 14 ||
-                    !seen.insert(entryOffset).second) continue;
+                // Child pointers are offsets in four-byte units. Validate before
+                // multiplying so corrupt metadata cannot wrap and alias entry 0.
+                if (entryIndex > (dir.size() >= 14 ? (dir.size() - 14) / 4 : 0))
+                {
+                    walkError_ = "a disc directory contains an out-of-range B-tree pointer";
+                    return;
+                }
+                const size_t entryOffset = size_t(entryIndex) * 4;
+                if (dir.size() - entryOffset < 14)
+                {
+                    walkError_ = "a disc directory contains a truncated entry header";
+                    return;
+                }
+                if (!seen.insert(entryIndex).second)
+                {
+                    walkError_ = "a disc directory contains a cyclic or duplicate B-tree entry";
+                    return;
+                }
 
                 const uint8_t* e = dir.data() + entryOffset;
                 const uint8_t attributes = e[12], length = e[13];
-                if (size_t(length) > dir.size() - entryOffset - 14) continue;
+                if (size_t(length) > dir.size() - entryOffset - 14)
+                {
+                    walkError_ = "a disc directory entry name extends beyond its directory";
+                    return;
+                }
                 const uint16_t left = Le16(e), right = Le16(e + 2);
                 if (left != 0xFFFF) pending.push_back(left);
                 if (right != 0xFFFF) pending.push_back(right);
@@ -157,7 +177,11 @@ namespace
                     continue;
                 }
                 const uint64_t fileOffset = base_ + uint64_t(startSector) * kSector;
-                if (fileOffset > imageSize_ || entrySize > imageSize_ - fileOffset) continue;
+                if (fileOffset > imageSize_ || entrySize > imageSize_ - fileOffset)
+                {
+                    walkError_ = "a disc file extends beyond the image";
+                    return;
+                }
                 files_.push_back({ fullName, entrySize, fileOffset });
             }
         }
