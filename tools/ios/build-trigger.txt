@@ -1,1 +1,1 @@
-Build trigger: authorized Live Activities and Dynamic Island IPA test build #1.
+Build trigger: retry IPA build after XcodeGen path correction and Live Activity product validation.
