@@ -75,3 +75,7 @@
 "Performance and battery footer" = "โหมดสมดุลลดระดับความสำคัญการจัดตาราง CPU ในระดับพอเหมาะ โดยยังคงตอบสนองได้ดี ทั้งนี้ iOS เป็นผู้ควบคุมความถี่ CPU และอุณหภูมิ";
 
 "FPS position: top-right (off = top-left)" = "ตำแหน่ง FPS: มุมขวาบน (ปิด = มุมซ้ายบน)";
+
+"Thermal protection" = "การป้องกันความร้อน";
+"Automatically reduces rendering load when iPhone thermal state rises, and gradually restores the selected quality after cooling. Uses iOS thermal status, not a fabricated temperature reading." = "ลดภาระการเรนเดอร์โดยอัตโนมัติเมื่อสถานะความร้อนของ iPhone สูงขึ้น และค่อย ๆ คืนคุณภาพที่เลือกเมื่อเครื่องเย็นลง โดยใช้สถานะความร้อนจาก iOS ไม่ได้ใช้ตัวเลขอุณหภูมิที่คาดเดาขึ้นเอง";
+"Automatic thermal protection" = "ระบบป้องกันความร้อนอัตโนมัติ";
