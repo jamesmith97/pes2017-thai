@@ -217,7 +217,6 @@ jobs:
           fi
 
       - name: Cache the recompiled code
-        if: env.PRIVATE_REPO == 'true'
         uses: actions/cache@v4
         with:
           path: |
@@ -227,7 +226,6 @@ jobs:
           key: ppc-${{ env.XEX_SHA }}-${{ env.PROFILE }}-${{ hashFiles('config/PES.toml', 'config/pes_switch_tables.toml', 'config/pes_switch_extra.toml', 'tools/xexdump.py', 'tools/trim_switch_tables.py', 'tools/fix_switch_regs.py', 'tools/find_missed_switches.py', 'tools/find_helpers.py', 'tools/fixbounds.py', 'tools/fix_ladders.py', 'tools/genshared.py', 'tools/gen_kernel_stubs.py', 'tools/title.py', 'tools/tomlblock.py', 'third_party/XenonRecomp/XenonRecomp/**', 'third_party/XenonRecomp/XenonUtils/**', 'build.sh') }}
 
       - name: Cache compiled objects
-        if: env.PRIVATE_REPO == 'true'
         uses: actions/cache@v4
         with:
           path: .ccache
@@ -432,13 +430,17 @@ jobs:
           rm -rf "$app/Settings.bundle"
           cp -R cmake/ios/Settings.bundle "$app/"
 
-          plutil -lint "$app"/Settings.bundle/*.plist || true
+          plutil -lint "$app"/Settings.bundle/*.plist
 
-          codesign --force --sign - "$app/Frameworks/MoltenVK.framework" || true
-          codesign --force --sign - "$app/Frameworks/PESLiveActivity.framework" || true
-          codesign --force --sign - "$app/PlugIns/PESDownloadActivity.appex/Frameworks/PESLiveActivity.framework" || true
-          codesign --force --sign - "$app/PlugIns/PESDownloadActivity.appex" || true
-          codesign --force --sign - --entitlements cmake/ios/entitlements.plist "$app" || true
+          # Do not ship an IPA after a failed nested-code or app signature.
+          # ESign/AltStore will replace these ad-hoc signatures with the user profile.
+          codesign --force --sign - "$app/Frameworks/MoltenVK.framework"
+          codesign --force --sign - "$app/Frameworks/PESLiveActivity.framework"
+          codesign --force --sign - "$app/PlugIns/PESDownloadActivity.appex/Frameworks/PESLiveActivity.framework"
+          codesign --force --sign - "$app/PlugIns/PESDownloadActivity.appex"
+          codesign --force --sign - --entitlements cmake/ios/entitlements.plist "$app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign --verify --strict --verbose=2 "$app/PlugIns/PESDownloadActivity.appex"
 
           codesign -d --entitlements - "$app" || true
           plutil -p "$app/Info.plist" | head -20 || true
