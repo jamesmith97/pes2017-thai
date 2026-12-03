@@ -64,7 +64,11 @@ class XDvdFs:
             if len(data) < 14 or off > (len(data) - 14) // 4:
                 raise RuntimeError("XDVDFS directory contains an out-of-range B-tree pointer")
             if off in seen:
-                raise RuntimeError("XDVDFS directory contains a cyclic or duplicate B-tree entry")
+                raise RuntimeError(
+                    "XDVDFS directory contains a cyclic or duplicate B-tree entry "
+                    f"(directory sector={sector}, entry index={off}, byte offset={off * 4}, "
+                    f"directory={prefix!r})"
+                )
             seen.add(off)
             p = off * 4
             left, right, start, fsize, attr, nlen = struct.unpack_from("<HHIIBB", data, p)
