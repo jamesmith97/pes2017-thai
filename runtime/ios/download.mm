@@ -94,7 +94,18 @@ static NSURL *PESResumeDataURL(void) {
     // Foreground notifications are suppressed by iOS unless the app provides
     // a willPresent delegate. Keep the same status banners visible while the
     // launcher is open as they are when it is backgrounded.
-    UNUserNotificationCenter.currentNotificationCenter.delegate = self;
+    UNUserNotificationCenter *notificationCenter = UNUserNotificationCenter.currentNotificationCenter;
+    notificationCenter.delegate = self;
+    // Restore the permission state without showing a prompt at app launch.
+    // This allows notifications to resume for a background download restored
+    // by NSURLSession after iOS relaunches the app.
+    [notificationCenter getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *settings) {
+        BOOL allowed = settings.authorizationStatus == UNAuthorizationStatusAuthorized ||
+                       settings.authorizationStatus == UNAuthorizationStatusProvisional;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self.notificationsAuthorized = allowed;
+        });
+    }];
     [self createBackgroundSession];
     return self;
 }
