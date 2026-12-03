@@ -52,7 +52,7 @@
         <string>UIInterfaceOrientationLandscapeRight</string>
         <string>UIInterfaceOrientationLandscapeLeft</string>
     </array>
-    <!-- The game files go into Documents/game through the Files app. -->
+    <!-- Files exposes Documents as On My iPhone/PES2017; game files live in its Game folder. -->
     <key>UIFileSharingEnabled</key><true/>
     <key>LSSupportsOpeningDocumentsInPlace</key><true/>
     <key>GCSupportsControllerUserInteraction</key><true/>
