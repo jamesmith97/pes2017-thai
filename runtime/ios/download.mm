@@ -72,6 +72,7 @@ static NSURL *PESResumeDataURL(void) {
 @property(nonatomic, copy) NSString *initialRequestHost;
 @property(nonatomic) CFAbsoluteTime lastNotificationUpdate;
 @property(nonatomic) NSInteger lastNotificationPercent;
+@property(nonatomic) BOOL notificationsAuthorized;
 @end
 
 @implementation PESDownloadManager
@@ -111,6 +112,9 @@ static NSURL *PESResumeDataURL(void) {
 }
 
 - (void)postDownloadNotificationWithTitle:(NSString *)title body:(NSString *)body ongoing:(BOOL)ongoing {
+    // Permission is resolved asynchronously; never enqueue a system notice
+    // until iOS has confirmed that notifications are available.
+    if (!self.notificationsAuthorized) return;
     UNMutableNotificationContent *content = [UNMutableNotificationContent new];
     content.title = title;
     content.body = body;
@@ -127,21 +131,17 @@ static NSURL *PESResumeDataURL(void) {
 
 - (void)requestDownloadNotificationPermission {
     UNUserNotificationCenter *center = UNUserNotificationCenter.currentNotificationCenter;
-    // Ask iOS only while the permission is undecided. Repeated download
-    // attempts must not repeatedly trigger a system prompt; after denial,
-    // iOS requires the user to enable notifications in Settings.
+    // Ask only while undecided. A denial must be changed in iOS Settings.
     [center getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *settings) {
-        void (^postStartedNotice)(void) = ^{
+        BOOL allowed = settings.authorizationStatus == UNAuthorizationStatusAuthorized ||
+                       settings.authorizationStatus == UNAuthorizationStatusProvisional;
+        if (allowed) {
             dispatch_async(dispatch_get_main_queue(), ^{
+                self.notificationsAuthorized = YES;
                 [self postDownloadNotificationWithTitle:@"กำลังดาวน์โหลด PES 2017"
                     body:@"เริ่มดาวน์โหลดไฟล์เกมแล้ว คุณสามารถสลับไปใช้แอปอื่นได้"
                     ongoing:YES];
             });
-        };
-
-        if (settings.authorizationStatus == UNAuthorizationStatusAuthorized ||
-            settings.authorizationStatus == UNAuthorizationStatusProvisional) {
-            postStartedNotice();
             return;
         }
 
@@ -151,19 +151,25 @@ static NSURL *PESResumeDataURL(void) {
                                                       UNAuthorizationOptionBadge)
                 completionHandler:^(BOOL granted, NSError *error) {
                     if (error) NSLog(@"PES notification permission error: %@", error);
-                    if (granted) {
-                        postStartedNotice();
-                    } else {
-                        NSLog(@"PES notifications not authorized; download continues with in-app progress only");
-                    }
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        self.notificationsAuthorized = granted;
+                        if (granted) {
+                            [self postDownloadNotificationWithTitle:@"กำลังดาวน์โหลด PES 2017"
+                                body:@"เริ่มดาวน์โหลดไฟล์เกมแล้ว คุณสามารถสลับไปใช้แอปอื่นได้"
+                                ongoing:YES];
+                        } else {
+                            NSLog(@"PES notifications denied; download continues with in-app progress only");
+                        }
+                    });
                 }];
             return;
         }
 
-        // Denied or restricted: do not pretend a system notification was sent.
-        // The transfer itself remains independent of notification permission.
-        NSLog(@"PES notifications unavailable (authorization status: %ld); download continues",
-              (long)settings.authorizationStatus);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self.notificationsAuthorized = NO;
+            NSLog(@"PES notifications unavailable (authorization status: %ld); download continues",
+                  (long)settings.authorizationStatus);
+        });
     }];
 }
 
