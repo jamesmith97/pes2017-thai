@@ -140,18 +140,15 @@ static NSURL *PESResumeDataURL(void) {
     }];
 }
 
-- (void)requestDownloadNotificationPermission {
+- (void)requestDownloadNotificationPermissionWithCompletion:(void (^)(BOOL authorized))completion {
     UNUserNotificationCenter *center = UNUserNotificationCenter.currentNotificationCenter;
-    // Ask only while undecided. A denial must be changed in iOS Settings.
     [center getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *settings) {
         BOOL allowed = settings.authorizationStatus == UNAuthorizationStatusAuthorized ||
                        settings.authorizationStatus == UNAuthorizationStatusProvisional;
         if (allowed) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 self.notificationsAuthorized = YES;
-                [self postDownloadNotificationWithTitle:@"กำลังดาวน์โหลด PES 2017"
-                    body:@"เริ่มดาวน์โหลดไฟล์เกมแล้ว คุณสามารถสลับไปใช้แอปอื่นได้"
-                    ongoing:YES];
+                if (completion) completion(YES);
             });
             return;
         }
@@ -164,22 +161,22 @@ static NSURL *PESResumeDataURL(void) {
                     if (error) NSLog(@"PES notification permission error: %@", error);
                     dispatch_async(dispatch_get_main_queue(), ^{
                         self.notificationsAuthorized = granted;
-                        if (granted) {
-                            [self postDownloadNotificationWithTitle:@"กำลังดาวน์โหลด PES 2017"
-                                body:@"เริ่มดาวน์โหลดไฟล์เกมแล้ว คุณสามารถสลับไปใช้แอปอื่นได้"
-                                ongoing:YES];
-                        } else {
+                        if (!granted) {
                             NSLog(@"PES notifications denied; download continues with in-app progress only");
                         }
+                        if (completion) completion(granted);
                     });
                 }];
             return;
         }
 
+        // Denied/restricted: do not prompt repeatedly. Downloading remains
+        // available; only system notifications stay disabled until Settings changes.
         dispatch_async(dispatch_get_main_queue(), ^{
             self.notificationsAuthorized = NO;
             NSLog(@"PES notifications unavailable (authorization status: %ld); download continues",
                   (long)settings.authorizationStatus);
+            if (completion) completion(NO);
         });
     }];
 }
@@ -397,7 +394,51 @@ static NSURL *PESResumeDataURL(void) {
     self.completionBlock = completion;
     self.lastNotificationUpdate = 0;
     self.lastNotificationPercent = -1;
-    [self requestDownloadNotificationPermission];
+    [self requestDownloadNotificationPermissionWithCompletion:^(BOOL authorized) {
+        if (generation != self.generation) return;
+        // iOS permission is resolved before transfer startup. A denial only
+        // disables system notifications; it must never prevent the download.
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+            BOOL safe = [self isSafeHTTPSURL:url];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (generation != self.generation) return;
+                if (!safe) {
+                    [self finish:nil digest:nil error:[self error:1 text:@"ลิงก์ต้องเป็น HTTPS และต้องชี้ไปยัง IP สาธารณะเท่านั้น"]];
+                    return;
+                }
+                NSError *spaceError = nil;
+                NSString *cachePath = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject;
+                NSDictionary *attrs = [NSFileManager.defaultManager attributesOfFileSystemForPath:cachePath error:&spaceError];
+                unsigned long long freeBytes = [attrs[NSFileSystemFreeSize] unsignedLongLongValue];
+                if (spaceError || freeBytes < (512ull * 1024ull * 1024ull)) {
+                    [self finish:nil digest:nil error:[self error:2 text:@"พื้นที่ว่างในเครื่องไม่เพียงพอสำหรับเริ่มดาวน์โหลด"]];
+                    return;
+                }
+                [self createBackgroundSession];
+                self.lastSampleTime = CFAbsoluteTimeGetCurrent();
+                self.lastSampleBytes = 0;
+                self.running = YES;
+                NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:60];
+                [headers enumerateKeysAndObjectsUsingBlock:^(NSString *key, NSString *value, BOOL *stop) {
+                    if (key.length && value.length && ![key.lowercaseString isEqualToString:@"host"] &&
+                        ![key.lowercaseString isEqualToString:@"content-length"])
+                        [request setValue:value forHTTPHeaderField:key];
+                }];
+                self.task = [self.session downloadTaskWithRequest:request];
+                self.task.taskDescription = PESDownloadTaskTag(self.downloadIdentifier);
+                self.paused = NO;
+                if (@available(iOS 16.1, *)) {
+                    [PESLiveActivityManager startWithFileName:(url.lastPathComponent.length ? url.lastPathComponent : @"PES2017.iso") received:0 expected:0 paused:NO];
+                }
+                [self.task resume];
+                if (authorized) {
+                    [self postDownloadNotificationWithTitle:@"กำลังดาวน์โหลด PES 2017"
+                        body:@"เริ่มดาวน์โหลดไฟล์เกมแล้ว คุณสามารถสลับไปใช้แอปอื่นได้"
+                        ongoing:YES];
+                }
+            });
+        });
+    }];
     // DNS resolution can block; perform URL safety checks off the UIKit thread.
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
         BOOL safe = [self isSafeHTTPSURL:url];
