@@ -754,8 +754,15 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLReques
     // so a relaunch can hand the file to the installer without a lost callback.
     NSURL *documents = [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory
                                                             inDomains:NSUserDomainMask].firstObject;
+    NSURL *downloads = [documents URLByAppendingPathComponent:@"Downloads" isDirectory:YES];
+    NSError *directoryError = nil;
+    if (![NSFileManager.defaultManager createDirectoryAtURL:downloads
+                                withIntermediateDirectories:YES attributes:nil error:&directoryError]) {
+        [self finish:nil digest:nil error:directoryError ?: [self error:7 text:@"สร้างโฟลเดอร์ PES2017/Downloads ไม่สำเร็จ"]];
+        return;
+    }
     NSString *name = [NSString stringWithFormat:@"PES2017-%@.iso", NSUUID.UUID.UUIDString];
-    NSURL *target = [documents URLByAppendingPathComponent:name];
+    NSURL *target = [downloads URLByAppendingPathComponent:name];
     NSError *moveError = nil;
     if (![NSFileManager.defaultManager moveItemAtURL:location toURL:target error:&moveError]) {
         [self finish:nil digest:nil error:moveError ?: [self error:7 text:@"ย้ายไฟล์ดาวน์โหลดเข้า Documents ไม่สำเร็จ"]];
