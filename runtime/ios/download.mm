@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <fstream>
+#include <vector>
 
 static NSString * const PESDownloadErrorDomain = @"com.jpc.pes2017.download";
 NSNotificationName const PESDownloadStateDidChangeNotification = @"PESDownloadStateDidChangeNotification";
@@ -785,11 +786,14 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLReques
         return;
     }
     install::crypto::Sha256 hash;
-    char buffer[1 << 20];
+    // Keep the 1 MiB hashing buffer on the heap. This delegate runs on an
+    // NSURLSession operation thread with a limited stack; a 1 MiB local array
+    // can overflow that stack before the first read (EXC_BAD_ACCESS / SIGBUS).
+    std::vector<char> buffer(1 << 20);
     while (input) {
-        input.read(buffer, sizeof(buffer));
+        input.read(buffer.data(), (std::streamsize)buffer.size());
         std::streamsize count = input.gcount();
-        if (count > 0) hash.Update(buffer, (size_t)count);
+        if (count > 0) hash.Update(buffer.data(), (size_t)count);
     }
     if (!input.eof()) {
         [self finish:nil digest:nil error:[self error:6 text:@"อ่านไฟล์ดาวน์โหลดไม่ครบ"]];
