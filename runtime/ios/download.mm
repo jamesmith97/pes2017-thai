@@ -127,17 +127,44 @@ static NSURL *PESResumeDataURL(void) {
 
 - (void)requestDownloadNotificationPermission {
     UNUserNotificationCenter *center = UNUserNotificationCenter.currentNotificationCenter;
-    [center requestAuthorizationWithOptions:(UNAuthorizationOptionAlert | UNAuthorizationOptionSound)
-        completionHandler:^(BOOL granted, NSError *error) {
-            if (error) NSLog(@"PES notification permission error: %@", error);
-            if (granted) {
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    [self postDownloadNotificationWithTitle:@"กำลังดาวน์โหลด PES 2017"
-                        body:@"เริ่มดาวน์โหลดไฟล์เกมแล้ว คุณสามารถสลับไปใช้แอปอื่นได้"
-                        ongoing:YES];
-                });
-            }
-        }];
+    // Ask iOS only while the permission is undecided. Repeated download
+    // attempts must not repeatedly trigger a system prompt; after denial,
+    // iOS requires the user to enable notifications in Settings.
+    [center getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *settings) {
+        void (^postStartedNotice)(void) = ^{
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [self postDownloadNotificationWithTitle:@"กำลังดาวน์โหลด PES 2017"
+                    body:@"เริ่มดาวน์โหลดไฟล์เกมแล้ว คุณสามารถสลับไปใช้แอปอื่นได้"
+                    ongoing:YES];
+            });
+        };
+
+        if (settings.authorizationStatus == UNAuthorizationStatusAuthorized ||
+            settings.authorizationStatus == UNAuthorizationStatusProvisional) {
+            postStartedNotice();
+            return;
+        }
+
+        if (settings.authorizationStatus == UNAuthorizationStatusNotDetermined) {
+            [center requestAuthorizationWithOptions:(UNAuthorizationOptionAlert |
+                                                      UNAuthorizationOptionSound |
+                                                      UNAuthorizationOptionBadge)
+                completionHandler:^(BOOL granted, NSError *error) {
+                    if (error) NSLog(@"PES notification permission error: %@", error);
+                    if (granted) {
+                        postStartedNotice();
+                    } else {
+                        NSLog(@"PES notifications not authorized; download continues with in-app progress only");
+                    }
+                }];
+            return;
+        }
+
+        // Denied or restricted: do not pretend a system notification was sent.
+        // The transfer itself remains independent of notification permission.
+        NSLog(@"PES notifications unavailable (authorization status: %ld); download continues",
+              (long)settings.authorizationStatus);
+    }];
 }
 
 - (void)updateDownloadNotificationForBytes:(int64_t)received expected:(int64_t)expected force:(BOOL)force {
