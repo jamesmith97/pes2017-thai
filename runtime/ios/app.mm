@@ -1189,7 +1189,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     if ([lower hasSuffix:@".cpk"]) cpk++; if ([lower isEqualToString:@"default.xex"]) hasXex = YES; if ([lower isEqualToString:@"nxeart"]) hasNxeart = YES;
     [rows addObject:[NSString stringWithFormat:@"%@ · %.1f MB", name, double(size) / (1024.0 * 1024.0)]];
     }
-    NSString* detail = [NSString stringWithFormat:@"ตำแหน่ง: Documents/game\nสถานะ: %@\ndefault.xex: %@\nCPK: %lu ไฟล์\nnxeart: %@\nขนาดรวม: %.2f GB\n\n%@",
+    NSString* detail = [NSString stringWithFormat:@"ตำแหน่ง: PES2017/Game\nสถานะ: %@\ndefault.xex: %@\nCPK: %lu ไฟล์\nnxeart: %@\nขนาดรวม: %.2f GB\n\n%@",
     (hasXex && cpk > 0 && hasNxeart) ? @"พบไฟล์หลัก" : @"ไฟล์เกมยังไม่ครบ", hasXex ? @"พบ" : @"ไม่พบ", (unsigned long)cpk, hasNxeart ? @"พบ" : @"ไม่พบ", double(total) / (1024.0 * 1024.0 * 1024.0), rows.count ? [rows componentsJoinedByString:@"\n"] : @"ยังไม่มีไฟล์เกมในโฟลเดอร์นี้"];
     UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"จัดการไฟล์เกม PES 2017" message:detail preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"นำเข้า / ติดตั้ง ISO" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) { [self chooseGameImage]; }]];
@@ -1223,8 +1223,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 {
     // Use the configured Google Drive direct-download endpoint. The downloader
     // follows redirects and resolves supported confirmation/landing pages.
-    NSURL* url = [NSURL URLWithString:@"https://drive.google.com/file/d/1lyfGeyiBoq0a06VzwfTPyKjZJOcR-37T/view"];
-    if (url) [self openDownloadPopup:url];
+    NSURL* url = [NSURL URLWithString:@"https://drive.usercontent.google.com/download?id=1lyfGeyiBoq0a06VzwfTPyKjZJOcR-37T&export=download&authuser=0"];
+    if (url) [self startGameDownload:url headers:@{}];
 }
 
 
