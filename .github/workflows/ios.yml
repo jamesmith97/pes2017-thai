@@ -217,6 +217,7 @@ jobs:
           fi
 
       - name: Cache the recompiled code
+        if: env.PRIVATE_REPO == 'true'
         uses: actions/cache@v4
         with:
           path: |
@@ -226,6 +227,7 @@ jobs:
           key: ppc-${{ env.XEX_SHA }}-${{ env.PROFILE }}-${{ hashFiles('config/PES.toml', 'config/pes_switch_tables.toml', 'config/pes_switch_extra.toml', 'tools/xexdump.py', 'tools/trim_switch_tables.py', 'tools/fix_switch_regs.py', 'tools/find_missed_switches.py', 'tools/find_helpers.py', 'tools/fixbounds.py', 'tools/fix_ladders.py', 'tools/genshared.py', 'tools/gen_kernel_stubs.py', 'tools/title.py', 'tools/tomlblock.py', 'third_party/XenonRecomp/XenonRecomp/**', 'third_party/XenonRecomp/XenonUtils/**', 'build.sh') }}
 
       - name: Cache compiled objects
+        if: env.PRIVATE_REPO == 'true'
         uses: actions/cache@v4
         with:
           path: .ccache
