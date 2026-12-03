@@ -1221,10 +1221,15 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 
 - (void)downloadCustomURL
 {
-    // Use the configured Google Drive direct-download endpoint. The downloader
-    // follows redirects and resolves supported confirmation/landing pages.
-    NSURL* url = [NSURL URLWithString:@"https://drive.usercontent.google.com/download?id=1lyfGeyiBoq0a06VzwfTPyKjZJOcR-37T&export=download&authuser=0"];
-    if (url) [self startGameDownload:url headers:@{}];
+    // Open the Google Drive share page in the same in-app WKWebView flow as
+    // GoFile. Drive may require a confirmation page, cookies, or an explicit
+    // user gesture before it returns the actual file response; starting a
+    // background URLSession request against the download endpoint directly
+    // can save an HTML interstitial or fail on the confirmation redirect.
+    // The popup captures only the final HTTPS file response and its scoped
+    // session headers before handing it to PESDownloadManager.
+    NSURL* url = [NSURL URLWithString:@"https://drive.google.com/file/d/1lyfGeyiBoq0a06VzwfTPyKjZJOcR-37T/view?usp=sharing"];
+    if (url) [self openDownloadPopup:url];
 }
 
 
