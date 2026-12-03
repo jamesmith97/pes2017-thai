@@ -56,6 +56,9 @@ namespace
     android::Stats g_stats;
     std::atomic<bool> g_started{ false };
     std::string g_gameFolder;
+    std::string g_downloadsFolder;
+    std::string g_modsFolder;
+    std::string g_logsFolder;
 
     // iOS thermal state is forwarded to the renderer's existing live dynamic-scale
     // controller. Values follow Android's 0..6 thermal-status scale:
@@ -128,7 +131,7 @@ namespace
         NSString* bestPath = nil;
         NSDate* bestDate = nil;
         BOOL bestIsLauncherDownload = NO;
-        for (const std::string& folder : { g_paths.external, g_gameFolder })
+        for (const std::string& folder : { g_downloadsFolder, g_paths.external, g_gameFolder })
         {
             NSString* folderPath = [NSString stringWithUTF8String:folder.c_str()];
             NSArray<NSString*>* names = [fm contentsOfDirectoryAtPath:folderPath error:nil];
@@ -1709,7 +1712,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     if (_pickingMods)
     {
         _pickingMods = false;
-        const std::string modsPath = g_gameFolder + "/mods";
+        const std::string modsPath = g_modsFolder;
         MakeFolder(modsPath);
         NSFileManager* fm = NSFileManager.defaultManager;
         NSUInteger imported = 0;
@@ -1724,7 +1727,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
                      copyError.localizedDescription.UTF8String);
             if (scoped) [modURL stopAccessingSecurityScopedResource];
         }
-        _status.text = [NSString stringWithFormat:@"นำเข้า MOD แล้ว %lu ไฟล์\nเก็บไว้ที่ Documents/game/mods", (unsigned long)imported];
+        _status.text = [NSString stringWithFormat:@"นำเข้า MOD แล้ว %lu ไฟล์\nเก็บไว้ที่ PES2017/Mods", (unsigned long)imported];
         _status.hidden = NO;
         [_game bringSubviewToFront:_status];
         return;
@@ -1734,8 +1737,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _playRequested = false; // importing a disc installs it; PLAY GAME starts it later
     g_installFailed.store(false);
     BOOL access = [source startAccessingSecurityScopedResource];
-    NSString* destinationFolder = [NSString stringWithUTF8String:g_paths.external.c_str()];
-    MakeFolder(g_paths.external);
+    NSString* destinationFolder = [NSString stringWithUTF8String:g_downloadsFolder.c_str()];
+    MakeFolder(g_downloadsFolder);
     NSString* destination = UniqueImportDestination(destinationFolder, source.lastPathComponent);
     // ISO files are several gigabytes. Copying on the main thread freezes the
     // launcher and makes the picker appear to have done nothing. Keep the
@@ -2020,11 +2023,32 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     paths.files = Folder(NSApplicationSupportDirectory) + "/pes17";
     paths.cache = Folder(NSCachesDirectory);
     MakeFolder(paths.files);
-    MakeFolder(paths.external + "/game");
+    // Documents is exposed by iOS as On My iPhone/PES2017 when file sharing
+    // is enabled. Keep all user-managed content in this visible root.
+    const std::string legacyGame = paths.external + "/game";
+    g_gameFolder = paths.external + "/Game";
+    g_downloadsFolder = paths.external + "/Downloads";
+    g_modsFolder = paths.external + "/Mods";
+    g_logsFolder = paths.external + "/Logs";
+    MakeFolder(paths.external);
+    MakeFolder(g_downloadsFolder);
+    MakeFolder(g_modsFolder);
+    MakeFolder(g_logsFolder);
+    // Migrate the previous lowercase Game directory without overwriting data.
+    NSFileManager* fm = NSFileManager.defaultManager;
+    BOOL isDirectory = NO;
+    NSString* legacyPath = [NSString stringWithUTF8String:legacyGame.c_str()];
+    NSString* gamePath = [NSString stringWithUTF8String:g_gameFolder.c_str()];
+    if ([fm fileExistsAtPath:legacyPath isDirectory:&isDirectory] && isDirectory &&
+        ![fm fileExistsAtPath:gamePath]) {
+        NSError* migrationError = nil;
+        if (![fm moveItemAtPath:legacyPath toPath:gamePath error:&migrationError])
+            LOGW("ios: legacy Game folder migration failed: %s", migrationError.localizedDescription.UTF8String);
+    }
+    MakeFolder(g_gameFolder);
     android::SetPaths(paths);
-    g_gameFolder = paths.external + "/game";
 
-    android::OpenLogFile((paths.external + "/pes17.log").c_str());
+    android::OpenLogFile((g_logsFolder + "/pes17.log").c_str());
     android::CaptureStandardStreams();
     LOGI("ios: documents %s", paths.external.c_str());
 
@@ -2036,11 +2060,11 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     // packages (an edit save) become saves, anything else goes to game/mods
     // in place of the disc's file (runtime/install/patches.h).
     {
-        install::PatchFolders folders{ paths.external + "/patches", g_gameFolder + "/mods",
+        install::PatchFolders folders{ paths.external + "/patches", g_modsFolder,
                                        paths.external + "/saves" };
         MakeFolder(paths.external + "/saves");
         MakeFolder(g_gameFolder + "/mods");
-        WriteInboxReadme(paths.external + "/patches");
+        WriteInboxReadme(g_modsFolder + "/Inbox");
         std::string report;
         const int imported = install::ImportPatches(folders, report);
         if (imported) LOGI("ios: %d patch item(s) imported:\n%s", imported, report.c_str());
