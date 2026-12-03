@@ -158,7 +158,9 @@ namespace
                 }
                 if (!seen.insert(entryIndex).second)
                 {
-                    walkError_ = "a disc directory contains a cyclic or duplicate B-tree entry";
+                    walkError_ = "a disc directory contains a cyclic or duplicate B-tree entry (directory sector=" +
+                                std::to_string(sector) + ", entry index=" + std::to_string(entryIndex) +
+                                ", byte offset=" + std::to_string(entryOffset) + ", directory=\'" + prefix + "\')";
                     return;
                 }
 
