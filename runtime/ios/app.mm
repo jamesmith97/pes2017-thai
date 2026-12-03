@@ -7,10 +7,10 @@
 //   the view      a CAMetalLayer, handed to the presenter (window.cpp)
 //   the pads      GCController, polled every display frame into input.cpp
 //   the touches   the on-screen controls (touch.mm)
-//   the files     Documents/game, filled from the Files app
+//   the files     Documents/Game, visible in Files as On My iPhone/PES2017/Game
 //
 // There is no installer screen: the extracted disc (default.xex, every .cpk,
-// nxeart) is copied into Documents/game with the Files app, and the app starts
+// nxeart) is copied into Documents/Game with the Files app, and the app starts
 // the game once default.xex is there.
 #if defined(PES17_ANDROID) && defined(PES17_IOS)
 #import <UIKit/UIKit.h>
