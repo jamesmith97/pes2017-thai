@@ -37,4 +37,4 @@ targets:
       properties:
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
-          NSExtensionPrincipalClass: "$(PRODUCT_MODULE_NAME)"
+          NSExtensionPrincipalClass: "$(PRODUCT_MODULE_NAME).PESDownloadActivityBundle"
