@@ -310,7 +310,9 @@ jobs:
           test -d "$products/PESDownloadActivity.appex"
           test -f "$products/PESLiveActivity.framework/Headers/PESLiveActivity-Swift.h"
           /usr/libexec/PlistBuddy -c "Print :NSExtension:NSExtensionPointIdentifier" "$products/PESDownloadActivity.appex/Info.plist" | grep -qx "com.apple.widgetkit-extension"
-          echo "Live Activity framework header and WidgetKit extension metadata verified"
+          /usr/libexec/PlistBuddy -c "Print :NSExtension:NSExtensionPrincipalClass" "$products/PESDownloadActivity.appex/Info.plist" | grep -qx "PESDownloadActivity.PESDownloadActivityBundle"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$products/PESDownloadActivity.appex/Info.plist" | grep -qx "com.pes2017.recomp.DownloadActivity"
+          echo "Live Activity framework header, WidgetKit principal class, bundle ID and extension metadata verified"
           echo "PES_LIVE_ACTIVITY_FRAMEWORK_DIR=$products" >> "$GITHUB_ENV"
           echo "PES_LIVE_ACTIVITY_EXTENSION=$products/PESDownloadActivity.appex" >> "$GITHUB_ENV"
 
