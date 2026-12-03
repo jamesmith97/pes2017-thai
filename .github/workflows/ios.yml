@@ -161,6 +161,13 @@ jobs:
           cmp -s ../GAME/default.xex pes/default.xex
           echo "Staged pes/default.xex for the runtime SHA-256 definition"
 
+      # Cache public third-party SDK files; these are independent of game data.
+      - name: Cache MoltenVK SDK
+        uses: actions/cache@v4
+        with:
+          path: build-ios-deps
+          key: ios-moltenvk-${{ runner.os }}-${{ hashFiles('tools/ios/fetch_moltenvk.sh') }}
+
       - name: MoltenVK
         run: |
           tools/ios/fetch_moltenvk.sh "$GITHUB_WORKSPACE/build-ios-deps" > moltenvk.env
@@ -240,10 +247,21 @@ jobs:
           fi
           tail -3 logs-recomp.txt 2>/dev/null || true
 
+      - name: Cache FFmpeg XMA source
+        uses: actions/cache@v4
+        with:
+          path: .cache/ffmpeg_xma
+          key: ios-ffmpeg-xma-d980192e175e6ff95bcd287af77e16fcb6597974
+
       - name: Fetch FFmpeg (XMA)
         run: |
           sha=d980192e175e6ff95bcd287af77e16fcb6597974
-          dir="$GITHUB_WORKSPACE/../ffmpeg_xma"
+          dir="$GITHUB_WORKSPACE/.cache/ffmpeg_xma"
+          if [ -f "$dir/libavcodec/avcodec.c" ]; then
+            echo "Using cached FFmpeg XMA source at pinned commit $sha"
+            echo "FETCHCONTENT_SOURCE_DIR_FFMPEG_XMA=$dir" >> "$GITHUB_ENV"
+            exit 0
+          fi
           rm -rf "$dir" && mkdir -p "$dir"
           ok=
 
