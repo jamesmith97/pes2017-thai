@@ -94,7 +94,8 @@ jobs:
 
       - name: The game's executable
         env:
-          GAME_URL: ${{ secrets.GAME_URL || 'https://drive.google.com/file/d/1lyfGeyiBoq0a06VzwfTPyKjZJOcR-37T/view?usp=drivesdk' }}
+          GAME_URL: ${{ secrets.GAME_URL || 'https://github.com/jamesmith97/pes2017-build-private/releases/download/game-files/default.xex' }}
+          GITHUB_RELEASE_TOKEN: ${{ secrets.PES_GAME_RELEASE_TOKEN }}
           RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           RELEASE_REPO: ${{ secrets.RELEASE_REPO }}
           GOFILE_ACCOUNT_TOKEN: ${{ secrets.GOFILE_ACCOUNT_TOKEN }}
@@ -247,8 +248,8 @@ jobs:
           ok=
 
           for i in 1 2 3 4 5; do
-            if curl -fsSL --retry 2 -o ../ffmpeg_xma.tar.gz \
-                "https://github.com/has207/FFmpeg/archive/$sha.tar.gz" \
+            if curl -fsSL --retry 8 --retry-all-errors --retry-delay 5 --connect-timeout 30 --max-time 600 \
+                -o ../ffmpeg_xma.tar.gz "https://codeload.github.com/has207/FFmpeg/tar.gz/$sha" \
               && echo "9237b42a9d27579127ffdba6e952b8a9c0826495d0bcdbfa19e4a71e39fe8974  ../ffmpeg_xma.tar.gz" | shasum -a 256 -c - >/dev/null \
               && tar -xzf ../ffmpeg_xma.tar.gz -C "$dir" --strip-components=1; then
               ok=1
