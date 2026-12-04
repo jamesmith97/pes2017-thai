@@ -966,6 +966,11 @@ void apu::xma::RegisterStore(uint32_t address, uint32_t value)
 {
     if (!g_ready) return;
     const uint32_t r = (address & 0xFFFFu) / 4;
+    static std::atomic<uint32_t> firstStores{ 0 };
+    const uint32_t storeNumber = firstStores.fetch_add(1, std::memory_order_relaxed);
+    if (storeNumber < 24 || Trace())
+        LOGI("xma: MMIO store #%u address %08X register %04X value %08X",
+             storeNumber + 1, address, r, value);
     if (r >= kRegKick0 && r < kRegKick0 + 10)
     {
         // Decoded here and now, so the title sees the results when the store
