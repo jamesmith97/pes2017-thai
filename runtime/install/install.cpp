@@ -345,22 +345,20 @@ namespace
 
         setPhase("กำลังตรวจสอบไฟล์เดิมเพื่อหลีกเลี่ยงการคัดลอกซ้ำ");
         const auto scanStarted = std::chrono::steady_clock::now();
-        uint64_t scanTotal = 0;
-        for (const auto* file : files)
-        {
-            if (file->size <= std::numeric_limits<uint64_t>::max() - scanTotal)
-                scanTotal += file->size;
-        }
         {
             std::lock_guard lock(progress.lock);
+            // Preflight may compare only files already present at the destination.
+            // Its denominator is not known up front; report an indeterminate phase
+            // rather than showing a misleading percentage based on all source bytes.
             progress.done = 0;
-            progress.total = scanTotal;
+            progress.total = 0;
             progress.file = "กำลังเริ่มตรวจสอบไฟล์เดิม";
         }
         uint64_t needed = 0;
         std::vector<const install::Source::File*> copy;
         for (const auto* file : files)
         {
+            if (progress.cancel) { error = "cancelled"; return false; }
             {
                 std::lock_guard lock(progress.lock);
                 progress.file = "ตรวจสอบไฟล์เดิม: " + file->name;
@@ -382,6 +380,7 @@ namespace
                 std::vector<char> bufDisk(64 << 10), bufSrc(64 << 10);
                 for (uint64_t at = 0; at < file->size; at += bufDisk.size())
                 {
+                    if (progress.cancel) { in.close(); error = "cancelled"; return false; }
                     const size_t checkLen = size_t(std::min<uint64_t>(bufDisk.size(), file->size - at));
                     if (!in.read(bufDisk.data(), checkLen) || size_t(in.gcount()) != checkLen ||
                         !source->Read(*file, at, bufSrc.data(), checkLen) ||
