@@ -913,6 +913,12 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     [self styleLauncherButton:_settingsButton primary:NO];
     [_launcher addSubview:_settingsButton];
 
+    _aboutButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_aboutButton setTitle:@"ⓘ  เกี่ยวกับ" forState:UIControlStateNormal];
+    [_aboutButton addTarget:self action:@selector(showAbout) forControlEvents:UIControlEventTouchUpInside];
+    [self styleLauncherButton:_aboutButton primary:NO];
+    [_launcher addSubview:_aboutButton];
+
     _bugReportButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [_bugReportButton setTitle:@"🐞  แจ้งบัค" forState:UIControlStateNormal];
     [_bugReportButton addTarget:self action:@selector(showBugReport) forControlEvents:UIControlEventTouchUpInside];
@@ -1103,11 +1109,12 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     const CGFloat menuH = MIN(compact ? 45.0 * scale : 58.0 * scale,
                               MAX(36.0 * scale, h * 0.105));
     const CGFloat gap = MAX(6.0 * scale, usableW * 0.012);
-    const CGFloat menuW = (usableW - gap * 2.0) / 3.0;
+    const CGFloat menuW = (usableW - gap * 3.0) / 4.0;
 
     _filesButton.frame = CGRectMake(edgeX, menuTop, menuW, menuH);
-    _settingsButton.frame = CGRectMake(edgeX + menuW + gap, menuTop, menuW, menuH);
-    _bugReportButton.frame = CGRectMake(edgeX + (menuW + gap) * 2.0, menuTop, menuW, menuH);
+    _settingsButton.frame = CGRectMake(edgeX + (menuW + gap), menuTop, menuW, menuH);
+    _aboutButton.frame = CGRectMake(edgeX + (menuW + gap) * 2.0, menuTop, menuW, menuH);
+    _bugReportButton.frame = CGRectMake(edgeX + (menuW + gap) * 3.0, menuTop, menuW, menuH);
     const CGFloat panelTop = menuTop + menuH + 10.0 * scale;
     const CGFloat panelBottom = MAX(8.0 * scale, edgeBottom);
     const CGFloat panelH = MAX(118.0 * scale, h - panelTop - panelBottom);
@@ -1211,6 +1218,26 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _playRequested = true;
     ApplyUserSettings(); // Apply the latest launcher choices before the renderer starts.
     [self startWhenFilesAreThere];
+}
+
+- (void)showAbout
+{
+    if (!self.isViewLoaded || !self.view.window || self.presentedViewController) return;
+    NSString* message =
+        @"PES2017 Launcher v1.3.1 (Thai)\\n"
+         "Native iOS Port · รายการที่เพิ่ม/ปรับปรุงจากต้นฉบับ\\n\\n"
+         "• พอร์ตตัวเกมให้ทำงานบน iOS แบบ Native\\n"
+         "• เพิ่ม Launcher ภาษาไทย และเมนูจัดการไฟล์เกม\\n"
+         "• เพิ่มดาวน์โหลด ISO จาก GoFile, Pixeldrain และ Google Drive\\n"
+         "• เพิ่มตรวจสอบไฟล์ ISO และติดตั้งเกมอัตโนมัติ\\n"
+         "• เพิ่มแสดงสถานะ/ความคืบหน้า พร้อมพัก ทำต่อ และยกเลิกดาวน์โหลด\\n"
+         "• เพิ่มนำเข้า MOD / PATCH และจัดการไฟล์เกม\\n"
+         "• เพิ่มหน้าตั้งค่าเกมและการควบคุมสำหรับ iOS\\n"
+         "• ปรับปรุงการตรวจสอบไฟล์ติดตั้งและการกู้คืนเมื่อเกิดข้อผิดพลาด";
+    UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"เกี่ยวกับ PES2017"
+        message:message preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"ปิด" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
 - (void)showBugReport
