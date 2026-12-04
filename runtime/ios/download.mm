@@ -490,8 +490,6 @@ static NSURL *PESResumeDataURL(void) {
         [NSNotificationCenter.defaultCenter postNotificationName:PESDownloadStateDidChangeNotification
             object:self userInfo:@{@"running": @YES, @"paused": @NO,
                                    @"received": @(received), @"expected": @(expected)}];
-        [self updateDownloadNotificationForBytes:received expected:expected force:NO];
-        NSString *activityName = self.task.originalRequest.URL.lastPathComponent ?: @"PES2017.iso";
 
         if (progress == self.progressBlock && progress) progress(received, expected, speed);
     });
