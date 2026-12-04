@@ -121,11 +121,15 @@ static NSURL *PESResumeDataURL(void) {
     configuration.allowsCellularAccess = YES;
     configuration.timeoutIntervalForRequest = 60;
     configuration.timeoutIntervalForResource = 24 * 60 * 60;
-    // Keep the background transfer (pause/resume and relaunch recovery), but
-    // allow several connections to the same host for session-side auxiliary
-    // requests and redirects. The file itself remains a single URLSession
-    // download task; actual throughput is still bounded by the host/network.
-    configuration.HTTPMaximumConnectionsPerHost = 4;
+    // Tune the session for high-throughput transfers without changing the
+    // single-task background download state machine. This is a connection
+    // ceiling, not HTTP Range segmentation: URLSession may still use one
+    // connection for a single download task, depending on the origin server.
+    // Keep background pause/resume and relaunch recovery intact until a
+    // separately validated multi-range coordinator is available.
+    configuration.HTTPMaximumConnectionsPerHost = 8;
+    configuration.HTTPShouldUsePipelining = YES;
+    configuration.networkServiceType = NSURLNetworkServiceTypeResponsiveData;
     NSOperationQueue *delegateQueue = [NSOperationQueue new];
     delegateQueue.name = @"com.pes2017.download.delegate";
     delegateQueue.maxConcurrentOperationCount = 1;
