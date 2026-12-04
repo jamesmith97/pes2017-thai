@@ -6,7 +6,7 @@
 # paths, and runtime/ios/ stands in for JNI, AAudio and the NDK.
 #
 #   cmake -S . -B build-ios -G Ninja -DCMAKE_SYSTEM_NAME=iOS \
-#         -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 \
+#         -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=16.1 \
 #         -DPES17_VULKAN_INCLUDE=<MoltenVK>/include -DPES17_DIAGNOSTICS=OFF
 
 target_compile_definitions(pes17 PRIVATE PES17_ANDROID=1 PES17_IOS=1)
@@ -16,6 +16,17 @@ if(NOT PES17_VULKAN_INCLUDE)
     message(FATAL_ERROR "iOS: set PES17_VULKAN_INCLUDE to a folder holding vulkan/vulkan.h (MoltenVK's include/)")
 endif()
 target_include_directories(pes17 PRIVATE "${PES17_VULKAN_INCLUDE}")
+
+set(PES_LIVE_ACTIVITY_FRAMEWORK_DIR "" CACHE PATH "Directory containing PESLiveActivity.framework")
+if(NOT EXISTS "${PES_LIVE_ACTIVITY_FRAMEWORK_DIR}/PESLiveActivity.framework/Headers/PESLiveActivity-Swift.h")
+    message(FATAL_ERROR "iOS: PESLiveActivity.framework must be built before configuring the app")
+endif()
+# The Objective-C++ import uses <PESLiveActivity/PESLiveActivity-Swift.h>,
+# so the include root must be the directory containing the .framework bundle.
+target_include_directories(pes17 PRIVATE
+    "${PES_LIVE_ACTIVITY_FRAMEWORK_DIR}"
+    "${PES_LIVE_ACTIVITY_FRAMEWORK_DIR}/PESLiveActivity.framework/Headers")
+target_link_options(pes17 PRIVATE "-F${PES_LIVE_ACTIVITY_FRAMEWORK_DIR}")
 
 # The same function-pointer loader as on Android (runtime/gpu/vulkan/loader.h).
 file(GLOB PES17_VULKAN_SOURCES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/runtime/gpu/vulkan/*.cpp")
@@ -29,7 +40,8 @@ set_source_files_properties(${PES17_IOS_OBJC} PROPERTIES COMPILE_OPTIONS "-fobjc
 
 target_link_libraries(pes17 PRIVATE
     "-framework UIKit" "-framework Foundation" "-framework QuartzCore" "-framework Metal"
-    "-framework GameController" "-framework AVFoundation" "-framework AudioToolbox"
+    "-framework GameController" "-framework UserNotifications" "-framework WebKit"
+    "-framework PESLiveActivity" "-framework AVFoundation" "-framework AudioToolbox"
     "-framework CoreAudio" "-framework CoreGraphics"
     # FFmpeg's decode.c (the XMA decoder's host, third_party/ffmpeg-xenia) calls
     # iconv for subtitle text; Android's libc has it built in, iOS has libiconv.

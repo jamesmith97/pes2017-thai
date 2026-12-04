@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <cctype>
 #include <fstream>
 #include <string>
 #include <atomic>
@@ -14,6 +15,8 @@
 #include <thread>
 #include <mutex>
 #include <algorithm>
+#include <limits>
+#include <set>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -88,7 +91,7 @@ namespace
         LOGE("%s", text.c_str());
         std::fprintf(stderr, "%s\n", text.c_str());
 #ifdef PES17_USE_SDL
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Modern Warfare 2", text.c_str(), nullptr);
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "PES 2017", text.c_str(), nullptr);
 #endif
 #ifdef PES17_ANDROID
         android::SetStatus(text.c_str());
@@ -136,6 +139,19 @@ namespace
     // build was made from.
     Installed LoadInstalled(std::vector<uint8_t>& image, std::string& error)
     {
+        // Never launch a mixed or partially replaced game after an interrupted
+        // install. The installer removes this marker only after every file has
+        // been copied and atomically renamed into place.
+        std::error_code guardError;
+        const fs::path installGuard = fs::path(g_gameFolder) / ".installing";
+        if (fs::exists(installGuard, guardError)) return Installed::No;
+        if (guardError)
+        {
+            error = "Cannot inspect the game installation state: " + Utf8(installGuard) +
+                    ": " + guardError.message();
+            return Installed::Unreadable;
+        }
+
         const fs::path path = fs::path(g_gameFolder) / kXex;
         std::vector<uint8_t> file;
         {
@@ -193,7 +209,9 @@ namespace
             const size_t n = std::strlen(suffix);
             return lower.size() >= n && lower.compare(lower.size() - n, n, suffix) == 0;
         };
-        return endsWith(".cpk") || lower == "nxeart";   // PES 2017: the CPK archives
+        const size_t slash = lower.find_last_of('/');
+        const std::string baseName = slash == std::string::npos ? lower : lower.substr(slash + 1);
+        return endsWith(".cpk") || baseName == "nxeart";   // PES 2017: the CPK archives
     }
 
     struct Progress
@@ -208,6 +226,49 @@ namespace
     {
         auto source = install::Source::Open(from, error);
         if (!source) return false;
+
+        // Validate relative paths before using them on the destination filesystem.
+        // iOS is commonly case-insensitive: reject duplicate paths and file/directory
+        // prefix collisions before any data is written.
+        std::set<std::string> sourceNames;
+        for (const auto& file : source->Files())
+        {
+            if (file.name.empty() || file.name.find('\\') != std::string::npos ||
+                file.name.find('\0') != std::string::npos)
+            {
+                error = "The disc contains an invalid relative file path: " + file.name;
+                return false;
+            }
+            const fs::path relative = install::FromUtf8(file.name);
+            if (relative.empty() || relative.is_absolute() || relative.has_root_name() ||
+                relative.has_root_directory())
+            {
+                error = "The disc contains an unsafe file path: " + file.name;
+                return false;
+            }
+            for (const auto& component : relative)
+                if (component.empty() || component == "." || component == "..")
+                {
+                    error = "The disc contains an unsafe file path: " + file.name;
+                    return false;
+                }
+            std::string normalized = relative.generic_string();
+            for (char& c : normalized) c = char(std::tolower(uint8_t(c)));
+            if (!sourceNames.insert(normalized).second)
+            {
+                error = "The disc contains duplicate file paths (case-insensitive): " + file.name;
+                return false;
+            }
+        }
+        for (const auto& name : sourceNames)
+        {
+            const auto child = sourceNames.lower_bound(name + "/");
+            if (child != sourceNames.end() && child->compare(0, name.size() + 1, name + "/") == 0)
+            {
+                error = "The disc has a file/directory path collision: " + name;
+                return false;
+            }
+        }
 
         std::vector<const install::Source::File*> files;
         for (const Title& title : kTitles)
@@ -238,8 +299,30 @@ namespace
             if (Sha256(bytes) != title.disc) { error = WrongDisc(title.xex, bytes); return false; }
 #endif
         }
+        // A valid PES 2017 disc must contain its content archives as well
+        // as the executable. Do not report a successful install of an XEX-only
+        // or truncated image: the game would start and then fail loading data.
+        size_t cpkCount = 0;
         for (const auto& file : source->Files())
+        {
+            std::string lower = file.name;
+            for (char& c : lower) c = char(std::tolower(uint8_t(c)));
+            if (lower.size() >= 4 && lower.compare(lower.size() - 4, 4, ".cpk") == 0)
+            {
+                if (file.size == 0)
+                {
+                    error = "The disc contains an empty content archive: " + file.name;
+                    return false;
+                }
+                ++cpkCount;
+            }
             if (IsGameFile(file.name)) files.push_back(&file);
+        }
+        if (cpkCount == 0)
+        {
+            error = "The disc has no CPK content archives. Choose the complete PES 2017 Xbox 360 disc image, not an XEX-only folder or incomplete dump.";
+            return false;
+        }
         for (const Title& title : kTitles)
             if (const auto* file = source->Find(title.xex)) files.push_back(file);
 
@@ -250,14 +333,16 @@ namespace
 
         uint64_t needed = 0;
         std::vector<const install::Source::File*> copy;
-        const fs::path canonicalFolder = folder.lexically_normal();
         for (const auto* file : files)
         {
-            if (file->name.empty() || file->name == "." || file->name == ".." ||
-                file->name.find('/') != std::string::npos || file->name.find('\\') != std::string::npos)
-                continue;
-            const fs::path to = (folder / install::FromUtf8(file->name)).lexically_normal();
-            if (to.parent_path() != canonicalFolder) continue;
+            const fs::path relative = install::FromUtf8(file->name);
+            const fs::path to = (folder / relative).lexically_normal();
+            const fs::path within = to.lexically_relative(folder.lexically_normal());
+            if (within.empty() || within.is_absolute() || *within.begin() == "..")
+            {
+                error = "The disc contains a file path outside the game folder: " + file->name;
+                return false;
+            }
 
             if (fs::is_regular_file(to, ec) && fs::file_size(to, ec) == file->size)
             {
@@ -278,6 +363,11 @@ namespace
                 }
                 if (match) continue;
             }
+            if (file->size > std::numeric_limits<uint64_t>::max() - needed)
+            {
+                error = "The disc file sizes exceed the supported install size.";
+                return false;
+            }
             copy.push_back(file);
             needed += file->size;
         }
@@ -285,14 +375,38 @@ namespace
             std::lock_guard lock(progress.lock);
             progress.total = needed;
         }
+        // Keep a safety reserve for filesystem metadata, the install guard,
+        // temporary files and iOS activity while copying large CPK archives.
+        // A failed free-space query is not permission to proceed blindly.
+        constexpr uint64_t kInstallFreeSpaceReserve = 512ull * 1024ull * 1024ull;
         const auto space = fs::space(folder, ec);
-        if (!ec && space.available < needed)
+        if (ec)
         {
-            char text[160];
-            std::snprintf(text, sizeof(text), "Not enough disk space: %.1f GB needed, %.1f GB free.",
-                          needed / 1e9, space.available / 1e9);
+            error = "Cannot determine free space for the game folder: " + ec.message();
+            return false;
+        }
+        if (needed > std::numeric_limits<uint64_t>::max() - kInstallFreeSpaceReserve ||
+            space.available < needed + kInstallFreeSpaceReserve)
+        {
+            const uint64_t required = needed > std::numeric_limits<uint64_t>::max() - kInstallFreeSpaceReserve
+                ? std::numeric_limits<uint64_t>::max() : needed + kInstallFreeSpaceReserve;
+            char text[192];
+            std::snprintf(text, sizeof(text),
+                          "Not enough disk space: %.2f GB required including 512 MB reserve, %.2f GB free.",
+                          required / 1e9, space.available / 1e9);
             error = text;
             return false;
+        }
+
+        // Mark the game folder as incomplete before the first write. If the
+        // app is interrupted or the disk fills mid-install, the launcher must
+        // not mistake a mixture of old and newly copied files for a ready game.
+        const fs::path installGuard = folder / ".installing";
+        {
+            std::ofstream guard(installGuard, std::ios::binary | std::ios::trunc);
+            guard << "PES2017 install in progress\n";
+            guard.close();
+            if (!guard) { error = "Cannot create install guard " + Utf8(installGuard); return false; }
         }
 
         std::vector<uint8_t> buffer(8 << 20);
@@ -302,7 +416,39 @@ namespace
                 std::lock_guard lock(progress.lock);
                 progress.file = file->name;
             }
-            const fs::path to = folder / install::FromUtf8(file->name), partial = fs::path(to) += ".part";
+            const fs::path to = folder / install::FromUtf8(file->name);
+            std::error_code directoryError;
+            // Check the resolved destination before creating anything: creating
+            // parent directories first could follow an existing symlink and
+            // create directories outside the selected game folder.
+            const fs::path canonicalRoot = fs::weakly_canonical(folder, directoryError);
+            if (directoryError)
+            {
+                error = "Cannot verify the game folder: " + directoryError.message();
+                return false;
+            }
+            const fs::path canonicalParent = fs::weakly_canonical(to.parent_path(), directoryError);
+            if (directoryError)
+            {
+                error = "Cannot verify the destination for " + file->name + ": " + directoryError.message();
+                return false;
+            }
+            const fs::path canonicalRelative = canonicalParent.lexically_relative(canonicalRoot);
+            if (canonicalRelative.empty() || canonicalRelative.is_absolute() ||
+                *canonicalRelative.begin() == "..")
+            {
+                error = "The destination for " + file->name + " resolves outside the game folder.";
+                return false;
+            }
+            fs::create_directories(to.parent_path(), directoryError);
+            if (directoryError)
+            {
+                error = "Cannot create directory for " + file->name + ": " + directoryError.message();
+                return false;
+            }
+
+            fs::path partial = to;
+            partial += ".part";
 
             struct PartCleaner
             {
@@ -342,10 +488,15 @@ namespace
                 progress.done += take;
             }
             out.close();
+            if (!out) { error = "Could not finish writing " + Utf8(fs::absolute(partial)) + " (disk full?)."; return false; }
             fs::rename(partial, to, ec);
             if (ec) { error = "Cannot rename " + Utf8(partial) + ": " + ec.message(); return false; }
             cleaner.disarmed = true;
         }
+        // The guard is removed only after every required file has been copied
+        // and atomically renamed into place.
+        fs::remove(installGuard, ec);
+        if (ec) { error = "Cannot finalize installation: " + ec.message(); return false; }
         return true;
     }
 
@@ -511,15 +662,61 @@ bool install::Prepare(int, char**, Launch& launch, int& exitCode)
 
 bool install::LoadImageFile(const fs::path& path, std::vector<uint8_t>& image)
 {
+#if defined(PES17_ANDROID) && defined(PES17_IOS)
+    const auto readStarted = std::chrono::steady_clock::now();
+    android::SetStatus("Loading XEX file...");
+    LOGI("ios: startup stage=xex-read begin path=%s", Utf8(path).c_str());
+#endif
     std::ifstream in(path, std::ios::binary);
-    if (!in) { LOGE("cannot open image %s", Utf8(path).c_str()); return false; }
+    if (!in)
+    {
+        LOGE("cannot open image %s", Utf8(path).c_str());
+#if defined(PES17_ANDROID) && defined(PES17_IOS)
+        android::SetStatus("XEX file could not be opened; check Documents/game/default.xex");
+        LOGE("ios: startup stage=xex-read failed");
+#endif
+        return false;
+    }
     std::vector<uint8_t> file(std::istreambuf_iterator<char>(in), {});
+#if defined(PES17_ANDROID) && defined(PES17_IOS)
+    const auto readMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - readStarted).count();
+    LOGI("ios: startup stage=xex-read complete bytes=%zu elapsed_ms=%lld",
+         file.size(), (long long)readMs);
+#endif
     if (file.size() >= 4 && std::memcmp(file.data(), "XEX2", 4) == 0)
     {
         std::string error;
-        if (!xex::Image(file, image, error)) { LOGE("%s: %s", Utf8(path).c_str(), error.c_str()); return false; }
+#if defined(PES17_ANDROID) && defined(PES17_IOS)
+        const auto decodeStarted = std::chrono::steady_clock::now();
+        android::SetStatus("Decoding XEX (decrypt/decompress)...");
+        LOGI("ios: startup stage=xex-decode begin bytes=%zu", file.size());
+#endif
+        if (!xex::Image(file, image, error))
+        {
+            LOGE("%s: %s", Utf8(path).c_str(), error.c_str());
+#if defined(PES17_ANDROID) && defined(PES17_IOS)
+            const auto decodeMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - decodeStarted).count();
+            LOGE("ios: startup stage=xex-decode failed elapsed_ms=%lld error=%s",
+                 (long long)decodeMs, error.c_str());
+            android::SetStatus(("XEX decode failed: " + error).c_str());
+#endif
+            return false;
+        }
+#if defined(PES17_ANDROID) && defined(PES17_IOS)
+        const auto decodeMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - decodeStarted).count();
+        LOGI("ios: startup stage=xex-decode complete image_bytes=%zu elapsed_ms=%lld",
+             image.size(), (long long)decodeMs);
+        android::SetStatus("XEX loaded; preparing game runtime...");
+#endif
         return true;
     }
+#if defined(PES17_ANDROID) && defined(PES17_IOS)
+    LOGW("ios: startup stage=xex-decode skipped; input is not an XEX2 container");
+    android::SetStatus("Executable is not an XEX2 file");
+#endif
     image = std::move(file);
     return true;
 }
@@ -534,8 +731,12 @@ const fs::path& install::GameFolder() { return g_gameFolder; }
 
 bool install::Installed()
 {
+    // Keep launcher status consistent with Prepare(): an interrupted install
+    // must never be presented as a ready game while its guard is present.
     std::error_code ec;
-    return fs::is_regular_file(g_gameFolder / kXex, ec);
+    const fs::path guard = g_gameFolder / ".installing";
+    if (fs::exists(guard, ec) || ec) return false;
+    return fs::is_regular_file(g_gameFolder / kXex, ec) && !ec;
 }
 
 void install::CancelInstall()

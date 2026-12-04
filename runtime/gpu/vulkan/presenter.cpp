@@ -142,6 +142,9 @@ namespace
         std::atomic<bool> running{ false };
         std::atomic<bool> ready{ false };
         std::atomic<uint64_t> presented{ 0 };
+#if defined(PES17_IOS)
+        std::atomic<bool> firstGameFrameReported{ false };
+#endif
         // What each present showed, for PresenterReport: the frame through the upscaler, the frame
         // through the plain blit, a present with nothing to show, and frames let go unshown.
         std::atomic<uint64_t> upscaledPresents{ 0 }, blitPresents{ 0 }, emptyPresents{ 0 }, droppedFrames{ 0 };
@@ -947,8 +950,10 @@ namespace
     // Ends `frame`'s commands, submits them, lets the renderer have frame `taken` back (0 for none)
     // and presents swapchain image `imageIndex`; `presentId` (0 for none) is what the present wait
     // follows. Moves on to the next frame slot. False when the submission failed.
-    bool SubmitAndPresent(Frame& frame, uint32_t imageIndex, uint64_t taken, uint64_t presentId)
+    bool SubmitAndPresent(Frame& frame, uint32_t imageIndex, uint64_t taken, uint64_t presentId,
+                          bool* acceptedByDisplay = nullptr)
     {
+        if (acceptedByDisplay) *acceptedByDisplay = false;
         VkImage image = g.images[imageIndex];
         DrawOverlay(frame, image);
 
@@ -1012,6 +1017,13 @@ namespace
             std::lock_guard queueLock(vk::pipeline::QueueMutex());
             return vkQueuePresentKHR(g.queue, &present);
         }();
+        if (acceptedByDisplay)
+            *acceptedByDisplay = presented == VK_SUCCESS || presented == VK_SUBOPTIMAL_KHR;
+#if defined(PES17_IOS)
+        if (presented != VK_SUCCESS && presented != VK_SUBOPTIMAL_KHR &&
+            presented != VK_ERROR_OUT_OF_DATE_KHR)
+            LOGW("ios: startup stage=first-game-frame present was rejected (%d)", int(presented));
+#endif
         if (presented == VK_ERROR_OUT_OF_DATE_KHR ||
             (presented == VK_SUBOPTIMAL_KHR && !g.suboptimalIsExpected))
             g.remakeSwapchain = true;
@@ -1029,6 +1041,17 @@ namespace
         g.presented.fetch_add(1, std::memory_order_relaxed);
         return true;
     }
+
+#if defined(PES17_IOS)
+    void NoteFirstGameFrame()
+    {
+        if (g.firstGameFrameReported.exchange(true)) return;
+        const std::string device = vk::pipeline::DeviceName();
+        const std::string ready = "Game frame ready: " + device;
+        android::SetStatus(ready.c_str());
+        LOGI("ios: startup stage=first-game-frame-presented device=%s", device.c_str());
+    }
+#endif
 
     // Shows the oldest queued frame, or with `idle` the window's own colour
     // before the renderer has finished any. Under frame generation
@@ -1092,7 +1115,17 @@ namespace
             vkCmdClearColorImage(frame.commands, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &colour, 1, &range);
         }
         // A made frame carries no present id: the id is the real frame's, on its own present.
-        if (!SubmitAndPresent(frame, imageIndex, shown.serial, made ? 0 : shown.serial) || !made) return;
+        bool acceptedByDisplay = false;
+        if (!SubmitAndPresent(frame, imageIndex, shown.serial, made ? 0 : shown.serial,
+                              &acceptedByDisplay))
+            return;
+        if (!made)
+        {
+#if defined(PES17_IOS)
+            if (picture && acceptedByDisplay) NoteFirstGameFrame();
+#endif
+            return;
+        }
 
         // The real frame, from framegen's copy of it: the renderer has its image back already.
         // FIFO holds this present until the made one has had its blank.
@@ -1100,7 +1133,12 @@ namespace
         image = g.images[imageIndex];
         Begin(*slot, image);
         DrawPicture(*slot, image, generated.real, shown.width, shown.height);
-        SubmitAndPresent(*slot, imageIndex, 0, shown.serial);
+        acceptedByDisplay = false;
+        const bool submittedReal = SubmitAndPresent(*slot, imageIndex, 0, shown.serial,
+                                                     &acceptedByDisplay);
+#if defined(PES17_IOS)
+        if (picture && submittedReal && acceptedByDisplay) NoteFirstGameFrame();
+#endif
     }
 
     void Teardown()
@@ -1159,6 +1197,8 @@ namespace
     bool CreateSurfaceForWindow()
     {
 #if defined(PES17_IOS)
+        const auto surfaceStarted = std::chrono::steady_clock::now();
+        LOGI("ios: startup stage=metal-surface begin layer=%p", g.nativeWindow);
         if (!vkCreateMetalSurfaceEXT)
         {
             LOGE("vulkan: MoltenVK has no VK_EXT_metal_surface, so it cannot present");
@@ -1167,8 +1207,12 @@ namespace
         }
         VkMetalSurfaceCreateInfoEXT info{ VK_STRUCTURE_TYPE_METAL_SURFACE_CREATE_INFO_EXT };
         info.pLayer = reinterpret_cast<CAMetalLayer*>(g.nativeWindow);
-        return Check(vkCreateMetalSurfaceEXT(g.instance, &info, nullptr, &g.surface),
-                     "vkCreateMetalSurfaceEXT");
+        const VkResult result = vkCreateMetalSurfaceEXT(g.instance, &info, nullptr, &g.surface);
+        const auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - surfaceStarted).count();
+        LOGI("ios: startup stage=metal-surface %s result=%d elapsed_ms=%lld",
+             result == VK_SUCCESS ? "complete" : "failed", int(result), (long long)elapsedMs);
+        return Check(result, "vkCreateMetalSurfaceEXT");
 #else
 #if defined(PES17_VULKAN_DYNAMIC)
         if (!vkCreateAndroidSurfaceKHR)
@@ -1239,12 +1283,29 @@ namespace
     {
 #ifdef PES17_ANDROID
         std::string error;
+#if defined(PES17_IOS)
+        auto stage = std::chrono::steady_clock::now();
+        android::SetStatus("Opening MoltenVK...");
+        LOGI("ios: startup stage=moltenvk-open begin");
+#endif
         if (!vk::loader::Opened() && !vk::loader::Open(error))
         {
             LOGE("vulkan: %s", error.c_str());
             android::SetStatus(("No Vulkan driver could be opened: " + error).c_str());
+#if defined(PES17_IOS)
+            LOGE("ios: startup stage=moltenvk-open failed");
+#endif
             return false;
         }
+#if defined(PES17_IOS)
+        LOGI("ios: startup stage=moltenvk-open complete driver=%s elapsed_ms=%lld",
+             vk::loader::Description(),
+             (long long)std::chrono::duration_cast<std::chrono::milliseconds>(
+                 std::chrono::steady_clock::now() - stage).count());
+        stage = std::chrono::steady_clock::now();
+        android::SetStatus("Waiting for the iOS Metal layer...");
+        LOGI("ios: startup stage=metal-layer-wait begin");
+#endif
         // The game thread runs ahead of the activity's layout; the first
         // surface can be a moment away.
         while (android::Running() && !android::WaitForWindow(250)) {}
@@ -1252,32 +1313,118 @@ namespace
         g.generation = android::WindowGeneration();
         g.nativeWindow = android::AcquireWindow();
         if (!g.nativeWindow) { LOGW("vulkan: no surface to present to"); return false; }
+#if defined(PES17_IOS)
+        uint32_t layerWidth = 0, layerHeight = 0;
+        android::WindowSize(layerWidth, layerHeight);
+        LOGI("ios: startup stage=metal-layer-wait complete layer=%p size=%ux%u elapsed_ms=%lld",
+             g.nativeWindow, layerWidth, layerHeight,
+             (long long)std::chrono::duration_cast<std::chrono::milliseconds>(
+                 std::chrono::steady_clock::now() - stage).count());
+        stage = std::chrono::steady_clock::now();
+        android::SetStatus("Creating Vulkan instance...");
+        LOGI("ios: startup stage=vulkan-instance begin");
+#endif
         if (!CreateInstance()) {
             android::SetStatus("Failed to create Vulkan instance");
+#if defined(PES17_IOS)
+            LOGE("ios: startup stage=vulkan-instance failed");
+#endif
             return false;
         }
+#if defined(PES17_IOS)
+        LOGI("ios: startup stage=vulkan-instance complete elapsed_ms=%lld",
+             (long long)std::chrono::duration_cast<std::chrono::milliseconds>(
+                 std::chrono::steady_clock::now() - stage).count());
+        stage = std::chrono::steady_clock::now();
+        android::SetStatus("Creating Vulkan Metal surface...");
+        LOGI("ios: startup stage=metal-surface-call begin");
+#endif
         if (!CreateSurfaceForWindow()) {
             android::SetStatus("Failed to create Vulkan surface for Android window");
+#if defined(PES17_IOS)
+            LOGE("ios: startup stage=metal-surface-call failed");
+#endif
             return false;
         }
+#if defined(PES17_IOS)
+        LOGI("ios: startup stage=metal-surface-call complete elapsed_ms=%lld",
+             (long long)std::chrono::duration_cast<std::chrono::milliseconds>(
+                 std::chrono::steady_clock::now() - stage).count());
+        stage = std::chrono::steady_clock::now();
+        android::SetStatus("Selecting Vulkan device...");
+        LOGI("ios: startup stage=physical-device begin");
+#endif
         if (!PickDevice()) {
             android::SetStatus("No Vulkan physical device found");
+#if defined(PES17_IOS)
+            LOGE("ios: startup stage=physical-device failed");
+#endif
             return false;
         }
+#if defined(PES17_IOS)
+        LOGI("ios: startup stage=physical-device complete elapsed_ms=%lld",
+             (long long)std::chrono::duration_cast<std::chrono::milliseconds>(
+                 std::chrono::steady_clock::now() - stage).count());
+        stage = std::chrono::steady_clock::now();
+        android::SetStatus("Creating Vulkan device...");
+        LOGI("ios: startup stage=logical-device begin");
+#endif
         if (!CreateDevice()) {
             android::SetStatus("Failed to create Vulkan logical device");
+#if defined(PES17_IOS)
+            LOGE("ios: startup stage=logical-device failed");
+#endif
             return false;
         }
+#if defined(PES17_IOS)
+        LOGI("ios: startup stage=logical-device complete elapsed_ms=%lld",
+             (long long)std::chrono::duration_cast<std::chrono::milliseconds>(
+                 std::chrono::steady_clock::now() - stage).count());
+        stage = std::chrono::steady_clock::now();
+        android::SetStatus("Creating Vulkan swapchain...");
+        LOGI("ios: startup stage=swapchain begin");
+#endif
         if (!CreateSwapchain()) {
             android::SetStatus("Failed to create Vulkan swapchain");
+#if defined(PES17_IOS)
+            LOGE("ios: startup stage=swapchain failed");
+#endif
             return false;
         }
+#if defined(PES17_IOS)
+        LOGI("ios: startup stage=swapchain complete elapsed_ms=%lld",
+             (long long)std::chrono::duration_cast<std::chrono::milliseconds>(
+                 std::chrono::steady_clock::now() - stage).count());
+        stage = std::chrono::steady_clock::now();
+        android::SetStatus("Creating Vulkan presentation frames...");
+        LOGI("ios: startup stage=presentation-frames begin");
+#endif
         if (!CreateFrames()) {
             android::SetStatus("Failed to create Vulkan presentation frames");
+#if defined(PES17_IOS)
+            LOGE("ios: startup stage=presentation-frames failed");
+#endif
             return false;
         }
+#if defined(PES17_IOS)
+        LOGI("ios: startup stage=presentation-frames complete elapsed_ms=%lld",
+             (long long)std::chrono::duration_cast<std::chrono::milliseconds>(
+                 std::chrono::steady_clock::now() - stage).count());
+        stage = std::chrono::steady_clock::now();
+        android::SetStatus("Initializing Vulkan presentation pipeline...");
+        LOGI("ios: startup stage=pipeline-init begin");
+#endif
         vk::pipeline::Initialise(g.device, g.physical, g.queue, g.queueFamily, g.instance);
+#if defined(PES17_IOS)
+        const std::string deviceName = vk::pipeline::DeviceName();
+        LOGI("ios: startup stage=pipeline-init complete device=%s elapsed_ms=%lld",
+             deviceName.c_str(),
+             (long long)std::chrono::duration_cast<std::chrono::milliseconds>(
+                 std::chrono::steady_clock::now() - stage).count());
+        android::SetStatus(("Vulkan ready on " + deviceName + "; waiting for first game frame").c_str());
+#else
         android::SetStatus((std::string("Running on ") + vk::pipeline::DeviceName()).c_str());
+#endif
         return true;
 #else
         if (!SDL_InitSubSystem(SDL_INIT_VIDEO))
@@ -1450,6 +1597,9 @@ bool vk::Start()
     if (!window) return false;
 
     g.running = true;
+#if defined(PES17_IOS)
+    g.firstGameFrameReported.store(false, std::memory_order_relaxed);
+#endif
     g.worker = std::thread(Worker);
     while (!g.ready.load(std::memory_order_acquire)) std::this_thread::yield();
     return g.running.load();

@@ -427,6 +427,12 @@ namespace
 @class PESTouchControls;
 static __weak PESTouchControls* g_controls;   // for +tapStart
 
+@interface PESTouchControls ()
+- (void)releaseAll;
+- (void)showLayout;
+- (void)drawState;
+@end
+
 @implementation PESTouchControls
 {
     std::vector<Control> _controls;
@@ -672,6 +678,35 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
     [_tick addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
     [self showLayout];
     return self;
+}
+
+// Apply the control settings changed in the launcher's own Settings page.
+- (void)reloadSettings
+{
+    NSUserDefaults* d = NSUserDefaults.standardUserDefaults;
+    [self releaseAll];
+
+    _fullPad = [d boolForKey:@"full_pad"];
+    _tactics = false;
+    _manual = [d boolForKey:@"manual_pass"];
+    const BOOL haptics = [d objectForKey:@"haptics"] ? [d boolForKey:@"haptics"] : YES;
+    if (haptics != _haptics) {
+        if (haptics) {
+            _bump = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+            _thump = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleHeavy];
+            [_bump prepare];
+            [_thump prepare];
+        } else {
+            _bump = nil;
+            _thump = nil;
+        }
+        _haptics = haptics;
+    }
+
+    LoadRoles(d);
+    [self layOut];
+    [self showLayout];
+    [self drawState];
 }
 
 // ---- what the buttons do -------------------------------------------------------------

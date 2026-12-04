@@ -7,6 +7,8 @@
 @interface PESTouchControls : UIView
 // Lays the controls out for the view's current bounds.
 - (void)layOut;
+// Reload live control options after the in-app settings page changes them.
+- (void)reloadSettings;
 // START pressed and let go (pause on leaving the app); works hidden too.
 + (void)tapStart;
 @end

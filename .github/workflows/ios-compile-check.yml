@@ -1,0 +1,158 @@
+name: iOS Compile Check
+
+on:
+  # Manual only while the current Google Drive source is quota-limited.
+  # This prevents every source fix from starting a build that cannot fetch the game.
+  workflow_dispatch:
+    inputs:
+      game_url:
+        description: "Direct download URL for the verified PES 2017 Xbox 360 ISO/XEX/ZIP"
+        required: false
+        type: string
+      expected_xex_sha256:
+        description: "Optional expected SHA-256 of the extracted default.xex"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-compile-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compile:
+    runs-on: macos-15-intel
+    timeout-minutes: 340
+    env:
+      PROFILE: balanced
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 6G
+      CCACHE_COMPRESS: "1"
+      GAME_URL: ${{ inputs.game_url || 'https://github.com/jamesmith97/pes2017-build-private/releases/download/game-files/default.xex' }}
+      GITHUB_RELEASE_TOKEN: ${{ secrets.PES_GAME_RELEASE_TOKEN }}
+      GITHUB_TOKEN: ${{ github.token }}
+      EXPECTED_XEX_SHA256: ${{ inputs.expected_xex_sha256 || '21919c88892d1c83300d3123a880df21e72f75e16bcbd604a4878f4060a8e84a' }}
+      GOFILE_ACCOUNT_TOKEN: ${{ secrets.GOFILE_ACCOUNT_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify compile-only scope
+        run: |
+          echo "Compile-only ref: $GITHUB_REF"
+          echo "Commit: $GITHUB_SHA"
+          case "$GITHUB_REF" in
+            refs/heads/feature/ios-launcher-settings|refs/heads/fix/ios-download-stack-overflow) ;;
+            *) echo "::error::Unsupported compile ref: $GITHUB_REF"; exit 1 ;;
+          esac
+          test -f runtime/ios/app.mm
+          test -f runtime/ios/download.mm
+          test -f runtime/ios/download.h
+
+      - name: Install build tools
+        run: |
+          brew install ninja ccache zstd xcodegen
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Fetch game executable
+        timeout-minutes: 45
+        run: |
+          mkdir -p ../GAME
+          tools/ios/fetch_game.sh "$GITHUB_WORKSPACE/../GAME"
+          test -s ../GAME/default.xex
+          size=$(stat -f%z ../GAME/default.xex)
+          test "$size" -gt 20000000
+          actual_sha=$(shasum -a 256 ../GAME/default.xex | cut -d' ' -f1)
+          if [ -n "$EXPECTED_XEX_SHA256" ]; then
+            expected_sha=$(printf '%s' "$EXPECTED_XEX_SHA256" | tr '[:upper:]' '[:lower:]')
+            test "$actual_sha" = "$expected_sha" || {
+              echo "::error::Extracted default.xex SHA-256 does not match the supplied expected hash."
+              exit 1
+            }
+          fi
+          echo "XEX_SHA=$actual_sha" >> "$GITHUB_ENV"
+
+      - name: Stage executable
+        run: |
+          mkdir -p pes
+          install -m 644 ../GAME/default.xex pes/default.xex
+          cmp -s ../GAME/default.xex pes/default.xex
+
+      - name: Fetch MoltenVK
+        run: |
+          tools/ios/fetch_moltenvk.sh "$GITHUB_WORKSPACE/build-ios-deps" > moltenvk.env
+          grep '^MOLTENVK_' moltenvk.env >> "$GITHUB_ENV"
+
+      - name: Fetch FFmpeg XMA dependency
+        run: |
+          sha=d980192e175e6ff95bcd287af77e16fcb6597974
+          dir="$GITHUB_WORKSPACE/../ffmpeg_xma"
+          rm -rf "$dir" && mkdir -p "$dir"
+          curl --fail --show-error --location --silent --retry 8 --retry-all-errors --retry-delay 5 --connect-timeout 30 --max-time 600 -o ../ffmpeg_xma.tar.gz "https://codeload.github.com/has207/FFmpeg/tar.gz/$sha"
+          echo "9237b42a9d27579127ffdba6e952b8a9c0826495d0bcdbfa19e4a71e39fe8974  ../ffmpeg_xma.tar.gz" | shasum -a 256 -c -
+          tar -xzf ../ffmpeg_xma.tar.gz -C "$dir" --strip-components=1
+          test -f "$dir/libavcodec/avcodec.c"
+          echo "FETCHCONTENT_SOURCE_DIR_FFMPEG_XMA=$dir" >> "$GITHUB_ENV"
+
+      - name: Build Live Activity framework required by iOS CMake
+        run: |
+          cd runtime/ios/liveactivity
+          xcodegen generate --spec project.yml
+          cd "$GITHUB_WORKSPACE"
+          xcodebuild -project runtime/ios/liveactivity/PESLiveActivity.xcodeproj \
+            -scheme PESDownloadActivity \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$GITHUB_WORKSPACE/build-liveactivity" \
+            CODE_SIGNING_ALLOWED=NO build
+          products="$GITHUB_WORKSPACE/build-liveactivity/Build/Products/Release-iphoneos"
+          test -d "$products/PESLiveActivity.framework"
+          test -f "$products/PESLiveActivity.framework/Headers/PESLiveActivity-Swift.h"
+          echo "PES_LIVE_ACTIVITY_FRAMEWORK_DIR=$products" >> "$GITHUB_ENV"
+
+      - name: Recompile PowerPC game code
+        run: |
+          GAME="$GITHUB_WORKSPACE/../GAME" RECOMPILE_ONLY=1 ./build.sh
+
+      - name: Configure iOS arm64 target
+        run: |
+          cmake -S . -B build-ios -G Ninja \
+            -DCMAKE_SYSTEM_NAME=iOS \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=16.1 \
+            -DCMAKE_OSX_SYSROOT=iphoneos \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG" \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_OBJCXX_COMPILER_LAUNCHER=ccache \
+            -DPES17_DIAGNOSTICS=OFF \
+            -DPES17_VULKAN_INCLUDE="$MOLTENVK_INCLUDE" \
+            -DPES_LIVE_ACTIVITY_FRAMEWORK_DIR="$PES_LIVE_ACTIVITY_FRAMEWORK_DIR" \
+            -DFETCHCONTENT_SOURCE_DIR_FFMPEG_XMA="$FETCHCONTENT_SOURCE_DIR_FFMPEG_XMA"
+
+      - name: Compile runtime objects
+        run: |
+          objects=$(ninja -C build-ios -t targets all | grep -o '^CMakeFiles/pes17\.dir/[^:]*\.o' | sort -u)
+          test -n "$objects"
+          ninja -C build-ios -k 0 $objects
+
+      - name: Link pes17 target
+        run: |
+          ninja -C build-ios -j3 pes17
+          test -f build-ios/PES2017.app/PES2017
+          file build-ios/PES2017.app/PES2017
+          ccache -s | tail -5
+
+      - name: Compile result summary
+        if: always()
+        run: |
+          echo "Compile-only workflow finished with job status: ${{ job.status }}"
+          if [ -f build-ios/PES2017.app/PES2017 ]; then
+            echo "Runtime executable exists; IPA packaging was not run."
+          else
+            echo "Runtime executable was not produced."
+          fi

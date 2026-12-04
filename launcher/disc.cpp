@@ -1,9 +1,12 @@
 #include "disc.h"
 
 #include <algorithm>
+#include <array>
+#include <cctype>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <unordered_set>
 
 namespace fs = std::filesystem;
 using install::Utf8;
@@ -30,35 +33,44 @@ namespace
             imageSize_ = uint64_t(endPos);
             file_.seekg(0, std::ios::beg);
 
+            bool foundVolume = false;
             for (uint64_t base : { 0x0ull, 0xFD90000ull, 0x2080000ull, 0x18300000ull, 0x18310000ull })
             {
                 char magic[20];
                 if (ReadAt(base + 32 * kSector, magic, 20) && std::memcmp(magic, kMagic, 20) == 0)
                 {
                     base_ = base;
+                    foundVolume = true;
                     break;
                 }
-                if (base == 0x18310000ull) { error = "not an Xbox 360 disc image"; return false; }
             }
+            if (!foundVolume) { error = "not an Xbox 360 disc image"; return false; }
 
             uint8_t volume[kSector];
             if (!ReadAt(base_ + 32 * kSector, volume, kSector)) { error = "the disc image is cut short"; return false; }
+            // Match the complete descriptor validation used by tools/xdvdfs.py:
+            // the XDVDFS magic is mirrored in the final 20 bytes of the sector.
+            if (std::memcmp(volume + 0x7EC, kMagic, 20) != 0)
+            {
+                error = "the Xbox 360 volume descriptor is incomplete or corrupt";
+                return false;
+            }
+            std::copy(volume, volume + kSector, volume_.begin());
             const uint32_t rootSector = Le32(volume + 0x14), rootSize = Le32(volume + 0x18);
-            if (rootSize == 0 || rootSize > 32 * 1024 * 1024 ||
-                base_ + uint64_t(rootSector) * kSector > imageSize_ ||
-                rootSize > imageSize_ - (base_ + uint64_t(rootSector) * kSector))
+            const uint64_t rootOffset = base_ + uint64_t(rootSector) * kSector;
+            const bool emptyRoot = rootSector == 0 && rootSize == 0;
+            // XDVDFS specifies (sector,size) = (0,0) for an empty root table.
+            // Reject only mismatched zero metadata; a valid empty volume then
+            // reaches the normal "no files" result instead of a corrupt-header error.
+            if ((rootSector == 0) != (rootSize == 0) || rootSize > 32 * 1024 * 1024 ||
+                (!emptyRoot && (rootOffset > imageSize_ || rootSize > imageSize_ - rootOffset)))
             {
                 error = "the disc image has invalid root directory metadata";
                 return false;
             }
 
-            std::vector<uint8_t> root(rootSize);
-            if (!ReadAt(base_ + rootSector * kSector, root.data(), root.size()))
-            {
-                error = "the disc image is cut short";
-                return false;
-            }
-            Walk(root);
+            Walk();
+            if (!walkError_.empty()) { error = walkError_; return false; }
             if (files_.empty()) { error = "the disc image has no files"; return false; }
             return true;
         }
@@ -74,7 +86,7 @@ namespace
 
     private:
         static uint32_t Le32(const uint8_t* p) { return uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24; }
-        static uint16_t Le16(const uint8_t* p) { return uint16_t(p[0] | p[1] << 8); }
+        static uint16_t Le16(const uint8_t* p) { return uint16_t(p[0] | uint16_t(p[1]) << 8); }
 
         bool ReadAt(uint64_t at, void* out, size_t size)
         {
@@ -85,46 +97,139 @@ namespace
             return size_t(file_.gcount()) == size;
         }
 
-        // A directory is a binary tree of entries at 4-byte offsets:
-        // { left u16, right u16, sector u32, size u32, attributes u8, name length u8, name }.
-        // Only the root's files are kept: everything the title reads is there.
-        void Walk(const std::vector<uint8_t>& dir)
+        // XDVDFS directory entries form independent B-trees. Walk nested
+        // directories while bounding recursion, visited sectors and all ranges.
+        void WalkDirectory(uint32_t sector, uint32_t size, const std::string& prefix, unsigned depth)
         {
-            std::vector<uint32_t> pending{ 0 }, seen;
+            constexpr unsigned kMaximumDirectoryDepth = 32;
+            constexpr size_t kMaximumPathLength = 4096;
+            constexpr uint32_t kMaximumDirectorySize = 32 * 1024 * 1024;
+            if (size == 0) return; // Empty directories have no entries to walk.
+            if (depth > kMaximumDirectoryDepth || size > kMaximumDirectorySize)
+            {
+                walkError_ = "the disc image contains invalid nested directory metadata";
+                return;
+            }
+            if (!visitedDirectories_.insert(sector).second)
+            {
+                walkError_ = "the disc image contains a directory cycle or duplicate directory sector";
+                return;
+            }
+
+            const uint64_t directoryOffset = base_ + uint64_t(sector) * kSector;
+            if (directoryOffset > imageSize_ || size > imageSize_ - directoryOffset)
+            {
+                walkError_ = "a disc directory extends beyond the image";
+                return;
+            }
+            std::vector<uint8_t> dir(size);
+            if (!ReadAt(directoryOffset, dir.data(), dir.size()))
+            {
+                walkError_ = "a disc directory could not be read completely";
+                return;
+            }
+
+            // XDVDFS represents an allocated-but-empty directory table with
+            // an all-0xFF first entry. Do not parse the filler bytes as a
+            // filename (0xFF length) or mistake its 0xFFFF child links for
+            // real B-tree nodes.
+            if (dir.size() >= 14 &&
+                std::all_of(dir.begin(), dir.begin() + 14, [](uint8_t value) { return value == 0xFF; }))
+                return;
+
+            std::vector<uint32_t> pending{ 0 };
+            std::unordered_set<uint32_t> seen;
             while (!pending.empty())
             {
-                const uint32_t at = pending.back() * 4;
+                const uint32_t entryIndex = pending.back();
                 pending.pop_back();
-                if (std::find(seen.begin(), seen.end(), at) != seen.end() || at + 14 > dir.size()) continue;
-                seen.push_back(at);
-                const uint8_t* e = dir.data() + at;
-                const uint16_t left = Le16(e), right = Le16(e + 2);
-                if (left == 0xFFFF) continue;
-                if (left) pending.push_back(left);
-                if (right) pending.push_back(right);
+                // Child pointers are offsets in four-byte units. Validate before
+                // multiplying so corrupt metadata cannot wrap and alias entry 0.
+                if (entryIndex > (dir.size() >= 14 ? (dir.size() - 14) / 4 : 0))
+                {
+                    walkError_ = "a disc directory contains an out-of-range B-tree pointer";
+                    return;
+                }
+                const size_t entryOffset = size_t(entryIndex) * 4;
+                if (dir.size() - entryOffset < 14)
+                {
+                    walkError_ = "a disc directory contains a truncated entry header";
+                    return;
+                }
+                if (!seen.insert(entryIndex).second)
+                {
+                    walkError_ = "a disc directory contains a cyclic or duplicate B-tree entry (directory sector=" +
+                                std::to_string(sector) + ", entry index=" + std::to_string(entryIndex) +
+                                ", byte offset=" + std::to_string(entryOffset) + ", directory=\'" + prefix + "\')";
+                    return;
+                }
+
+                const uint8_t* e = dir.data() + entryOffset;
                 const uint8_t attributes = e[12], length = e[13];
-                if (attributes & 0x10 || at + 14 + length > dir.size()) continue;   // a directory
+                if (size_t(length) > dir.size() - entryOffset - 14)
+                {
+                    walkError_ = "a disc directory entry name extends beyond its directory";
+                    return;
+                }
+                const uint16_t left = Le16(e), right = Le16(e + 2);
+                // XDVDFS uses both 0x0000 and 0xFFFF as null child
+                // pointers. Entry index 0 is the root only; treating a null
+                // child as index 0 revisits the root and falsely reports a cycle.
+                if (left != 0 && left != 0xFFFF) pending.push_back(left);
+                if (right != 0 && right != 0xFFFF) pending.push_back(right);
 
                 std::string name(reinterpret_cast<const char*>(e + 14), length);
                 if (name.empty() || name == "." || name == ".." ||
-                    name.find('/') != std::string::npos || name.find('\\') != std::string::npos)
+                    name.find('/') != std::string::npos || name.find('\\') != std::string::npos ||
+                    name.find('\0') != std::string::npos)
+                {
+                    walkError_ = "a disc directory contains an invalid file name";
+                    return;
+                }
+
+                const std::string fullName = prefix.empty() ? name : prefix + "/" + name;
+                if (fullName.size() > kMaximumPathLength)
+                {
+                    walkError_ = "a disc path exceeds the supported maximum length";
+                    return;
+                }
+                const uint32_t startSector = Le32(e + 4);
+                const uint32_t entrySize = Le32(e + 8);
+                if (attributes & 0x10)
+                {
+                    WalkDirectory(startSector, entrySize, fullName, depth + 1);
+                    if (!walkError_.empty()) return;
                     continue;
-
-                const uint64_t fileOffset = base_ + uint64_t(Le32(e + 4)) * kSector;
-                const uint32_t fileSize = Le32(e + 8);
-                if (fileOffset > imageSize_ || fileSize > imageSize_ - fileOffset) continue;
-
-                files_.push_back({ name, fileSize, fileOffset });
+                }
+                const uint64_t fileOffset = base_ + uint64_t(startSector) * kSector;
+                if (fileOffset > imageSize_ || entrySize > imageSize_ - fileOffset)
+                {
+                    walkError_ = "a disc file extends beyond the image";
+                    return;
+                }
+                files_.push_back({ fullName, entrySize, fileOffset });
             }
+        }
+
+        void Walk()
+        {
+            visitedDirectories_.clear();
+            walkError_.clear();
+            WalkDirectory(Le32(volume_.data() + 0x14),
+                          Le32(volume_.data() + 0x18), "", 0);
         }
 
         std::ifstream file_;
         uint64_t base_ = 0;
         uint64_t imageSize_ = 0;
         std::vector<File> files_;
+        std::array<uint8_t, kSector> volume_{};
+        std::unordered_set<uint32_t> visitedDirectories_;
+        std::string walkError_;
     };
 
-    // A disc already extracted: the files at the top of the folder.
+    // An extracted disc: recursively index regular files without following
+    // symlinks, retaining each path relative to the selected disc root.
     class Folder final : public install::Source
     {
     public:
@@ -132,9 +237,25 @@ namespace
         {
             root_ = path;
             std::error_code ec;
-            for (const auto& entry : fs::directory_iterator(path, ec))
-                if (entry.is_regular_file(ec))
-                    files_.push_back({ Utf8(entry.path().filename()), entry.file_size(ec), 0 });
+            fs::recursive_directory_iterator it(path, fs::directory_options::skip_permission_denied, ec), end;
+            for (; !ec && it != end; it.increment(ec))
+            {
+                const auto status = it->symlink_status(ec);
+                if (ec) break;
+                if (fs::is_symlink(status))
+                {
+                    it.disable_recursion_pending();
+                    continue;
+                }
+                if (!fs::is_regular_file(status)) continue;
+                const auto relative = fs::relative(it->path(), root_, ec);
+                if (ec) break;
+                const auto utf8 = relative.generic_u8string();
+                std::string name(utf8.begin(), utf8.end());
+                const uint64_t size = it->file_size(ec);
+                if (ec) break;
+                files_.push_back({ std::move(name), size, 0 });
+            }
             if (ec || files_.empty()) { error = "cannot read the folder " + Utf8(path); return false; }
             return true;
         }
@@ -143,11 +264,13 @@ namespace
 
         bool Read(const File& file, uint64_t offset, void* out, size_t size) override
         {
+            if (offset > file.size || size > file.size - offset) return false;
             if (open_ != file.name)
             {
                 stream_ = std::ifstream(root_ / install::FromUtf8(file.name), std::ios::binary);
                 open_ = file.name;
             }
+            if (!stream_) return false;
             stream_.clear();
             stream_.seekg(std::streamoff(offset));
             stream_.read(static_cast<char*>(out), std::streamsize(size));
@@ -164,7 +287,9 @@ namespace
     bool SameName(const std::string& a, const std::string& b)
     {
         return a.size() == b.size() &&
-               std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) { return std::tolower(x) == std::tolower(y); });
+               std::equal(a.begin(), a.end(), b.begin(), [](unsigned char x, unsigned char y) {
+                   return std::tolower(x) == std::tolower(y);
+               });
     }
 }
 

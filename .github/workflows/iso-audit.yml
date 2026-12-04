@@ -1,0 +1,277 @@
+name: PES2017 ISO Deep Audit
+
+on:
+  # Full-media audit is triggered only by changes to the XDVDFS parser/harness.
+  # It downloads a test image and never compiles or packages an IPA.
+  push:
+    branches:
+      - feature/ios-launcher-settings
+    paths:
+      - ".github/workflows/iso-audit.yml"
+      - "launcher/disc.cpp"
+      - "tools/tests/xdvdfs_cpp_audit.cpp"
+      - "tools/xdvdfs.py"
+      - "tools/cpk_audit.py"
+      - "tools/tests/test_xdvdfs.py"
+      - "tools/tests/test_cpk_audit.py"
+  workflow_dispatch:
+    inputs:
+      drive_file_id:
+        description: "Google Drive file ID (public link)"
+        required: true
+        default: "1lyfGeyiBoq0a06VzwfTPyKjZJOcR-37T"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pes2017-iso-audit
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Check runner disk space
+        run: df -h /
+
+      - name: Run XDVDFS regression tests
+        run: python3 -m unittest discover -s tools/tests -v
+
+      - name: Compile C++ XDVDFS parser and run self-tests
+        run: |
+          set -euo pipefail
+          mkdir -p audit
+          g++ -std=c++20 -O2 -Wall -Wextra \
+            -I launcher \
+            launcher/disc.cpp tools/tests/xdvdfs_cpp_audit.cpp \
+            -o audit/xdvdfs_cpp_audit
+          audit/xdvdfs_cpp_audit --self-test | tee audit/cpp-parser-self-test.txt
+
+      - name: Download full game image
+        env:
+          GAME_URL: ${{ secrets.GAME_URL || format('https://drive.google.com/file/d/{0}/view', inputs.drive_file_id) }}
+          GOFILE_ACCOUNT_TOKEN: ${{ secrets.GOFILE_ACCOUNT_TOKEN }}
+        timeout-minutes: 45
+        run: |
+          set -euo pipefail
+          mkdir -p audit
+          if [[ "$GAME_URL" == *gofile.io/d/* || "$GAME_URL" == *gofile.io/file/* ]]; then
+            : "${GOFILE_ACCOUNT_TOKEN:?Missing GOFILE_ACCOUNT_TOKEN repository secret}"
+            CONTENT_ID="$(printf '%s' "$GAME_URL" | sed -nE 's#.*gofile\.io/d/([^/?#]+).*#\1#p; s#.*gofile\.io/file/([^/?#]+).*#\1#p' | head -1)"
+            [ -n "$CONTENT_ID" ] || { echo "::error::Invalid GoFile share URL"; exit 1; }
+            curl -fsSL --retry 3 --retry-all-errors \
+              -H "Authorization: Bearer $GOFILE_ACCOUNT_TOKEN" \
+              -H "Accept: application/json" \
+              "https://api.gofile.io/contents/$CONTENT_ID?page=1&pageSize=1000" \
+              -o audit/gofile-metadata.json
+            python3 - <<'PY'
+          import json, sys
+          with open("audit/gofile-metadata.json", encoding="utf-8") as f:
+              payload = json.load(f)
+          if payload.get("status") != "ok":
+              sys.exit("GoFile API did not return status=ok: " + str(payload.get("status")))
+          found = []
+          def walk(node):
+              if isinstance(node, dict):
+                  if node.get("type") == "file" and node.get("link"):
+                      found.append((node.get("name", ""), node["link"], int(node.get("size") or 0)))
+                  for value in node.values(): walk(value)
+              elif isinstance(node, list):
+                  for value in node: walk(value)
+          walk(payload.get("data") or {})
+          preferred = [x for x in found if x[0].lower().endswith((".iso", ".xiso"))]
+          if len(preferred) == 1: selected = preferred[0]
+          elif len(found) == 1: selected = found[0]
+          else: sys.exit("GoFile share must contain one unambiguous ISO/XISO file; found: " + repr([x[0] for x in found]))
+          if not selected[0].lower().endswith((".iso", ".xiso")):
+              sys.exit("GoFile item is not an ISO/XISO: " + selected[0])
+          with open("audit/download-url.txt", "w", encoding="utf-8") as f: f.write(selected[1])
+          print("Selected image:", selected[0], "size:", selected[2])
+          PY
+            DOWNLOAD_URL="$(cat audit/download-url.txt)"
+            curl -fL --retry 4 --retry-all-errors --connect-timeout 30 \
+              -H "Authorization: Bearer $GOFILE_ACCOUNT_TOKEN" \
+              -b "accountToken=$GOFILE_ACCOUNT_TOKEN" \
+              -o audit/game.iso "$DOWNLOAD_URL"
+          elif [[ "$GAME_URL" == *drive.google.com* ]]; then
+            # Ubuntu 24.04 marks the system Python as externally managed
+            # (PEP 668); install gdown in an isolated venv instead of --user.
+            python3 -m venv .audit-venv
+            .audit-venv/bin/python -m pip install \
+              --disable-pip-version-check --quiet 'gdown==5.2.0'
+            .audit-venv/bin/gdown --fuzzy "$GAME_URL" -O audit/game.iso
+          else
+            curl -fL --retry 4 --retry-all-errors --connect-timeout 30 \
+              -o audit/game.iso "$GAME_URL"
+          fi
+          test -s audit/game.iso
+          if head -c 1024 audit/game.iso | grep -Eiq '<html|<!doctype'; then
+            echo "::error::The game URL returned HTML instead of an ISO."
+            exit 1
+          fi
+          echo "ISO_SIZE=$(stat -c%s audit/game.iso)" >> "$GITHUB_ENV"
+          sha256sum audit/game.iso | tee audit/iso-sha256.txt
+          file audit/game.iso | tee audit/file-type.txt
+          df -h /
+
+      - name: Audit XDVDFS structure and game files
+        id: audit
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, importlib.util, os, pathlib, sys
+          iso = pathlib.Path("audit/game.iso")
+          spec = importlib.util.spec_from_file_location("xdvdfs", "tools/xdvdfs.py")
+          mod = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(mod)
+          report = []
+          def add(s=""): report.append(str(s))
+          add("PES 2017 ISO DEEP AUDIT")
+          add("=======================")
+          add(f"ISO size: {iso.stat().st_size:,} bytes")
+          h = hashlib.sha256()
+          with iso.open("rb") as f:
+              for chunk in iter(lambda: f.read(8 * 1024 * 1024), b""):
+                  h.update(chunk)
+          add(f"ISO SHA-256: {h.hexdigest()}")
+          fs = mod.XDvdFs(str(iso))
+          entries = sorted(fs.walk(), key=lambda x: x[0].lower())
+          files = [e for e in entries if not e[4]]
+          dirs = [e for e in entries if e[4]]
+          add(f"XDVDFS: VALID (descriptor and directory tree parsed)")
+          add(f"Partition base: 0x{fs.base:X}")
+          add(f"Root directory: sector {fs.root_sector}, {fs.root_size} bytes")
+          add(f"Entries: {len(entries)} total; {len(dirs)} directories; {len(files)} files")
+          add("")
+          add("KEY FILES")
+          add("---------")
+          matches = []
+          for e in files:
+              name, sector, size, attr, isdir = e
+              low = name.lower()
+              if low.endswith("default.xex") or low.endswith(".cpk") or "nxeart" in low:
+                  matches.append(e)
+          for name, sector, size, attr, _ in matches:
+              add(f"{size:>14,} bytes | sector {sector:>10} | {name}")
+          xex = [e for e in files if pathlib.PurePosixPath(e[0]).name.lower() == "default.xex"]
+          if not xex:
+              add("ERROR: default.xex not found")
+          else:
+              # Prefer root-level default.xex, otherwise first deterministic match.
+              xex.sort(key=lambda e: (e[0].count("/"), e[0].lower()))
+              name, sector, size, _, _ = xex[0]
+              dest = pathlib.Path("audit/default.xex")
+              fs.extract(sector, size, str(dest))
+              hx = hashlib.sha256(dest.read_bytes()).hexdigest()
+              add("")
+              add("DEFAULT.XEX")
+              add("-----------")
+              add(f"Path: {name}")
+              add(f"Extracted size: {dest.stat().st_size:,} bytes")
+              add(f"SHA-256: {hx}")
+              if dest.stat().st_size < 1_000_000:
+                  add("ERROR: executable is unexpectedly small")
+          cpks = [e for e in files if e[0].lower().endswith(".cpk")]
+          add("")
+          add(f"CPK count: {len(cpks)}")
+          for name, sector, size, _, _ in cpks:
+              add(f"CPK | {size:,} bytes | {name}")
+          nxe = [e for e in files if "nxeart" in e[0].lower()]
+          add(f"NXEART matches: {len(nxe)}")
+          for name, sector, size, _, _ in nxe:
+              add(f"NXEART | {size:,} bytes | {name}")
+          add("")
+          add("ALL FILES")
+          add("---------")
+          for name, sector, size, _, _ in files:
+              add(f"{size:>14,} | {sector:>10} | {name}")
+          pathlib.Path("audit/report.txt").write_text("\n".join(report) + "\n", encoding="utf-8")
+          print("\n".join(report[:80]))
+          if not xex or (xex and xex[0][2] < 1_000_000):
+              sys.exit(2)
+          if len(cpks) != 31:
+              add(f"ERROR: expected 31 CPK archives, found {len(cpks)}")
+              pathlib.Path("audit/report.txt").write_text("\n".join(report) + "\n", encoding="utf-8")
+              sys.exit(2)
+          if len(nxe) != 1 or nxe[0][2] == 0:
+              add(f"ERROR: expected exactly one non-empty NXEART, found {len(nxe)}")
+              pathlib.Path("audit/report.txt").write_text("\n".join(report) + "\n", encoding="utf-8")
+              sys.exit(2)
+          PY
+
+      - name: Audit the real ISO with the C++ XDVDFS parser
+        run: |
+          set -euo pipefail
+          audit/xdvdfs_cpp_audit audit/game.iso | tee audit/cpp-parser-audit.txt
+
+      - name: Validate CPK outer headers
+        run: |
+          set -euo pipefail
+          python3 tools/cpk_audit.py audit/game.iso | tee audit/cpk-audit.txt
+
+      - name: Validate XEX2 metadata and PES 2017 title
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, pathlib, struct, sys
+          path = pathlib.Path("audit/default.xex")
+          data = path.read_bytes()
+          def fail(message):
+              print(f"ERROR: {message}")
+              sys.exit(2)
+          if len(data) < 0x18 or data[:4] != b"XEX2":
+              fail("default.xex is not a valid XEX2 header")
+          count = struct.unpack_from(">I", data, 0x14)[0]
+          table_end = 0x18 + count * 8
+          if table_end > len(data):
+              fail("XEX optional-header table exceeds file bounds")
+          headers = {}
+          for i in range(count):
+              key, value = struct.unpack_from(">II", data, 0x18 + i * 8)
+              headers[key] = value
+          execution = headers.get(0x00040006)
+          if execution is None or execution + 24 > len(data):
+              fail("XEX execution-info optional header is missing or out of bounds")
+          version = struct.unpack_from(">I", data, execution + 4)[0]
+          title_id = struct.unpack_from(">I", data, execution + 12)[0]
+          digest = hashlib.sha256(data).hexdigest()
+          print(f"XEX2: VALID")
+          print(f"File size: {len(data):,} bytes")
+          print(f"SHA-256: {digest}")
+          print(f"XEX version: 0x{version:08X}")
+          print(f"Title ID: 0x{title_id:08X}")
+          print(f"Optional headers: {count}")
+          if title_id != 0x4A3007D1:
+              fail(f"expected PES 2017 Title ID 0x4A3007D1, got 0x{title_id:08X}")
+          # Record the retail XEX version; do not assume an older hard-coded
+          # version value when the XEX2 structure and PES 2017 Title ID validate.
+          pathlib.Path("audit/xex-info.txt").write_text(
+              f"XEX2: VALID\nFile size: {len(data)}\nSHA-256: {digest}\n"
+              f"XEX version: 0x{version:08X}\nTitle ID: 0x{title_id:08X}\n"
+              f"Optional headers: {count}\n", encoding="utf-8")
+          PY
+
+      - name: Upload audit report only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: PES2017-ISO-audit-report
+          path: |
+            audit/report.txt
+            audit/iso-sha256.txt
+            audit/file-type.txt
+            audit/cpk-audit.txt
+            audit/cpp-parser-self-test.txt
+            audit/cpp-parser-audit.txt
+            audit/xex-info.txt
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Cleanup ISO and extracted executable
+        if: always()
+        run: rm -f audit/game.iso audit/default.xex

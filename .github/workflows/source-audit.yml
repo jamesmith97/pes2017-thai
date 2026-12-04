@@ -1,0 +1,252 @@
+name: PES2017 source audit
+
+on:
+  # Lightweight checks only: this workflow never compiles or packages an IPA.
+  push:
+    branches:
+      - feature/ios-launcher-settings
+    paths:
+      - ".github/workflows/source-audit.yml"
+      - ".github/workflows/ios-prerequisite-check.yml"
+      - ".github/workflows/ios-compile-check.yml"
+      - "runtime/ios/app.mm"
+      - "runtime/ios/download.h"
+      - "runtime/ios/download.mm"
+      - "runtime/install/install.cpp"
+      - "runtime/ios/touch.h"
+      - "runtime/ios/touch.mm"
+      - "runtime/ios/liveactivity/**"
+      - "launcher/disc.cpp"
+      - "cmake/ios.cmake"
+      - "tools/xdvdfs.py"
+      - "tools/tests/**"
+  workflow_dispatch:
+  schedule:
+    - cron: "17 1 * * 1" # Every Monday at 08:17 Asia/Bangkok
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pes2017-source-audit
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    name: Audit iOS launcher source (no IPA build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Validate workflow YAML syntax
+        run: |
+          ruby -e 'require "yaml"; ARGV.each { |file| YAML.parse_file(file); puts "PASS: #{file}" }' .github/workflows/*.yml
+
+      - name: Verify lightweight iOS prerequisite workflow scope
+        run: |
+          file=".github/workflows/ios-prerequisite-check.yml"
+          test -f "$file"
+          grep -Fq "runs-on: macos-15" "$file"
+          grep -Fq "xcodegen generate --spec project.yml" "$file"
+          grep -Fq -- "-scheme PESDownloadActivity" "$file"
+          grep -Fq "CODE_SIGNING_ALLOWED=NO" "$file"
+          echo "PASS: prerequisite workflow is present and scoped to unsigned iOS framework/extension compilation."
+
+      - name: Run synthetic XDVDFS regression tests
+        run: python3 -m unittest discover -s tools/tests -v
+
+      - name: Compile and run native C++ XDVDFS regression tests
+        run: |
+          set -euo pipefail
+          g++ -std=c++20 -O2 -Wall -Wextra \
+            -I launcher \
+            launcher/disc.cpp tools/tests/xdvdfs_cpp_audit.cpp \
+            -o /tmp/xdvdfs_cpp_audit
+          /tmp/xdvdfs_cpp_audit --self-test
+
+      - name: Compile and run iOS download IP safety regression tests
+        run: |
+          set -euo pipefail
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror \
+            -I runtime/ios \
+            tools/tests/ios_network_safety.cpp \
+            -o /tmp/ios_network_safety
+          /tmp/ios_network_safety
+
+      - name: Inspect required implementation points
+        shell: bash
+        run: |
+          set -u
+          report="$GITHUB_WORKSPACE/source-audit.md"
+          download="runtime/ios/download.mm"
+          app="runtime/ios/app.mm"
+          workflow=".github/workflows/ios.yml"
+
+          {
+            echo "# PES2017 source audit"
+            echo
+            echo "- Commit: $GITHUB_SHA"
+            echo "- Branch: $GITHUB_REF_NAME"
+            echo "- Mode: source inspection only; no IPA build"
+            echo
+            echo "| Check | Result | Evidence |"
+            echo "|---|---|---|"
+          } > "$report"
+
+          check_file() {
+            local label="$1" file="$2"
+            if [ -f "$file" ]; then
+              echo "| $label | PASS | \`$file\` exists |" >> "$report"
+            else
+              echo "| $label | FAIL | \`$file\` missing |" >> "$report"
+            fi
+          }
+
+          check_file "Download manager source" "$download"
+          check_file "Launcher source" "$app"
+          check_file "IPA workflow source" "$workflow"
+
+          if grep -Fq '#include "network_safety.h"' "$download" && \
+             grep -Fq 'IsNonPublicIPv4Address' "$download" && \
+             grep -Fq 'IsNonPublicIPv6Address' "$download"; then
+            echo "| Download IP safety policy | PASS | One tested policy handles IPv4, IPv6, mapped addresses, and DNS results |" >> "$report"
+          else
+            echo "| Download IP safety policy | FAIL | Shared public-IP checks are missing from the iOS download manager |" >> "$report"
+          fi
+
+          if grep -q "state.expectedBytes > 0" runtime/ios/liveactivity/Widget/DownloadActivityWidget.swift && \
+             grep -q "byteSummary(context.state)" runtime/ios/liveactivity/Widget/DownloadActivityWidget.swift && \
+             grep -q "ดาวน์โหลดแล้ว %.0f MB" "$download"; then
+            echo "| Unknown-length download progress | PASS | Activity and notification handle missing Content-Length |" >> "$report"
+          else
+            echo "| Unknown-length download progress | FAIL | Check indeterminate progress and byte-only notification |" >> "$report"
+          fi
+
+          if grep -q "UIScrollView\* categoryScroll" "$app" && \
+             grep -q "categoryScroll.contentLayoutGuide" "$app"; then
+            echo "| Compact-screen settings layout | PASS | Settings categories use a scrollable content area |" >> "$report"
+          else
+            echo "| Compact-screen settings layout | FAIL | Category list must scroll on landscape iPhone |" >> "$report"
+          fi
+
+          if grep -q "reloadSettings" runtime/ios/touch.h && \
+             grep -q "_touch reloadSettings" "$app"; then
+            echo "| Live touch settings refresh | PASS | Runtime reload is declared and invoked |" >> "$report"
+          else
+            echo "| Live touch settings refresh | FAIL | The custom settings page must refresh the touch overlay |" >> "$report"
+          fi
+
+          installer="runtime/install/install.cpp"
+          if grep -q "kInstallFreeSpaceReserve" "$installer" && \
+             grep -q "Cannot determine free space" "$installer"; then
+            echo "| Installer free-space preflight | PASS | Fails closed on query errors and preserves 512 MB reserve |" >> "$report"
+          else
+            echo "| Installer free-space preflight | FAIL | Required-space reserve or error handling missing |" >> "$report"
+          fi
+
+          if grep -q 'numeric_limits<uint64_t>::max() - needed' "$installer" && \
+             grep -q 'needed += file->size' "$installer"; then
+            echo "| Installer size overflow guard | PASS | Aggregate copy size is checked before addition |" >> "$report"
+          else
+            echo "| Installer size overflow guard | FAIL | Aggregate copy size overflow check missing |" >> "$report"
+          fi
+
+          if grep -q 'struct PartCleaner' "$installer" && \
+             grep -q 'fs::remove(target, ec)' "$installer" && \
+             grep -q 'cleaner.disarmed = true' "$installer"; then
+            echo "| Installer partial-file cleanup | PASS | Failed writes remove .part files; successful rename disarms cleanup |" >> "$report"
+          else
+            echo "| Installer partial-file cleanup | FAIL | .part cleanup/commit lifecycle needs review |" >> "$report"
+          fi
+
+          if grep -q 'folder / ".installing"' "$installer" && \
+             grep -q 'fs::remove(installGuard, ec)' "$installer" && \
+             grep -q 'Cannot finalize installation' "$installer"; then
+            echo "| Installer incomplete-state guard | PASS | Guard remains on failed install and is removed only on finalization |" >> "$report"
+          else
+            echo "| Installer incomplete-state guard | FAIL | Incomplete-install guard lifecycle needs review |" >> "$report"
+          fi
+
+          if grep -q "PESOriginKey(sourceURL)" "$download" && \
+             grep -q "PESOriginKey(request.URL)" "$download"; then
+            echo "| Redirect credential origin isolation | PASS | Cookie/Authorization forwarding checks scheme, host and port |" >> "$report"
+          else
+            echo "| Redirect credential origin isolation | FAIL | Full-origin redirect check missing |" >> "$report"
+          fi
+
+          if [ -f "$download" ]; then
+            if grep -q "backgroundSessionConfigurationWithIdentifier" "$download"; then
+              echo "| Background URLSession | PASS | Background session identifier found |" >> "$report"
+            else
+              echo "| Background URLSession | ACTION REQUIRED | No background session configuration found |" >> "$report"
+            fi
+
+            if grep -q "defaultSessionConfiguration" "$download"; then
+              echo "| Foreground-only session API | ACTION REQUIRED | defaultSessionConfiguration is present |" >> "$report"
+            else
+              echo "| Foreground-only session API | PASS | No defaultSessionConfiguration marker |" >> "$report"
+            fi
+
+            for marker in "pause" "resume" "cancel"; do
+              if grep -qi "$marker" "$download"; then
+                echo "| Download control: $marker | PASS | Marker found in download manager |" >> "$report"
+              else
+                echo "| Download control: $marker | ACTION REQUIRED | Marker not found |" >> "$report"
+              fi
+            done
+          fi
+
+          compile_workflow=".github/workflows/ios-compile-check.yml"
+          if grep -Fq -- '-DPES_LIVE_ACTIVITY_FRAMEWORK_DIR="$PES_LIVE_ACTIVITY_FRAMEWORK_DIR"' "$compile_workflow" && \
+             grep -Fq 'PESLiveActivity.framework must be built before configuring the app' "cmake/ios.cmake"; then
+            echo "| iOS CMake Live Activity dependency | PASS | Compile-check workflow passes the required framework directory to CMake |" >> "$report"
+          else
+            echo "| iOS CMake Live Activity dependency | FAIL | Compile workflow must pass PES_LIVE_ACTIVITY_FRAMEWORK_DIR to cmake/ios.cmake |" >> "$report"
+          fi
+
+          ios_cmake="cmake/ios.cmake"
+          if grep -q 'navigator.userAgent' "$app" && grep -q 'resolvedUserAgent' "$app"; then
+            echo "| Provider user-agent forwarding | PASS | URLSession receives the in-app browser user agent |" >> "$report"
+          else
+            echo "| Provider user-agent forwarding | FAIL | Default WKWebView UA is not forwarded |" >> "$report"
+          fi
+
+          if grep -q '"-framework WebKit"' "$ios_cmake"; then
+            echo "| WebKit framework link | PASS | In-app WKWebView symbols are linked |" >> "$report"
+          else
+            echo "| WebKit framework link | FAIL | WKWebView requires -framework WebKit |" >> "$report"
+          fi
+
+          if [ -f "$workflow" ]; then
+            if grep -Eq '^[[:space:]]+push:' "$workflow"; then
+              echo "| IPA auto-build trigger | ACTION REQUIRED | push trigger found; inspect workflow before source pushes |" >> "$report"
+            else
+              echo "| IPA auto-build trigger | PASS | No push trigger detected; workflow should be manually dispatched |" >> "$report"
+            fi
+          fi
+
+          {
+            echo
+            echo "## Interpretation"
+            echo
+            echo "This audit reads source files only. It does not modify source, compile, package, sign, or upload an IPA."
+            echo "A PASS means only that a source marker was found; it is not proof of runtime behavior on an iPhone."
+          } >> "$report"
+
+          cat "$report"
+
+          # A green workflow must mean every required source check passed.
+          # Do not silently succeed when a marker reports FAIL or ACTION REQUIRED.
+          if grep -Fq '| FAIL |' "$report" || grep -Fq '| ACTION REQUIRED |' "$report"; then
+            echo "::error::Source audit reported a failed or action-required check."
+            exit 1
+          fi
+
+      - name: Save audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: PES2017-source-audit
+          path: source-audit.md
+          retention-days: 14
