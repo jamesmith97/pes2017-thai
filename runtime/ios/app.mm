@@ -1833,41 +1833,28 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     if (!source || g_importingDisc.exchange(true)) return;
     _playRequested = false; // importing a disc installs it; PLAY GAME starts it later
     g_installFailed.store(false);
-    BOOL access = [source startAccessingSecurityScopedResource];
-    NSString* destinationFolder = [NSString stringWithUTF8String:g_downloadsFolder.c_str()];
-    MakeFolder(g_downloadsFolder);
-    NSString* destination = UniqueImportDestination(destinationFolder, source.lastPathComponent);
-    // ISO files are several gigabytes. Copying on the main thread freezes the
-    // launcher and makes the picker appear to have done nothing. Keep the
-    // security-scoped access alive while copying on a utility queue, then
-    // publish the imported path and start installation on the main queue.
-    _status.text = [NSString stringWithFormat:@"กำลังนำเข้าไฟล์ %@…\nไฟล์ขนาดใหญ่อาจใช้เวลาสักครู่", source.lastPathComponent];
+
+    // UIDocumentPickerModeImport has already placed an app-owned copy in the
+    // document import area. Use that URL directly: copying it again into
+    // Documents/Downloads duplicates a multi-GB ISO and needlessly exhausts
+    // the app container. The installer reads this imported copy in place.
+    NSString* sourcePath = source.path;
+    BOOL regularFile = NO;
+    BOOL exists = [[NSFileManager defaultManager] fileExistsAtPath:sourcePath isDirectory:&regularFile];
+    if (!exists || regularFile) {
+        g_importingDisc.store(false);
+        _status.text = @"ไม่พบไฟล์ ISO ที่เลือก หรือไฟล์ไม่ถูกต้อง";
+        _status.hidden = NO;
+        [_game bringSubviewToFront:_status];
+        return;
+    }
+    g_selectedDiscImage = sourcePath.UTF8String ?: "";
+    g_installFailed.store(false);
+    _status.text = [NSString stringWithFormat:@"เลือก %@ แล้ว\\nกำลังตรวจสอบและติดตั้งโดยไม่คัดลอก ISO ซ้ำ…", source.lastPathComponent];
     _status.hidden = NO;
     [_game bringSubviewToFront:_status];
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-        NSError* copyError = nil;
-        BOOL copied = [NSFileManager.defaultManager copyItemAtURL:source
-            toURL:[NSURL fileURLWithPath:destination] error:&copyError];
-        if (access) [source stopAccessingSecurityScopedResource];
-        if (!copied) [NSFileManager.defaultManager removeItemAtPath:destination error:nil];
-        dispatch_async(dispatch_get_main_queue(), ^{
-            g_importingDisc.store(false);
-            if (!copied) {
-                self->_status.text = [NSString stringWithFormat:@"นำเข้าไฟล์ไม่สำเร็จ: %@", copyError.localizedDescription ?: @"unknown error"];
-                self->_status.hidden = NO;
-                [self->_game bringSubviewToFront:self->_status];
-                return;
-            }
-            [[NSURL fileURLWithPath:destination] setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:nil];
-            g_selectedDiscImage = destination.UTF8String ?: "";
-            // A newly selected image is an explicit retry after an earlier failure.
-            g_installFailed.store(false);
-            self->_status.text = [NSString stringWithFormat:@"นำเข้า %@ สำเร็จ\nกำลังตรวจสอบและติดตั้งเกม…", source.lastPathComponent];
-            self->_status.hidden = NO;
-            [self->_game bringSubviewToFront:self->_status];
-            [self startWhenFilesAreThere];
-        });
-    });
+    g_importingDisc.store(false);
+    [self startWhenFilesAreThere];
 }
 
 - (void)documentPickerWasCancelled:(UIDocumentPickerViewController*)controller
