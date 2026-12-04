@@ -98,7 +98,7 @@ namespace
     // The port's own installer (install::InstallFrom, the Android app's) reads
     // an Xbox 360 .iso directly and copies only what the game uses -- default.xex,
     // the .cpk archives and nxeart -- checking default.xex against the one this
-    // build was made from. The image is kept afterwards.
+    // build was made from. The source image is removed after a successful install.
     std::atomic<bool> g_installing{ false };
     std::atomic<bool> g_installFailed{ false };
     std::atomic<bool> g_importingDisc{ false };
@@ -107,6 +107,21 @@ namespace
     std::mutex g_installLock;
     std::string g_installText;
 
+    bool RemoveInstalledDiscImage(const std::string& image)
+    {
+        if (image.empty()) return false;
+        NSString* path = [NSString stringWithUTF8String:image.c_str()];
+        NSError* error = nil;
+        if (![NSFileManager.defaultManager removeItemAtPath:path error:&error])
+        {
+            LOGW("ios: install succeeded but source ISO cleanup failed: %s (%s)",
+                 image.c_str(), error.localizedDescription.UTF8String ?: "unknown error");
+            return false;
+        }
+        LOGI("ios: installed successfully; source ISO removed: %s", image.c_str());
+        return true;
+    }
+
     void InstallReport(const char* file, uint64_t done, uint64_t total, void*)
     {
         char text[512];
@@ -114,9 +129,20 @@ namespace
             std::snprintf(text, sizeof text, ios::l10n::T(ios::l10n::msg::kInstallingPercent),
                           100.0 * double(done) / double(total), file ? file : "");
         else
-            std::snprintf(text, sizeof text, ios::l10n::T(ios::l10n::msg::kInstallingFile), file ? file : "");
-        std::lock_guard lock(g_installLock);
-        g_installText = text;
+            std::snprintf(text, sizeof text, "⏳ %s", file && file[0] ? file : "กำลังเตรียมการติดตั้ง");
+        {
+            std::lock_guard lock(g_installLock);
+            g_installText = text;
+        }
+        // InstallFrom runs on a worker thread. Publish each callback on the
+        // main queue so the launcher can update its visible status/progress bar.
+        const double fraction = total
+            ? std::max(0.0, std::min(1.0, double(done) / double(total))) : -1.0;
+        NSString *message = [NSString stringWithUTF8String:text] ?: @"กำลังติดตั้งไฟล์ ISO…";
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [NSNotificationCenter.defaultCenter postNotificationName:@"PESInstallProgressDidChange"
+                object:nil userInfo:@{@"text": message, @"fraction": @(fraction)}];
+        });
     }
 
     // Prefer the explicitly selected image, then the newest launcher download.
@@ -707,6 +733,76 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 }
 @end
 
+// Compact in-game telemetry. iOS exposes a thermal pressure state, not the
+// device's physical CPU/GPU temperature in degrees; graph the supported state.
+@interface PESThermalHUD : UIView
+@property(nonatomic, strong) UILabel *readout;
+@property(nonatomic, strong) NSMutableArray<NSNumber *> *thermalSamples;
+- (void)updateFPS:(double)fps thermalState:(NSProcessInfoThermalState)state;
+@end
+
+@implementation PESThermalHUD
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (!self) return nil;
+    self.backgroundColor = [UIColor colorWithWhite:0.02 alpha:0.78];
+    self.layer.cornerRadius = 8.0;
+    self.layer.borderWidth = 1.0;
+    self.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.22].CGColor;
+    self.clipsToBounds = YES;
+    self.thermalSamples = [NSMutableArray array];
+    self.readout = [[UILabel alloc] initWithFrame:CGRectZero];
+    self.readout.font = [UIFont monospacedDigitSystemFontOfSize:10 weight:UIFontWeightBold];
+    self.readout.textColor = UIColor.whiteColor;
+    self.readout.textAlignment = NSTextAlignmentLeft;
+    [self addSubview:self.readout];
+    return self;
+}
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    self.readout.frame = CGRectMake(7, 3, CGRectGetWidth(self.bounds)-14, 16);
+}
+- (void)updateFPS:(double)fps thermalState:(NSProcessInfoThermalState)state {
+    NSString *label = @"NORMAL";
+    double value = 0.0;
+    UIColor *color = [UIColor colorWithRed:0.30 green:0.95 blue:0.58 alpha:1];
+    switch (state) {
+        case NSProcessInfoThermalStateFair: label = @"FAIR"; value = 1.0; color = UIColor.systemYellowColor; break;
+        case NSProcessInfoThermalStateSerious: label = @"SERIOUS"; value = 2.0; color = UIColor.systemOrangeColor; break;
+        case NSProcessInfoThermalStateCritical: label = @"CRITICAL"; value = 3.0; color = UIColor.systemRedColor; break;
+        case NSProcessInfoThermalStateNominal: default: break;
+    }
+    self.readout.text = [NSString stringWithFormat:@"%.0f FPS  ·  THERMAL %@", fps, label];
+    self.readout.textColor = color;
+    [self.thermalSamples addObject:@(value)];
+    if (self.thermalSamples.count > 36) [self.thermalSamples removeObjectAtIndex:0];
+    [self setNeedsDisplay];
+}
+- (void)drawRect:(CGRect)rect {
+    [super drawRect:rect];
+    CGRect area = CGRectMake(7, 23, MAX(1, CGRectGetWidth(self.bounds)-14), MAX(1, CGRectGetHeight(self.bounds)-29));
+    CGContextRef ctx = UIGraphicsGetCurrentContext();
+    CGContextSetStrokeColorWithColor(ctx, [UIColor colorWithWhite:1 alpha:0.16].CGColor);
+    CGContextSetLineWidth(ctx, 0.5);
+    for (int i=1; i<4; ++i) {
+        CGFloat y = CGRectGetMinY(area) + CGRectGetHeight(area) * i / 4.0;
+        CGContextMoveToPoint(ctx, CGRectGetMinX(area), y);
+        CGContextAddLineToPoint(ctx, CGRectGetMaxX(area), y);
+    }
+    CGContextStrokePath(ctx);
+    if (self.thermalSamples.count < 2) return;
+    UIBezierPath *line = [UIBezierPath bezierPath];
+    line.lineWidth = 1.8;
+    for (NSUInteger i=0; i<self.thermalSamples.count; ++i) {
+        CGFloat x = CGRectGetMinX(area) + CGRectGetWidth(area) * i / 35.0;
+        CGFloat y = CGRectGetMaxY(area) - CGRectGetHeight(area) * self.thermalSamples[i].doubleValue / 3.0;
+        if (i == 0) [line moveToPoint:CGPointMake(x,y)]; else [line addLineToPoint:CGPointMake(x,y)];
+    }
+    [[UIColor systemTealColor] setStroke];
+    [line stroke];
+}
+@end
+
 // ---- the screen -----------------------------------------------------------------
 @interface PESViewController : UIViewController <UIDocumentPickerDelegate>
 - (void)showLauncherSettingsCategory:(NSString*)category;
@@ -719,7 +815,6 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 - (void)pauseGameDownload;
 - (void)resumeGameDownload;
 - (void)cancelGameDownload;
-- (void)showAbout;
 @end
 
 @implementation PESViewController
@@ -727,7 +822,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     PESGameView* _game;
     PESTouchControls* _touch;
     UILabel* _status;
-    UILabel* _fps;          // Settings > Show frame rate
+    UILabel* _fps;          // Legacy FPS-only setting label
+    PESThermalHUD* _thermalHUD;
     double _fpsShown;
     CADisplayLink* _tick;
     NSTimer* _waitForFiles;
@@ -740,19 +836,21 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     UILabel* _brand;
     UIButton* _playButton;
     UIButton* _settingsButton;
+    UIButton* _aboutButton;
     UIButton* _modsButton;
     bool _playRequested;
     bool _pickingMods;
     UIButton* _filesButton;
     PESDownloadManager* _downloadManager;
     UIButton* _downloadControlsButton;
-    UIButton* _aboutButton;
+    UIButton* _bugReportButton;
     UIView* _downloadPanel;
     UIButton* _downloadMainButton;
     UIButton* _downloadURLButton;
     UIButton* _downloadBackupButton;
     UIProgressView* _downloadProgress;
     UILabel* _downloadInfo;
+    UILabel* _downloadStatus;
     UIButton* _pauseButton;
     UIButton* _resumeButton;
     UIButton* _cancelButton;
@@ -834,6 +932,12 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     [self styleLauncherButton:_aboutButton primary:NO];
     [_launcher addSubview:_aboutButton];
 
+    _bugReportButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_bugReportButton setTitle:@"🐞  แจ้งบัค" forState:UIControlStateNormal];
+    [_bugReportButton addTarget:self action:@selector(showBugReport) forControlEvents:UIControlEventTouchUpInside];
+    [self styleLauncherButton:_bugReportButton primary:NO];
+    [_launcher addSubview:_bugReportButton];
+
     _playButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [_playButton setTitle:@"▶  PLAY GAME" forState:UIControlStateNormal];
     [_playButton addTarget:self action:@selector(playGame) forControlEvents:UIControlEventTouchUpInside];
@@ -885,11 +989,20 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     [_downloadPanel addSubview:_downloadBackupButton];
 
     _status = [[UILabel alloc] initWithFrame:CGRectZero];
-    _status.numberOfLines = 2;
+    _status.numberOfLines = 1;
     _status.textColor = UIColor.whiteColor;
     _status.font = [UIFont systemFontOfSize:11 weight:UIFontWeightMedium];
-    _status.text = @"สถานะ: พร้อมดาวน์โหลด";
+    _status.text = @"🔴 ตรวจไม่พบไฟล์เกม · เลือกดาวน์โหลดหรือนำเข้า ISO";
     [_downloadPanel addSubview:_status];
+
+    _downloadStatus = [[UILabel alloc] initWithFrame:CGRectZero];
+    _downloadStatus.numberOfLines = 1;
+    _downloadStatus.textColor = [UIColor colorWithWhite:0.92 alpha:1.0];
+    _downloadStatus.font = [UIFont monospacedDigitSystemFontOfSize:10 weight:UIFontWeightMedium];
+    _downloadStatus.text = @"พร้อมดาวน์โหลด";
+    _downloadStatus.adjustsFontSizeToFitWidth = YES;
+    _downloadStatus.minimumScaleFactor = 0.75;
+    [_downloadPanel addSubview:_downloadStatus];
 
     _downloadProgress = [[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleDefault];
     _downloadProgress.progressTintColor = [UIColor colorWithRed:0.05 green:0.62 blue:1 alpha:1];
@@ -941,13 +1054,25 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
             if (expected > 0) {
                 double fraction = std::max(0.0, std::min(1.0, double(received) / double(expected)));
                 self->_downloadProgress.progress = (float)fraction;
-                self->_status.text = [NSString stringWithFormat:@"%.1f%%  ·  %.2f / %.2f GB",
+                self->_downloadStatus.text = [NSString stringWithFormat:@"กำลังดาวน์โหลด  %.1f%%  ·  %.2f / %.2f GB",
                     100.0 * fraction, double(received) / 1e9, double(expected) / 1e9];
             } else if ([note.userInfo[@"restored"] boolValue]) {
-                self->_status.text = @"กู้คืนรายการดาวน์โหลดแล้ว · กำลังตรวจสอบข้อมูล…";
+                self->_downloadStatus.text = @"กู้คืนรายการดาวน์โหลดแล้ว · กำลังตรวจสอบข้อมูล…";
             }
-            if (paused) self->_status.text = @"พักดาวน์โหลดแล้ว · สามารถกด ต่อ เพื่อดาวน์โหลดต่อ";
+            if (paused) self->_downloadStatus.text = @"พักดาวน์โหลดแล้ว · สามารถกด ต่อ เพื่อดาวน์โหลดต่อ";
         }];
+    [NSNotificationCenter.defaultCenter addObserverForName:@"PESInstallProgressDidChange"
+        object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            NSString *message = note.userInfo[@"text"];
+            if (message.length) self->_downloadStatus.text = message;
+            double fraction = [note.userInfo[@"fraction"] doubleValue];
+            if (fraction >= 0.0) self->_downloadProgress.progress = (float)fraction;
+            else self->_downloadProgress.progress = 0.0f;
+            self->_downloadMainButton.enabled = NO;
+            self->_downloadURLButton.enabled = NO;
+            self->_downloadBackupButton.enabled = NO;
+        }];
+
     // Replay the manager snapshot in case background-task enumeration finished
     // before this view controller registered its observer.
     [_downloadManager publishCurrentState];
@@ -963,6 +1088,10 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         _fps.userInteractionEnabled = NO;
         [_game addSubview:_fps];
     }
+    _thermalHUD = [[PESThermalHUD alloc] initWithFrame:CGRectMake(0, 0, 194, 58)];
+    _thermalHUD.hidden = YES;
+    _thermalHUD.userInteractionEnabled = NO;
+    [_game addSubview:_thermalHUD];
 }
 
 - (void)viewDidLayoutSubviews
@@ -993,6 +1122,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _fps.frame = CGRectMake([NSUserDefaults.standardUserDefaults boolForKey:@"fps_top_right"]
                             ? w - safe.right - 82.0 * scale : safe.left + 8.0 * scale,
                             edgeTop, 74.0 * scale, 22.0 * scale);
+    _thermalHUD.frame = CGRectMake(safe.left + 8.0 * scale, edgeTop + 2.0 * scale,
+                                   194.0 * scale, 58.0 * scale);
 
     _brand.font = [UIFont systemFontOfSize:MIN(52.0, MAX(27.0, 38.0 * scale))
                                     weight:UIFontWeightBlack];
@@ -1012,11 +1143,12 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     const CGFloat menuH = MIN(compact ? 45.0 * scale : 58.0 * scale,
                               MAX(36.0 * scale, h * 0.105));
     const CGFloat gap = MAX(6.0 * scale, usableW * 0.012);
-    const CGFloat menuW = (usableW - gap * 2.0) / 3.0;
+    const CGFloat menuW = (usableW - gap * 3.0) / 4.0;
 
     _filesButton.frame = CGRectMake(edgeX, menuTop, menuW, menuH);
-    _settingsButton.frame = CGRectMake(edgeX + menuW + gap, menuTop, menuW, menuH);
+    _settingsButton.frame = CGRectMake(edgeX + (menuW + gap), menuTop, menuW, menuH);
     _aboutButton.frame = CGRectMake(edgeX + (menuW + gap) * 2.0, menuTop, menuW, menuH);
+    _bugReportButton.frame = CGRectMake(edgeX + (menuW + gap) * 3.0, menuTop, menuW, menuH);
     const CGFloat panelTop = menuTop + menuH + 10.0 * scale;
     const CGFloat panelBottom = MAX(8.0 * scale, edgeBottom);
     const CGFloat panelH = MAX(118.0 * scale, h - panelTop - panelBottom);
@@ -1055,7 +1187,17 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _cancelButton.frame = CGRectMake(CGRectGetMaxX(_resumeButton.frame) + controlGap,
                                      controlsY, controlW, controlH);
 
-    const CGFloat actionY = 7.0 * scale + titleH + (compact ? 28.0 : 35.0) * scale;
+    // Keep the game-state/download status on its own row ABOVE the download
+    // buttons. A fixed one-line row prevents ready/not-found text from colliding
+    // with download progress or controls on compact landscape screens.
+    _status.font = [UIFont systemFontOfSize:MAX(8.0, 11.0 * scale) weight:UIFontWeightMedium];
+    const CGFloat statusY = 7.0 * scale + titleH + (compact ? 25.0 : 32.0) * scale + 3.0 * scale;
+    const CGFloat statusH = 20.0 * scale;
+    const CGFloat actionY = statusY + statusH + 5.0 * scale;
+    _status.frame = CGRectMake(pad, statusY, innerW, statusH);
+    _status.numberOfLines = 1;
+    _downloadStatus.frame = CGRectMake(pad, controlsY - 34.0 * scale, innerW, 17.0 * scale);
+
     const CGFloat actionH = (compact ? 34.0 : 42.0) * scale;
     const CGFloat actionGap = 7.0 * scale;
     const CGFloat actionW = (innerW - actionGap * 2.0) / 3.0;
@@ -1068,10 +1210,17 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
                                                              weight:UIFontWeightSemibold];
     _downloadBackupButton.titleLabel.font = [UIFont systemFontOfSize:MAX(8.0, 12.0 * scale)
                                                                weight:UIFontWeightSemibold];
-    _status.font = [UIFont systemFontOfSize:MAX(8.0, 11.0 * scale) weight:UIFontWeightMedium];
-    _status.frame = CGRectMake(pad, actionY + actionH + 2.0 * scale,
-                               innerW, MAX(20.0 * scale, controlsY - actionY - actionH - 19.0 * scale));
     _downloadProgress.frame = CGRectMake(pad, controlsY - 13.0 * scale, innerW, 7.0 * scale);
+
+    // Keep the three download controls as the topmost hit targets in their row.
+    // This avoids decorative/status subviews intercepting taps after relayout.
+    for (UIButton *button in @[_downloadMainButton, _downloadURLButton, _downloadBackupButton]) {
+        button.userInteractionEnabled = YES;
+        button.exclusiveTouch = YES;
+        if (!g_installing.load() && !_downloadManager.isRunning && !_downloadManager.isPaused)
+            button.enabled = YES;
+        [_downloadPanel bringSubviewToFront:button];
+    }
 
     _chooseISO.frame = CGRectZero;
     _modsButton.frame = CGRectZero;
@@ -1119,11 +1268,33 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 - (void)showAbout
 {
     if (!self.isViewLoaded || !self.view.window || self.presentedViewController) return;
-    UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"PES2017"
-        message:@"PES2017 Launcher · Thai localization\nNative iOS port\n\nจัดการไฟล์เกม ดาวน์โหลด และตั้งค่าการเล่นได้จากหน้านี้"
-        preferredStyle:UIAlertControllerStyleAlert];
+    NSString* message =
+        @"PES2017 Launcher v1.3.1 (Thai)\n"
+         @"Native iOS Port · รายการที่เพิ่ม/ปรับปรุงจากต้นฉบับ\n\n"
+         @"• พอร์ตตัวเกมให้ทำงานบน iOS แบบ Native\n"
+         @"• เพิ่ม Launcher ภาษาไทย และเมนูจัดการไฟล์เกม\n"
+         @"• เพิ่มดาวน์โหลด ISO จาก GoFile, Pixeldrain และ Google Drive\n"
+         @"• เพิ่มตรวจสอบไฟล์ ISO และติดตั้งเกมอัตโนมัติ\n"
+         @"• เพิ่มแสดงสถานะ/ความคืบหน้า พร้อมพัก ทำต่อ และยกเลิกดาวน์โหลด\n"
+         @"• เพิ่มนำเข้า MOD / PATCH และจัดการไฟล์เกม\n"
+         @"• เพิ่มหน้าตั้งค่าเกมและการควบคุมสำหรับ iOS\n"
+         @"• ปรับปรุงการตรวจสอบไฟล์ติดตั้งและการกู้คืนเมื่อเกิดข้อผิดพลาด";
+    UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"เกี่ยวกับ PES2017"
+        message:message preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"ปิด" style:UIAlertActionStyleCancel handler:nil]];
     [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)showBugReport
+{
+    NSURL* url = [NSURL URLWithString:@"https://forms.gle/YtxskdnsfgXaP5dC7"];
+    if (url) [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
+}
+
+- (void)openDiscordCommunity
+{
+    NSURL* url = [NSURL URLWithString:@"https://discord.gg/mgdzhVtR"];
+    if (url) [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
 }
 
 - (void)pauseGameDownload
@@ -1303,7 +1474,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         self->_resumeButton.enabled = NO;
         self->_cancelButton.enabled = NO;
         self->_downloadProgress.progress = 1.0;
-        self->_status.text = [NSString stringWithFormat:@"ดาวน์โหลดเสร็จแล้ว · SHA-256 %@ · กำลังตรวจสอบและติดตั้ง…", sha256];
+        self->_status.text = @"ดาวน์โหลดเสร็จแล้ว · กำลังตรวจสอบและติดตั้ง…";
         g_installFailed.store(false);
         g_installing.store(true);
         const std::string image = fileURL.path.UTF8String ?: "";
@@ -1314,7 +1485,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
             const bool ok = install::InstallFrom(image, errorText, &InstallReport, nullptr);
             if (ok) {
                 LOGI("ios: downloaded ISO passed installer validation");
-                std::remove(image.c_str());
+                RemoveInstalledDiscImage(image);
             } else {
                 std::lock_guard lock(g_installLock);
                 g_installText = std::string("ติดตั้งจากไฟล์ดาวน์โหลดไม่สำเร็จ: ") + errorText;
@@ -1741,41 +1912,28 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     if (!source || g_importingDisc.exchange(true)) return;
     _playRequested = false; // importing a disc installs it; PLAY GAME starts it later
     g_installFailed.store(false);
-    BOOL access = [source startAccessingSecurityScopedResource];
-    NSString* destinationFolder = [NSString stringWithUTF8String:g_downloadsFolder.c_str()];
-    MakeFolder(g_downloadsFolder);
-    NSString* destination = UniqueImportDestination(destinationFolder, source.lastPathComponent);
-    // ISO files are several gigabytes. Copying on the main thread freezes the
-    // launcher and makes the picker appear to have done nothing. Keep the
-    // security-scoped access alive while copying on a utility queue, then
-    // publish the imported path and start installation on the main queue.
-    _status.text = [NSString stringWithFormat:@"กำลังนำเข้าไฟล์ %@…\nไฟล์ขนาดใหญ่อาจใช้เวลาสักครู่", source.lastPathComponent];
+
+    // UIDocumentPickerModeImport has already placed an app-owned copy in the
+    // document import area. Use that URL directly: copying it again into
+    // Documents/Downloads duplicates a multi-GB ISO and needlessly exhausts
+    // the app container. The installer reads this imported copy in place.
+    NSString* sourcePath = source.path;
+    BOOL regularFile = NO;
+    BOOL exists = [[NSFileManager defaultManager] fileExistsAtPath:sourcePath isDirectory:&regularFile];
+    if (!exists || regularFile) {
+        g_importingDisc.store(false);
+        _status.text = @"ไม่พบไฟล์ ISO ที่เลือก หรือไฟล์ไม่ถูกต้อง";
+        _status.hidden = NO;
+        [_game bringSubviewToFront:_status];
+        return;
+    }
+    g_selectedDiscImage = sourcePath.UTF8String ?: "";
+    g_installFailed.store(false);
+    _status.text = [NSString stringWithFormat:@"เลือก %@ แล้ว\\nกำลังตรวจสอบและติดตั้งโดยไม่คัดลอก ISO ซ้ำ…", source.lastPathComponent];
     _status.hidden = NO;
     [_game bringSubviewToFront:_status];
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-        NSError* copyError = nil;
-        BOOL copied = [NSFileManager.defaultManager copyItemAtURL:source
-            toURL:[NSURL fileURLWithPath:destination] error:&copyError];
-        if (access) [source stopAccessingSecurityScopedResource];
-        if (!copied) [NSFileManager.defaultManager removeItemAtPath:destination error:nil];
-        dispatch_async(dispatch_get_main_queue(), ^{
-            g_importingDisc.store(false);
-            if (!copied) {
-                self->_status.text = [NSString stringWithFormat:@"นำเข้าไฟล์ไม่สำเร็จ: %@", copyError.localizedDescription ?: @"unknown error"];
-                self->_status.hidden = NO;
-                [self->_game bringSubviewToFront:self->_status];
-                return;
-            }
-            [[NSURL fileURLWithPath:destination] setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:nil];
-            g_selectedDiscImage = destination.UTF8String ?: "";
-            // A newly selected image is an explicit retry after an earlier failure.
-            g_installFailed.store(false);
-            self->_status.text = [NSString stringWithFormat:@"นำเข้า %@ สำเร็จ\nกำลังตรวจสอบและติดตั้งเกม…", source.lastPathComponent];
-            self->_status.hidden = NO;
-            [self->_game bringSubviewToFront:self->_status];
-            [self startWhenFilesAreThere];
-        });
-    });
+    g_importingDisc.store(false);
+    [self startWhenFilesAreThere];
 }
 
 - (void)documentPickerWasCancelled:(UIDocumentPickerViewController*)controller
@@ -1888,10 +2046,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
             const bool ok = install::InstallFrom(image, error, &InstallReport, nullptr);
             // Remove the imported ISO only after the installer reports success.
             if (ok) {
-                if (std::remove(image.c_str()) == 0)
-                    LOGI("ios: installed successfully; source ISO removed");
-                else
-                    LOGW("ios: install succeeded but source ISO could not be removed");
+                RemoveInstalledDiscImage(image);
                 g_selectedDiscImage.clear();
             }
             else
@@ -1929,15 +2084,14 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 - (void)tick
 {
     [self pollControllers];
-    if (_fps) _fps.hidden = !g_started.load();
-    if (_fps && g_started.load() && CACurrentMediaTime() - _fpsShown > 0.5)
+    if (_fps) _fps.hidden = YES; // FPS is now shown in the combined telemetry HUD.
+    if (_thermalHUD) _thermalHUD.hidden = !g_started.load();
+    if (_thermalHUD && g_started.load() && CACurrentMediaTime() - _fpsShown > 0.5)
     {
         _fpsShown = CACurrentMediaTime();
         const android::Stats stats = android::GetStats();
-        _fps.text = [NSString stringWithFormat:@"%.0f fps", stats.fps];
-        if (!_launcher.hidden) [_game bringSubviewToFront:_launcher];
-        if (!_status.hidden) [_game bringSubviewToFront:_status];
-        [_game bringSubviewToFront:_fps];
+        [_thermalHUD updateFPS:stats.fps thermalState:NSProcessInfo.processInfo.thermalState];
+        [_game bringSubviewToFront:_thermalHUD];
     }
     if (_statusGone) return;
     const std::string status = android::Status();
