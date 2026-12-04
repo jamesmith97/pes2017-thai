@@ -354,6 +354,12 @@ namespace
             progress.total = 0;
             progress.file = "กำลังเริ่มตรวจสอบไฟล์เดิม";
         }
+        // Reuse bounded buffers across all files. The old implementation
+        // allocated two 64 KiB buffers for every destination file; large game
+        // images can contain thousands of entries. A 1 MiB compare window
+        // reduces random-read/seek overhead without increasing memory sharply.
+        constexpr size_t kCompareChunkBytes = 1u << 20;
+        std::vector<char> compareDisk(kCompareChunkBytes), compareSource(kCompareChunkBytes);
         uint64_t needed = 0;
         std::vector<const install::Source::File*> copy;
         for (const auto* file : files)
@@ -377,14 +383,13 @@ namespace
                 if (file->size == 0) continue;
                 bool match = true;
                 std::ifstream in(to, std::ios::binary);
-                std::vector<char> bufDisk(64 << 10), bufSrc(64 << 10);
-                for (uint64_t at = 0; at < file->size; at += bufDisk.size())
+                for (uint64_t at = 0; at < file->size; at += kCompareChunkBytes)
                 {
                     if (progress.cancel) { in.close(); error = "cancelled"; return false; }
-                    const size_t checkLen = size_t(std::min<uint64_t>(bufDisk.size(), file->size - at));
-                    if (!in.read(bufDisk.data(), checkLen) || size_t(in.gcount()) != checkLen ||
-                        !source->Read(*file, at, bufSrc.data(), checkLen) ||
-                        std::memcmp(bufDisk.data(), bufSrc.data(), checkLen) != 0)
+                    const size_t checkLen = size_t(std::min<uint64_t>(kCompareChunkBytes, file->size - at));
+                    if (!in.read(compareDisk.data(), checkLen) || size_t(in.gcount()) != checkLen ||
+                        !source->Read(*file, at, compareSource.data(), checkLen) ||
+                        std::memcmp(compareDisk.data(), compareSource.data(), checkLen) != 0)
                     {
                         match = false;
                         break;
