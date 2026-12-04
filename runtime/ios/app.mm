@@ -1146,6 +1146,16 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _cancelButton.frame = CGRectMake(CGRectGetMaxX(_resumeButton.frame) + controlGap,
                                      controlsY, controlW, controlH);
 
+    // Keep the game-state/download status on its own row ABOVE the download
+    // buttons. A fixed one-line row prevents ready/not-found text from colliding
+    // with download progress or controls on compact landscape screens.
+    _status.font = [UIFont systemFontOfSize:MAX(8.0, 11.0 * scale) weight:UIFontWeightMedium];
+    const CGFloat statusY = 7.0 * scale + titleH + (compact ? 25.0 : 32.0) * scale + 3.0 * scale;
+    const CGFloat statusH = 20.0 * scale;
+    const CGFloat actionY = statusY + statusH + 5.0 * scale;
+    _status.frame = CGRectMake(pad, statusY, innerW, statusH);
+    _status.numberOfLines = 1;
+
     const CGFloat actionH = (compact ? 34.0 : 42.0) * scale;
     const CGFloat actionGap = 7.0 * scale;
     const CGFloat actionW = (innerW - actionGap * 2.0) / 3.0;
@@ -1158,15 +1168,6 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
                                                              weight:UIFontWeightSemibold];
     _downloadBackupButton.titleLabel.font = [UIFont systemFontOfSize:MAX(8.0, 12.0 * scale)
                                                                weight:UIFontWeightSemibold];
-    _status.font = [UIFont systemFontOfSize:MAX(8.0, 11.0 * scale) weight:UIFontWeightMedium];
-    // Keep the game-state/download status on its own row ABOVE the download
-    // buttons. A fixed one-line row prevents ready/not-found text from colliding
-    // with download progress or controls on compact landscape screens.
-    const CGFloat statusY = 7.0 * scale + titleH + (compact ? 25.0 : 32.0) * scale + 3.0 * scale;
-    const CGFloat statusH = 20.0 * scale;
-    _status.frame = CGRectMake(pad, statusY, innerW, statusH);
-    _status.numberOfLines = 1;
-    const CGFloat actionY = statusY + statusH + 5.0 * scale;
     _downloadProgress.frame = CGRectMake(pad, controlsY - 13.0 * scale, innerW, 7.0 * scale);
 
     _chooseISO.frame = CGRectZero;
