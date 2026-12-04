@@ -1225,16 +1225,16 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 {
     if (!self.isViewLoaded || !self.view.window || self.presentedViewController) return;
     NSString* message =
-        @"PES2017 Launcher v1.3.1 (Thai)\\n"
-         "Native iOS Port · รายการที่เพิ่ม/ปรับปรุงจากต้นฉบับ\\n\\n"
-         "• พอร์ตตัวเกมให้ทำงานบน iOS แบบ Native\\n"
-         "• เพิ่ม Launcher ภาษาไทย และเมนูจัดการไฟล์เกม\\n"
-         "• เพิ่มดาวน์โหลด ISO จาก GoFile, Pixeldrain และ Google Drive\\n"
-         "• เพิ่มตรวจสอบไฟล์ ISO และติดตั้งเกมอัตโนมัติ\\n"
-         "• เพิ่มแสดงสถานะ/ความคืบหน้า พร้อมพัก ทำต่อ และยกเลิกดาวน์โหลด\\n"
-         "• เพิ่มนำเข้า MOD / PATCH และจัดการไฟล์เกม\\n"
-         "• เพิ่มหน้าตั้งค่าเกมและการควบคุมสำหรับ iOS\\n"
-         "• ปรับปรุงการตรวจสอบไฟล์ติดตั้งและการกู้คืนเมื่อเกิดข้อผิดพลาด";
+        @"PES2017 Launcher v1.3.1 (Thai)\n"
+         @"Native iOS Port · รายการที่เพิ่ม/ปรับปรุงจากต้นฉบับ\n\n"
+         @"• พอร์ตตัวเกมให้ทำงานบน iOS แบบ Native\n"
+         @"• เพิ่ม Launcher ภาษาไทย และเมนูจัดการไฟล์เกม\n"
+         @"• เพิ่มดาวน์โหลด ISO จาก GoFile, Pixeldrain และ Google Drive\n"
+         @"• เพิ่มตรวจสอบไฟล์ ISO และติดตั้งเกมอัตโนมัติ\n"
+         @"• เพิ่มแสดงสถานะ/ความคืบหน้า พร้อมพัก ทำต่อ และยกเลิกดาวน์โหลด\n"
+         @"• เพิ่มนำเข้า MOD / PATCH และจัดการไฟล์เกม\n"
+         @"• เพิ่มหน้าตั้งค่าเกมและการควบคุมสำหรับ iOS\n"
+         @"• ปรับปรุงการตรวจสอบไฟล์ติดตั้งและการกู้คืนเมื่อเกิดข้อผิดพลาด";
     UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"เกี่ยวกับ PES2017"
         message:message preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"ปิด" style:UIAlertActionStyleCancel handler:nil]];
