@@ -833,6 +833,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     PESDownloadManager* _downloadManager;
     UIButton* _downloadControlsButton;
     UIButton* _aboutButton;
+    UIButton* _bugReportButton;
     UIView* _downloadPanel;
     UIButton* _downloadMainButton;
     UIButton* _downloadURLButton;
@@ -919,6 +920,12 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     [_aboutButton addTarget:self action:@selector(showAbout) forControlEvents:UIControlEventTouchUpInside];
     [self styleLauncherButton:_aboutButton primary:NO];
     [_launcher addSubview:_aboutButton];
+
+    _bugReportButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_bugReportButton setTitle:@"🐞  แจ้งบัค" forState:UIControlStateNormal];
+    [_bugReportButton addTarget:self action:@selector(showBugReport) forControlEvents:UIControlEventTouchUpInside];
+    [self styleLauncherButton:_bugReportButton primary:NO];
+    [_launcher addSubview:_bugReportButton];
 
     _playButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [_playButton setTitle:@"▶  PLAY GAME" forState:UIControlStateNormal];
@@ -1104,11 +1111,12 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     const CGFloat menuH = MIN(compact ? 45.0 * scale : 58.0 * scale,
                               MAX(36.0 * scale, h * 0.105));
     const CGFloat gap = MAX(6.0 * scale, usableW * 0.012);
-    const CGFloat menuW = (usableW - gap * 2.0) / 3.0;
+    const CGFloat menuW = (usableW - gap * 3.0) / 4.0;
 
     _filesButton.frame = CGRectMake(edgeX, menuTop, menuW, menuH);
     _settingsButton.frame = CGRectMake(edgeX + menuW + gap, menuTop, menuW, menuH);
     _aboutButton.frame = CGRectMake(edgeX + (menuW + gap) * 2.0, menuTop, menuW, menuH);
+    _bugReportButton.frame = CGRectMake(edgeX + (menuW + gap) * 3.0, menuTop, menuW, menuH);
     const CGFloat panelTop = menuTop + menuH + 10.0 * scale;
     const CGFloat panelBottom = MAX(8.0 * scale, edgeBottom);
     const CGFloat panelH = MAX(118.0 * scale, h - panelTop - panelBottom);
@@ -1208,12 +1216,27 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     [self startWhenFilesAreThere];
 }
 
+- (void)showBugReport
+{
+    NSURL* url = [NSURL URLWithString:@"https://forms.gle/YtxskdnsfgXaP5dC7"];
+    if (url) [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
+}
+
+- (void)openDiscordCommunity
+{
+    NSURL* url = [NSURL URLWithString:@"https://discord.gg/mgdzhVtR"];
+    if (url) [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
+}
+
 - (void)showAbout
 {
     if (!self.isViewLoaded || !self.view.window || self.presentedViewController) return;
     UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"PES2017"
-        message:@"PES2017 Launcher · Thai localization\nNative iOS port\n\nจัดการไฟล์เกม ดาวน์โหลด และตั้งค่าการเล่นได้จากหน้านี้"
+        message:@"PES2017 Launcher · Thai localization\nNative iOS port\n\nผลทดสอบแอป\n• ดาวน์โหลด 1 (GoFile): ใช้งานได้\n• ดาวน์โหลด 2 (Pixeldrain): ผ่านหน้าเว็บแบบเดิมได้ แต่ระบบดาวน์โหลดในแอปยังมีปัญหา\n• ดาวน์โหลด 3 (Google Drive): ติดข้อจำกัดโควต้าดาวน์โหลดของ Google Drive\n• ดาวน์โหลดและติดตั้งอัตโนมัติ: ทำงานได้ แต่ขั้นตอนติดตั้งใช้เวลานานและต้องปรับปรุงความคืบหน้า"
         preferredStyle:UIAlertControllerStyleAlert];
+    UIAlertAction* discord = [UIAlertAction actionWithTitle:@"Discord  ·  เข้าร่วมชุมชน" style:UIAlertActionStyleDefault
+        handler:^(__unused UIAlertAction* action) { [self openDiscordCommunity]; }];
+    [alert addAction:discord];
     [alert addAction:[UIAlertAction actionWithTitle:@"ปิด" style:UIAlertActionStyleCancel handler:nil]];
     [self presentViewController:alert animated:YES completion:nil];
 }
