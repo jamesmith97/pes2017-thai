@@ -98,7 +98,7 @@ namespace
     // The port's own installer (install::InstallFrom, the Android app's) reads
     // an Xbox 360 .iso directly and copies only what the game uses -- default.xex,
     // the .cpk archives and nxeart -- checking default.xex against the one this
-    // build was made from. The image is kept afterwards.
+    // build was made from. The source image is removed after a successful install.
     std::atomic<bool> g_installing{ false };
     std::atomic<bool> g_installFailed{ false };
     std::atomic<bool> g_importingDisc{ false };
@@ -787,7 +787,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         CGFloat y = CGRectGetMaxY(area) - CGRectGetHeight(area) * self.thermalSamples[i].doubleValue / 3.0;
         if (i == 0) [line moveToPoint:CGPointMake(x,y)]; else [line addLineToPoint:CGPointMake(x,y)];
     }
-    [UIColor systemTealColor].setStroke;
+    [[UIColor systemTealColor] setStroke];
     [line stroke];
 }
 @end
@@ -2026,14 +2026,6 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         const android::Stats stats = android::GetStats();
         [_thermalHUD updateFPS:stats.fps thermalState:NSProcessInfo.processInfo.thermalState];
         [_game bringSubviewToFront:_thermalHUD];
-    }
-    if (false)
-    {
-        const android::Stats stats = android::GetStats();
-        _fps.text = [NSString stringWithFormat:@"%.0f fps", stats.fps];
-        if (!_launcher.hidden) [_game bringSubviewToFront:_launcher];
-        if (!_status.hidden) [_game bringSubviewToFront:_status];
-        // The combined HUD above owns the top-left telemetry surface.
     }
     if (_statusGone) return;
     const std::string status = android::Status();
