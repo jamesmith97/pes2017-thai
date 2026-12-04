@@ -128,8 +128,6 @@ static NSURL *PESResumeDataURL(void) {
     // Keep background pause/resume and relaunch recovery intact until a
     // separately validated multi-range coordinator is available.
     configuration.HTTPMaximumConnectionsPerHost = 8;
-    configuration.HTTPShouldUsePipelining = YES;
-    configuration.networkServiceType = NSURLNetworkServiceTypeResponsiveData;
     NSOperationQueue *delegateQueue = [NSOperationQueue new];
     delegateQueue.name = @"com.pes2017.download.delegate";
     delegateQueue.maxConcurrentOperationCount = 1;
