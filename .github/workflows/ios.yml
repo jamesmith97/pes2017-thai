@@ -385,7 +385,6 @@ jobs:
           app=build-ios/PES2017.app
           ls -la "$app"
           mkdir -p "$app/Frameworks"
-          mkdir -p "$app/PlugIns"
           rm -rf "$app/Frameworks/MoltenVK.framework"
           cp -R "$MOLTENVK_FRAMEWORK" "$app/Frameworks/"
           cp cmake/ios/icon/*.png "$app/"
