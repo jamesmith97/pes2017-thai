@@ -342,6 +342,12 @@ namespace
         for (const char* key : optionalKeys) unsetenv(key);
         // Settings.bundle's DefaultValues only reach NSUserDefaults once the
         // page has been opened, so the same defaults are registered here.
+        // One-time migration: older installs persisted full_pad=NO, which overrides registerDefaults.
+        // The Xbox gamepad is now the requested first-launch layout.
+        if (![d boolForKey:@"pes17_full_pad_default_v1"]) {
+            [d setBool:YES forKey:@"full_pad"];
+            [d setBool:YES forKey:@"pes17_full_pad_default_v1"];
+        }
         [d registerDefaults:@{ @"resolution": @"native", @"widescreen": @YES, @"framerate": @"60", @"thermal_protection": @YES,
                                @"manual_pass": @NO, @"full_pad": @YES, @"haptics": @YES,
                                @"backups_kept": @"5", @"astc": @YES, @"gesture_ms": @"500", @"swipe_distance": @"medium",
@@ -1451,10 +1457,10 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
             double percent = 100.0 * double(received) / double(expected);
             self->_downloadProgress.progress = (float)std::max(0.0, std::min(1.0, double(received) / double(expected)));
             const double remaining = speed > 0 ? double(expected - received) / speed : 0;
-            self->_status.text = [NSString stringWithFormat:@"%.1f%%  ·  %.2f / %.2f GB  ·  %.2f MB/s  ·  เหลือ %.0f วินาที",
+            self->_downloadStatus.text = [NSString stringWithFormat:@"%.1f%%  ·  %.2f / %.2f GB  ·  %.2f MB/s  ·  เหลือ %.0f วินาที",
                 percent, double(received) / 1e9, double(expected) / 1e9, mbps, remaining];
         } else {
-            self->_status.text = [NSString stringWithFormat:@"กำลังดาวน์โหลด %.1f MB  ·  %.2f MB/s", mb, mbps];
+            self->_downloadStatus.text = [NSString stringWithFormat:@"กำลังดาวน์โหลด %.1f MB  ·  %.2f MB/s", mb, mbps];
         }
     } completion:^(NSURL* fileURL, NSString* sha256, NSError* error) {
         if (error || !fileURL) {
