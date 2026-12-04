@@ -825,6 +825,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     UILabel* _brand;
     UIButton* _playButton;
     UIButton* _settingsButton;
+    UIButton* _aboutButton;
     UIButton* _modsButton;
     bool _playRequested;
     bool _pickingMods;
