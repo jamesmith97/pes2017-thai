@@ -121,11 +121,17 @@ static NSURL *PESResumeDataURL(void) {
     configuration.allowsCellularAccess = YES;
     configuration.timeoutIntervalForRequest = 60;
     configuration.timeoutIntervalForResource = 24 * 60 * 60;
-    configuration.HTTPMaximumConnectionsPerHost = 1;
+    // Keep the background transfer (pause/resume and relaunch recovery), but
+    // allow several connections to the same host for session-side auxiliary
+    // requests and redirects. The file itself remains a single URLSession
+    // download task; actual throughput is still bounded by the host/network.
+    configuration.HTTPMaximumConnectionsPerHost = 4;
     NSOperationQueue *delegateQueue = [NSOperationQueue new];
     delegateQueue.name = @"com.pes2017.download.delegate";
     delegateQueue.maxConcurrentOperationCount = 1;
-    delegateQueue.qualityOfService = NSQualityOfServiceUtility;
+    // Handle progress and redirect callbacks promptly without doing file work
+    // on this queue.
+    delegateQueue.qualityOfService = NSQualityOfServiceUserInitiated;
     self.session = [NSURLSession sessionWithConfiguration:configuration delegate:self delegateQueue:delegateQueue];
     __weak PESDownloadManager *weakSelf = self;
     [self.session getTasksWithCompletionHandler:^(NSArray<NSURLSessionDataTask *> *dataTasks,
