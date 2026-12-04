@@ -7,10 +7,9 @@
 // The look follows the pziOS touch patch: dark round buttons with a white rim,
 // red while held, and radial buttons whose options open as pills around them.
 //
-// Two layouts, switched live with PAD or by default in the Settings app
-// (Settings > PES 2017 > Full pad):
+// The classic Xbox full-pad layout is the default; no gesture-layout toggle is shown.
 //
-// GESTURES (the default), for two thumbs, laid out like FIFA Mobile's:
+// Optional gesture layout, for two thumbs, laid out like FIFA Mobile's:
 //   left half       a floating stick; pushed past its rim it also holds RB
 //                   (sprint)
 //   PASS, THROUGH,  radial buttons. Press and hold for power; a swipe up,
@@ -584,7 +583,6 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
     // Both.
     add("BACK", button(bits::kBack), Action::Press, true, true, false, false);
     add("START", button(bits::kStart), Action::Press, true, true, false, false);
-    add("PAD", Press{}, Action::FullPad, true, true, false, false);
     add("EDIT", Press{}, Action::Edit, true, true, false, false);
     add("RESET", Press{}, Action::Reset, true, true, false, true);
     // EDIT's size buttons, for the selected control (pinching works too), and
