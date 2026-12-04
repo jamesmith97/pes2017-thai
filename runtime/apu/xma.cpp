@@ -342,8 +342,11 @@ namespace
             uint8_t* contextPtr = GuestPtr<uint8_t>(guestPtr);
             ContextData data; data.Load(contextPtr);
             const ContextData initial = data;
-            XMATRACE("context %u kicked: in0 %08X x%u%s in1 %08X x%u%s out %08X x%u blocks%s, offset %u",
-                     id, data.input_buffer_0_ptr, data.input_buffer_0_packet_count,
+            static std::atomic<uint32_t> firstKicks{ 0 };
+            const uint32_t kickNumber = firstKicks.fetch_add(1, std::memory_order_relaxed);
+            if (Trace() || kickNumber < 16)
+                LOGI("xma: context %u kick #%u; in0 %08X x%u%s in1 %08X x%u%s out %08X x%u blocks%s offset %u",
+                     id, kickNumber + 1, data.input_buffer_0_ptr, data.input_buffer_0_packet_count,
                      data.input_buffer_0_valid ? " valid" : "", data.input_buffer_1_ptr,
                      data.input_buffer_1_packet_count, data.input_buffer_1_valid ? " valid" : "",
                      data.output_buffer_ptr, data.output_buffer_block_count,
@@ -988,7 +991,6 @@ extern "C" void pes17_xma_register_store(uint32_t address, uint32_t value)
 
 void apu::xma::Report()
 {
-    if constexpr (!diag::kOn) return;
     if (!g_ready) return;
     uint64_t frames = 0;
     uint32_t used = 0;
