@@ -850,6 +850,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     UIButton* _downloadBackupButton;
     UIProgressView* _downloadProgress;
     UILabel* _downloadInfo;
+    UILabel* _downloadStatus;
     UIButton* _pauseButton;
     UIButton* _resumeButton;
     UIButton* _cancelButton;
@@ -988,11 +989,20 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     [_downloadPanel addSubview:_downloadBackupButton];
 
     _status = [[UILabel alloc] initWithFrame:CGRectZero];
-    _status.numberOfLines = 2;
+    _status.numberOfLines = 1;
     _status.textColor = UIColor.whiteColor;
     _status.font = [UIFont systemFontOfSize:11 weight:UIFontWeightMedium];
-    _status.text = @"สถานะ: พร้อมดาวน์โหลด";
+    _status.text = @"🔴 ตรวจไม่พบไฟล์เกม · เลือกดาวน์โหลดหรือนำเข้า ISO";
     [_downloadPanel addSubview:_status];
+
+    _downloadStatus = [[UILabel alloc] initWithFrame:CGRectZero];
+    _downloadStatus.numberOfLines = 1;
+    _downloadStatus.textColor = [UIColor colorWithWhite:0.92 alpha:1.0];
+    _downloadStatus.font = [UIFont monospacedDigitSystemFontOfSize:10 weight:UIFontWeightMedium];
+    _downloadStatus.text = @"พร้อมดาวน์โหลด";
+    _downloadStatus.adjustsFontSizeToFitWidth = YES;
+    _downloadStatus.minimumScaleFactor = 0.75;
+    [_downloadPanel addSubview:_downloadStatus];
 
     _downloadProgress = [[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleDefault];
     _downloadProgress.progressTintColor = [UIColor colorWithRed:0.05 green:0.62 blue:1 alpha:1];
@@ -1044,17 +1054,17 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
             if (expected > 0) {
                 double fraction = std::max(0.0, std::min(1.0, double(received) / double(expected)));
                 self->_downloadProgress.progress = (float)fraction;
-                self->_status.text = [NSString stringWithFormat:@"%.1f%%  ·  %.2f / %.2f GB",
+                self->_downloadStatus.text = [NSString stringWithFormat:@"กำลังดาวน์โหลด  %.1f%%  ·  %.2f / %.2f GB",
                     100.0 * fraction, double(received) / 1e9, double(expected) / 1e9];
             } else if ([note.userInfo[@"restored"] boolValue]) {
-                self->_status.text = @"กู้คืนรายการดาวน์โหลดแล้ว · กำลังตรวจสอบข้อมูล…";
+                self->_downloadStatus.text = @"กู้คืนรายการดาวน์โหลดแล้ว · กำลังตรวจสอบข้อมูล…";
             }
-            if (paused) self->_status.text = @"พักดาวน์โหลดแล้ว · สามารถกด ต่อ เพื่อดาวน์โหลดต่อ";
+            if (paused) self->_downloadStatus.text = @"พักดาวน์โหลดแล้ว · สามารถกด ต่อ เพื่อดาวน์โหลดต่อ";
         }];
     [NSNotificationCenter.defaultCenter addObserverForName:@"PESInstallProgressDidChange"
         object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             NSString *message = note.userInfo[@"text"];
-            if (message.length) self->_status.text = message;
+            if (message.length) self->_downloadStatus.text = message;
             double fraction = [note.userInfo[@"fraction"] doubleValue];
             if (fraction >= 0.0) self->_downloadProgress.progress = (float)fraction;
             else self->_downloadProgress.progress = 0.0f;
@@ -1186,6 +1196,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     const CGFloat actionY = statusY + statusH + 5.0 * scale;
     _status.frame = CGRectMake(pad, statusY, innerW, statusH);
     _status.numberOfLines = 1;
+    _downloadStatus.frame = CGRectMake(pad, controlsY - 34.0 * scale, innerW, 17.0 * scale);
 
     const CGFloat actionH = (compact ? 34.0 : 42.0) * scale;
     const CGFloat actionGap = 7.0 * scale;
