@@ -39,7 +39,7 @@ jobs:
           echo "Building ref: $GITHUB_REF"
           echo "Building commit: $GITHUB_SHA"
           case "$GITHUB_REF" in
-            refs/heads/feature/ios-launcher-ui|refs/heads/feature/ios-launcher-settings)
+            refs/heads/feature/ios-launcher-ui|refs/heads/feature/ios-launcher-settings|refs/heads/fix/ios-disable-live-activity-extension)
               ;;
             *)
               echo "::error::Run this workflow from feature/ios-launcher-ui or feature/ios-launcher-settings."
