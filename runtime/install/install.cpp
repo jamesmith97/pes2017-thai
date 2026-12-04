@@ -345,10 +345,26 @@ namespace
 
         setPhase("กำลังตรวจสอบไฟล์เดิมเพื่อหลีกเลี่ยงการคัดลอกซ้ำ");
         const auto scanStarted = std::chrono::steady_clock::now();
+        uint64_t scanTotal = 0;
+        for (const auto* file : files)
+        {
+            if (file->size <= std::numeric_limits<uint64_t>::max() - scanTotal)
+                scanTotal += file->size;
+        }
+        {
+            std::lock_guard lock(progress.lock);
+            progress.done = 0;
+            progress.total = scanTotal;
+            progress.file = "กำลังเริ่มตรวจสอบไฟล์เดิม";
+        }
         uint64_t needed = 0;
         std::vector<const install::Source::File*> copy;
         for (const auto* file : files)
         {
+            {
+                std::lock_guard lock(progress.lock);
+                progress.file = "ตรวจสอบไฟล์เดิม: " + file->name;
+            }
             const fs::path relative = install::FromUtf8(file->name);
             const fs::path to = (folder / relative).lexically_normal();
             const fs::path within = to.lexically_relative(folder.lexically_normal());
@@ -373,6 +389,10 @@ namespace
                     {
                         match = false;
                         break;
+                    }
+                    {
+                        std::lock_guard lock(progress.lock);
+                        progress.done += checkLen;
                     }
                 }
                 if (match) continue;
