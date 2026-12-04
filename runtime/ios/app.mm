@@ -130,8 +130,19 @@ namespace
                           100.0 * double(done) / double(total), file ? file : "");
         else
             std::snprintf(text, sizeof text, "⏳ %s", file && file[0] ? file : "กำลังเตรียมการติดตั้ง");
-        std::lock_guard lock(g_installLock);
-        g_installText = text;
+        {
+            std::lock_guard lock(g_installLock);
+            g_installText = text;
+        }
+        // InstallFrom runs on a worker thread. Publish each callback on the
+        // main queue so the launcher can update its visible status/progress bar.
+        const double fraction = total
+            ? std::max(0.0, std::min(1.0, double(done) / double(total))) : -1.0;
+        NSString *message = [NSString stringWithUTF8String:text] ?: @"กำลังติดตั้งไฟล์ ISO…";
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [NSNotificationCenter.defaultCenter postNotificationName:@"PESInstallProgressDidChange"
+                object:nil userInfo:@{@"text": message, @"fraction": @(fraction)}];
+        });
     }
 
     // Prefer the explicitly selected image, then the newest launcher download.
@@ -1040,6 +1051,18 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
             }
             if (paused) self->_status.text = @"พักดาวน์โหลดแล้ว · สามารถกด ต่อ เพื่อดาวน์โหลดต่อ";
         }];
+    [NSNotificationCenter.defaultCenter addObserverForName:@"PESInstallProgressDidChange"
+        object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            NSString *message = note.userInfo[@"text"];
+            if (message.length) self->_status.text = message;
+            double fraction = [note.userInfo[@"fraction"] doubleValue];
+            if (fraction >= 0.0) self->_downloadProgress.progress = (float)fraction;
+            else self->_downloadProgress.progress = 0.0f;
+            self->_downloadMainButton.enabled = NO;
+            self->_downloadURLButton.enabled = NO;
+            self->_downloadBackupButton.enabled = NO;
+        }];
+
     // Replay the manager snapshot in case background-task enumeration finished
     // before this view controller registered its observer.
     [_downloadManager publishCurrentState];
@@ -1177,6 +1200,16 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _downloadBackupButton.titleLabel.font = [UIFont systemFontOfSize:MAX(8.0, 12.0 * scale)
                                                                weight:UIFontWeightSemibold];
     _downloadProgress.frame = CGRectMake(pad, controlsY - 13.0 * scale, innerW, 7.0 * scale);
+
+    // Keep the three download controls as the topmost hit targets in their row.
+    // This avoids decorative/status subviews intercepting taps after relayout.
+    for (UIButton *button in @[_downloadMainButton, _downloadURLButton, _downloadBackupButton]) {
+        button.userInteractionEnabled = YES;
+        button.exclusiveTouch = YES;
+        if (!g_installing.load() && !_downloadManager.isRunning && !_downloadManager.isPaused)
+            button.enabled = YES;
+        [_downloadPanel bringSubviewToFront:button];
+    }
 
     _chooseISO.frame = CGRectZero;
     _modsButton.frame = CGRectZero;
