@@ -994,8 +994,18 @@ void apu::xma::Report()
     if (!g_ready) return;
     uint64_t frames = 0;
     uint32_t used = 0;
-    for (auto& c : g_contexts) { frames += c.framesDecoded; if (c.kicks) used++; }
+    for (auto& c : g_contexts)
+    {
+        std::lock_guard<std::mutex> guard(c.lock);
+        frames += c.framesDecoded;
+        if (c.kicks) used++;
+    }
+    uint32_t peak = 0;
+    {
+        std::lock_guard<std::mutex> guard(g_allocation);
+        peak = g_peakAllocated;
+    }
     LOGI("xma: %u kicks, %u locks, %u clears, %u lock-all stores; %llu frames decoded on %u contexts (peak %u allocated); %u errors",
          g_kicks.load(), g_locks.load(), g_clears.load(), g_lockAllStores.load(),
-         (unsigned long long)frames, used, g_peakAllocated, g_errors.load());
+         (unsigned long long)frames, used, peak, g_errors.load());
 }
