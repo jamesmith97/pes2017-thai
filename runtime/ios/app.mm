@@ -1418,7 +1418,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         self->_resumeButton.enabled = NO;
         self->_cancelButton.enabled = NO;
         self->_downloadProgress.progress = 1.0;
-        self->_status.text = [NSString stringWithFormat:@"ดาวน์โหลดเสร็จแล้ว · SHA-256 %@ · กำลังตรวจสอบและติดตั้ง…", sha256];
+        self->_status.text = @"ดาวน์โหลดเสร็จแล้ว · กำลังตรวจสอบและติดตั้ง…";
         g_installFailed.store(false);
         g_installing.store(true);
         const std::string image = fileURL.path.UTF8String ?: "";
