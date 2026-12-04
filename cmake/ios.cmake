@@ -17,16 +17,21 @@ if(NOT PES17_VULKAN_INCLUDE)
 endif()
 target_include_directories(pes17 PRIVATE "${PES17_VULKAN_INCLUDE}")
 
-set(PES_LIVE_ACTIVITY_FRAMEWORK_DIR "" CACHE PATH "Directory containing PESLiveActivity.framework")
-if(NOT EXISTS "${PES_LIVE_ACTIVITY_FRAMEWORK_DIR}/PESLiveActivity.framework/Headers/PESLiveActivity-Swift.h")
-    message(FATAL_ERROR "iOS: PESLiveActivity.framework must be built before configuring the app")
+# Live Activities require a separately signed WidgetKit extension. Keep them
+# opt-in: the baseline IPA deliberately ships without PlugIns so it can be
+# installed with a single app provisioning profile.
+option(PES17_IOS_LIVE_ACTIVITY "Build with the optional Live Activity framework" OFF)
+if(PES17_IOS_LIVE_ACTIVITY)
+    set(PES_LIVE_ACTIVITY_FRAMEWORK_DIR "" CACHE PATH "Directory containing PESLiveActivity.framework")
+    if(NOT EXISTS "${PES_LIVE_ACTIVITY_FRAMEWORK_DIR}/PESLiveActivity.framework/Headers/PESLiveActivity-Swift.h")
+        message(FATAL_ERROR "iOS: PESLiveActivity.framework must be built before enabling Live Activities")
+    endif()
+    target_compile_definitions(pes17 PRIVATE PES17_IOS_LIVE_ACTIVITY=1)
+    target_include_directories(pes17 PRIVATE
+        "${PES_LIVE_ACTIVITY_FRAMEWORK_DIR}"
+        "${PES_LIVE_ACTIVITY_FRAMEWORK_DIR}/PESLiveActivity.framework/Headers")
+    target_link_options(pes17 PRIVATE "-F${PES_LIVE_ACTIVITY_FRAMEWORK_DIR}")
 endif()
-# The Objective-C++ import uses <PESLiveActivity/PESLiveActivity-Swift.h>,
-# so the include root must be the directory containing the .framework bundle.
-target_include_directories(pes17 PRIVATE
-    "${PES_LIVE_ACTIVITY_FRAMEWORK_DIR}"
-    "${PES_LIVE_ACTIVITY_FRAMEWORK_DIR}/PESLiveActivity.framework/Headers")
-target_link_options(pes17 PRIVATE "-F${PES_LIVE_ACTIVITY_FRAMEWORK_DIR}")
 
 # The same function-pointer loader as on Android (runtime/gpu/vulkan/loader.h).
 file(GLOB PES17_VULKAN_SOURCES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/runtime/gpu/vulkan/*.cpp")
@@ -41,7 +46,7 @@ set_source_files_properties(${PES17_IOS_OBJC} PROPERTIES COMPILE_OPTIONS "-fobjc
 target_link_libraries(pes17 PRIVATE
     "-framework UIKit" "-framework Foundation" "-framework QuartzCore" "-framework Metal"
     "-framework GameController" "-framework UserNotifications" "-framework WebKit"
-    "-framework PESLiveActivity" "-framework AVFoundation" "-framework AudioToolbox"
+    "-framework AVFoundation" "-framework AudioToolbox"
     "-framework CoreAudio" "-framework CoreGraphics"
     # FFmpeg's decode.c (the XMA decoder's host, third_party/ffmpeg-xenia) calls
     # iconv for subtitle text; Android's libc has it built in, iOS has libiconv.
