@@ -107,6 +107,21 @@ namespace
     std::mutex g_installLock;
     std::string g_installText;
 
+    bool RemoveInstalledDiscImage(const std::string& image)
+    {
+        if (image.empty()) return false;
+        NSString* path = [NSString stringWithUTF8String:image.c_str()];
+        NSError* error = nil;
+        if (![NSFileManager.defaultManager removeItemAtPath:path error:&error])
+        {
+            LOGW("ios: install succeeded but source ISO cleanup failed: %s (%s)",
+                 image.c_str(), error.localizedDescription.UTF8String ?: "unknown error");
+            return false;
+        }
+        LOGI("ios: installed successfully; source ISO removed: %s", image.c_str());
+        return true;
+    }
+
     void InstallReport(const char* file, uint64_t done, uint64_t total, void*)
     {
         char text[512];
@@ -707,6 +722,76 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 }
 @end
 
+// Compact in-game telemetry. iOS exposes a thermal pressure state, not the
+// device's physical CPU/GPU temperature in degrees; graph the supported state.
+@interface PESThermalHUD : UIView
+@property(nonatomic, strong) UILabel *readout;
+@property(nonatomic, strong) NSMutableArray<NSNumber *> *thermalSamples;
+- (void)updateFPS:(double)fps thermalState:(NSProcessInfoThermalState)state;
+@end
+
+@implementation PESThermalHUD
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (!self) return nil;
+    self.backgroundColor = [UIColor colorWithWhite:0.02 alpha:0.78];
+    self.layer.cornerRadius = 8.0;
+    self.layer.borderWidth = 1.0;
+    self.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.22].CGColor;
+    self.clipsToBounds = YES;
+    self.thermalSamples = [NSMutableArray array];
+    self.readout = [[UILabel alloc] initWithFrame:CGRectZero];
+    self.readout.font = [UIFont monospacedDigitSystemFontOfSize:10 weight:UIFontWeightBold];
+    self.readout.textColor = UIColor.whiteColor;
+    self.readout.textAlignment = NSTextAlignmentLeft;
+    [self addSubview:self.readout];
+    return self;
+}
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    self.readout.frame = CGRectMake(7, 3, CGRectGetWidth(self.bounds)-14, 16);
+}
+- (void)updateFPS:(double)fps thermalState:(NSProcessInfoThermalState)state {
+    NSString *label = @"NORMAL";
+    double value = 0.0;
+    UIColor *color = [UIColor colorWithRed:0.30 green:0.95 blue:0.58 alpha:1];
+    switch (state) {
+        case NSProcessInfoThermalStateFair: label = @"FAIR"; value = 1.0; color = UIColor.systemYellowColor; break;
+        case NSProcessInfoThermalStateSerious: label = @"SERIOUS"; value = 2.0; color = UIColor.systemOrangeColor; break;
+        case NSProcessInfoThermalStateCritical: label = @"CRITICAL"; value = 3.0; color = UIColor.systemRedColor; break;
+        case NSProcessInfoThermalStateNominal: default: break;
+    }
+    self.readout.text = [NSString stringWithFormat:@"%.0f FPS  ·  THERMAL %@", fps, label];
+    self.readout.textColor = color;
+    [self.thermalSamples addObject:@(value)];
+    if (self.thermalSamples.count > 36) [self.thermalSamples removeObjectAtIndex:0];
+    [self setNeedsDisplay];
+}
+- (void)drawRect:(CGRect)rect {
+    [super drawRect:rect];
+    CGRect area = CGRectMake(7, 23, MAX(1, CGRectGetWidth(self.bounds)-14), MAX(1, CGRectGetHeight(self.bounds)-29));
+    CGContextRef ctx = UIGraphicsGetCurrentContext();
+    CGContextSetStrokeColorWithColor(ctx, [UIColor colorWithWhite:1 alpha:0.16].CGColor);
+    CGContextSetLineWidth(ctx, 0.5);
+    for (int i=1; i<4; ++i) {
+        CGFloat y = CGRectGetMinY(area) + CGRectGetHeight(area) * i / 4.0;
+        CGContextMoveToPoint(ctx, CGRectGetMinX(area), y);
+        CGContextAddLineToPoint(ctx, CGRectGetMaxX(area), y);
+    }
+    CGContextStrokePath(ctx);
+    if (self.thermalSamples.count < 2) return;
+    UIBezierPath *line = [UIBezierPath bezierPath];
+    line.lineWidth = 1.8;
+    for (NSUInteger i=0; i<self.thermalSamples.count; ++i) {
+        CGFloat x = CGRectGetMinX(area) + CGRectGetWidth(area) * i / 35.0;
+        CGFloat y = CGRectGetMaxY(area) - CGRectGetHeight(area) * self.thermalSamples[i].doubleValue / 3.0;
+        if (i == 0) [line moveToPoint:CGPointMake(x,y)]; else [line addLineToPoint:CGPointMake(x,y)];
+    }
+    [UIColor systemTealColor].setStroke;
+    [line stroke];
+}
+@end
+
 // ---- the screen -----------------------------------------------------------------
 @interface PESViewController : UIViewController <UIDocumentPickerDelegate>
 - (void)showLauncherSettingsCategory:(NSString*)category;
@@ -727,7 +812,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     PESGameView* _game;
     PESTouchControls* _touch;
     UILabel* _status;
-    UILabel* _fps;          // Settings > Show frame rate
+    UILabel* _fps;          // Legacy FPS-only setting label
+    PESThermalHUD* _thermalHUD;
     double _fpsShown;
     CADisplayLink* _tick;
     NSTimer* _waitForFiles;
@@ -963,6 +1049,10 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         _fps.userInteractionEnabled = NO;
         [_game addSubview:_fps];
     }
+    _thermalHUD = [[PESThermalHUD alloc] initWithFrame:CGRectMake(0, 0, 194, 58)];
+    _thermalHUD.hidden = YES;
+    _thermalHUD.userInteractionEnabled = NO;
+    [_game addSubview:_thermalHUD];
 }
 
 - (void)viewDidLayoutSubviews
@@ -993,6 +1083,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _fps.frame = CGRectMake([NSUserDefaults.standardUserDefaults boolForKey:@"fps_top_right"]
                             ? w - safe.right - 82.0 * scale : safe.left + 8.0 * scale,
                             edgeTop, 74.0 * scale, 22.0 * scale);
+    _thermalHUD.frame = CGRectMake(safe.left + 8.0 * scale, edgeTop + 2.0 * scale,
+                                   194.0 * scale, 58.0 * scale);
 
     _brand.font = [UIFont systemFontOfSize:MIN(52.0, MAX(27.0, 38.0 * scale))
                                     weight:UIFontWeightBlack];
@@ -1314,7 +1406,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
             const bool ok = install::InstallFrom(image, errorText, &InstallReport, nullptr);
             if (ok) {
                 LOGI("ios: downloaded ISO passed installer validation");
-                std::remove(image.c_str());
+                RemoveInstalledDiscImage(image);
             } else {
                 std::lock_guard lock(g_installLock);
                 g_installText = std::string("ติดตั้งจากไฟล์ดาวน์โหลดไม่สำเร็จ: ") + errorText;
@@ -1888,10 +1980,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
             const bool ok = install::InstallFrom(image, error, &InstallReport, nullptr);
             // Remove the imported ISO only after the installer reports success.
             if (ok) {
-                if (std::remove(image.c_str()) == 0)
-                    LOGI("ios: installed successfully; source ISO removed");
-                else
-                    LOGW("ios: install succeeded but source ISO could not be removed");
+                RemoveInstalledDiscImage(image);
                 g_selectedDiscImage.clear();
             }
             else
@@ -1929,15 +2018,22 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 - (void)tick
 {
     [self pollControllers];
-    if (_fps) _fps.hidden = !g_started.load();
-    if (_fps && g_started.load() && CACurrentMediaTime() - _fpsShown > 0.5)
+    if (_fps) _fps.hidden = YES; // FPS is now shown in the combined telemetry HUD.
+    if (_thermalHUD) _thermalHUD.hidden = !g_started.load();
+    if (_thermalHUD && g_started.load() && CACurrentMediaTime() - _fpsShown > 0.5)
     {
         _fpsShown = CACurrentMediaTime();
+        const android::Stats stats = android::GetStats();
+        [_thermalHUD updateFPS:stats.fps thermalState:NSProcessInfo.processInfo.thermalState];
+        [_game bringSubviewToFront:_thermalHUD];
+    }
+    if (false)
+    {
         const android::Stats stats = android::GetStats();
         _fps.text = [NSString stringWithFormat:@"%.0f fps", stats.fps];
         if (!_launcher.hidden) [_game bringSubviewToFront:_launcher];
         if (!_status.hidden) [_game bringSubviewToFront:_status];
-        [_game bringSubviewToFront:_fps];
+        // The combined HUD above owns the top-left telemetry surface.
     }
     if (_statusGone) return;
     const std::string status = android::Status();
