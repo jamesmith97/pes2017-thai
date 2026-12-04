@@ -42,7 +42,7 @@ jobs:
             refs/heads/feature/ios-launcher-ui|refs/heads/feature/ios-launcher-settings|refs/heads/fix/ios-disable-live-activity-extension)
               ;;
             *)
-              echo "::error::Run this workflow from feature/ios-launcher-ui or feature/ios-launcher-settings."
+              echo "::error::Run this workflow from feature/ios-launcher-ui, feature/ios-launcher-settings, or fix/ios-disable-live-activity-extension."
               exit 1
               ;;
           esac
