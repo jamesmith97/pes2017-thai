@@ -696,8 +696,6 @@ namespace
                 const uint32_t loopEnd = std::max(kBitsPerPacketHeader, data->loop_end);
                 isLoopEndFrame = data->input_buffer_read_offset == loopEnd;
             }
-            UpdateLoopStatus(data);
-
             if (!data->output_buffer_block_count)
             {
                 XMAERR("context %u: an output ring of zero blocks", id);
@@ -779,6 +777,7 @@ namespace
             xmaFrame_.fill(0);
             const uint32_t paddingStart = uint32_t(uint8_t(stream.Copy(xmaFrame_.data() + 1, info.currentFrameSize)));
             PreparePacket(info.currentFrameSize, paddingStart);
+            rawFrame_.fill(0);
             if (PrepareDecoder(int(data->sample_rate), bool(data->is_stereo)) && DecodePacket())
             {
                 framesDecoded++;
@@ -791,6 +790,23 @@ namespace
                     if (skip < remainingSubframes_) remainingSubframes_ = uint8_t(remainingSubframes_ - skip);
                     loopStartSkipPending_ = false;
                 }
+                // XMA output_buffer_padding is also used as a decode-position
+                // skip. Discard the leading subframes before exposing PCM.
+                if (data->output_buffer_padding)
+                {
+                    const uint8_t skip = uint8_t(data->output_buffer_padding << data->is_stereo);
+                    if (skip < remainingSubframes_)
+                        remainingSubframes_ = uint8_t(remainingSubframes_ - skip);
+                    data->output_buffer_padding = 0;
+                }
+            }
+
+            // Decode the loop-end frame first, then jump back to loop_start.
+            // Updating the offset before decoding skips the final loop frame.
+            if (isLoopEndFrame)
+            {
+                UpdateLoopStatus(data);
+                return;
             }
 
             if (!info.IsLastFrameInPacket())
