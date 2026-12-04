@@ -1,7 +1,6 @@
 #import "download.h"
 #include "network_safety.h"
 #import "../install/crypto.h"
-#import <UserNotifications/UserNotifications.h>
 #if defined(PES17_IOS_LIVE_ACTIVITY)
 #import "PESLiveActivity-Swift.h"
 #endif
@@ -72,7 +71,7 @@ static NSURL *PESResumeDataURL(void) {
     return [directory URLByAppendingPathComponent:@"download.resume"];
 }
 
-@interface PESDownloadManager () <NSURLSessionDownloadDelegate, NSURLSessionTaskDelegate, UNUserNotificationCenterDelegate>
+@interface PESDownloadManager () <NSURLSessionDownloadDelegate, NSURLSessionTaskDelegate>
 @property(nonatomic, strong) NSURLSession *session;
 @property(nonatomic, strong) NSURLSessionDownloadTask *task;
 @property(nonatomic, copy) PESDownloadProgress progressBlock;
@@ -91,9 +90,6 @@ static NSURL *PESResumeDataURL(void) {
 @property(nonatomic, strong) NSMutableSet<NSString *> *visitedRedirectURLs;
 @property(nonatomic, copy) NSDictionary<NSString *, NSString *> *requestHeaders;
 @property(nonatomic, copy) NSString *initialRequestHost;
-@property(nonatomic) CFAbsoluteTime lastNotificationUpdate;
-@property(nonatomic) NSInteger lastNotificationPercent;
-@property(nonatomic) BOOL notificationsAuthorized;
 @end
 
 @implementation PESDownloadManager
@@ -112,119 +108,25 @@ static NSURL *PESResumeDataURL(void) {
     self.downloadIdentifier = [NSUserDefaults.standardUserDefaults stringForKey:PESDownloadIdentifierDefaultsKey];
     self.redirectCount = [[NSUserDefaults.standardUserDefaults objectForKey:PESRedirectCountKey(self.downloadIdentifier)] unsignedIntegerValue];
     self.visitedRedirectURLs = [NSMutableSet setWithArray:[NSUserDefaults.standardUserDefaults stringArrayForKey:PESRedirectURLsKey(self.downloadIdentifier)] ?: @[]];
-    // Foreground notifications are suppressed by iOS unless the app provides
-    // a willPresent delegate. Keep the same status banners visible while the
-    // launcher is open as they are when it is backgrounded.
-    UNUserNotificationCenter *notificationCenter = UNUserNotificationCenter.currentNotificationCenter;
-    notificationCenter.delegate = self;
-    // Restore the permission state without showing a prompt at app launch.
-    // This allows notifications to resume for a background download restored
-    // by NSURLSession after iOS relaunches the app.
-    [notificationCenter getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *settings) {
-        BOOL allowed = settings.authorizationStatus == UNAuthorizationStatusAuthorized ||
-                       settings.authorizationStatus == UNAuthorizationStatusProvisional;
-        dispatch_async(dispatch_get_main_queue(), ^{
-            self.notificationsAuthorized = allowed;
-        });
-    }];
+    // No system notifications or permission prompts; background URLSession handles transfer continuity.
     [self createBackgroundSession];
     return self;
 }
 
-- (void)userNotificationCenter:(UNUserNotificationCenter*)center
-       willPresentNotification:(UNNotification*)notification
-         withCompletionHandler:(void (^)(UNNotificationPresentationOptions options))completionHandler
-{
-    if (@available(iOS 14.0, *)) {
-        completionHandler(UNNotificationPresentationOptionBanner | UNNotificationPresentationOptionList |
-                          UNNotificationPresentationOptionSound);
-    } else {
-        completionHandler(UNNotificationPresentationOptionAlert | UNNotificationPresentationOptionSound);
-    }
+    [self createBackgroundSession];
+    return self;
 }
 
 - (void)postDownloadNotificationWithTitle:(NSString *)title body:(NSString *)body ongoing:(BOOL)ongoing {
-    // Permission is resolved asynchronously; never enqueue a system notice
-    // until iOS has confirmed that notifications are available.
-    if (!self.notificationsAuthorized) return;
-    UNMutableNotificationContent *content = [UNMutableNotificationContent new];
-    content.title = title;
-    content.body = body;
-    content.sound = ongoing ? nil : UNNotificationSound.defaultSound;
-    if (@available(iOS 15.0, *)) {
-        content.interruptionLevel = ongoing ? UNNotificationInterruptionLevelActive : UNNotificationInterruptionLevelTimeSensitive;
-    }
-    UNNotificationRequest *request = [UNNotificationRequest requestWithIdentifier:@"com.jpc.pes2017.download.status"
-        content:content trigger:nil];
-    [UNUserNotificationCenter.currentNotificationCenter addNotificationRequest:request withCompletionHandler:^(NSError *error) {
-        if (error) NSLog(@"PES download notification error: %@", error);
-    }];
+    // Intentionally disabled: download status is shown only inside the app.
 }
 
 - (void)requestDownloadNotificationPermissionWithCompletion:(void (^)(BOOL authorized))completion {
-    UNUserNotificationCenter *center = UNUserNotificationCenter.currentNotificationCenter;
-    [center getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *settings) {
-        BOOL allowed = settings.authorizationStatus == UNAuthorizationStatusAuthorized ||
-                       settings.authorizationStatus == UNAuthorizationStatusProvisional;
-        if (allowed) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                self.notificationsAuthorized = YES;
-                if (completion) completion(YES);
-            });
-            return;
-        }
-
-        if (settings.authorizationStatus == UNAuthorizationStatusNotDetermined) {
-            [center requestAuthorizationWithOptions:(UNAuthorizationOptionAlert |
-                                                      UNAuthorizationOptionSound |
-                                                      UNAuthorizationOptionBadge)
-                completionHandler:^(BOOL granted, NSError *error) {
-                    if (error) NSLog(@"PES notification permission error: %@", error);
-                    dispatch_async(dispatch_get_main_queue(), ^{
-                        self.notificationsAuthorized = granted;
-                        if (!granted) {
-                            NSLog(@"PES notifications denied; download continues with in-app progress only");
-                        }
-                        if (completion) completion(granted);
-                    });
-                }];
-            return;
-        }
-
-        // Denied/restricted: do not prompt repeatedly. Downloading remains
-        // available; only system notifications stay disabled until Settings changes.
-        dispatch_async(dispatch_get_main_queue(), ^{
-            self.notificationsAuthorized = NO;
-            NSLog(@"PES notifications unavailable (authorization status: %ld); download continues",
-                  (long)settings.authorizationStatus);
-            if (completion) completion(NO);
-        });
-    }];
+    if (completion) completion(NO);
 }
 
 - (void)updateDownloadNotificationForBytes:(int64_t)received expected:(int64_t)expected force:(BOOL)force {
-    received = MAX((int64_t)0, received);
-    expected = MAX((int64_t)0, expected);
-    CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
-    double receivedMB = (double)received / (1024.0 * 1024.0);
-    NSString *body = nil;
-    if (expected > 0) {
-        NSInteger percent = (NSInteger)MIN(100, MAX(0, (received * 100) / expected));
-        if (!force && percent != 100 && percent - self.lastNotificationPercent < 5 &&
-            now - self.lastNotificationUpdate < 10.0) return;
-        self.lastNotificationPercent = percent;
-        double expectedMB = (double)expected / (1024.0 * 1024.0);
-        body = [NSString stringWithFormat:@"ดาวน์โหลดแล้ว %ld%% (%.0f / %.0f MB)",
-                (long)percent, receivedMB, expectedMB];
-    } else {
-        // Some hosts use chunked transfer and omit Content-Length. Keep the
-        // notification useful without inventing a percentage or showing -1 B.
-        if (!force && now - self.lastNotificationUpdate < 10.0) return;
-        self.lastNotificationPercent = -1;
-        body = [NSString stringWithFormat:@"ดาวน์โหลดแล้ว %.0f MB", receivedMB];
-    }
-    self.lastNotificationUpdate = now;
-    [self postDownloadNotificationWithTitle:@"กำลังดาวน์โหลด PES 2017" body:body ongoing:YES];
+    // Intentionally disabled: no external notifications.
 }
 
 - (void)createBackgroundSession {
@@ -413,8 +315,6 @@ static NSURL *PESResumeDataURL(void) {
     [NSUserDefaults.standardUserDefaults setObject:self.visitedRedirectURLs.allObjects forKey:PESRedirectURLsKey(self.downloadIdentifier)];
     self.progressBlock = progress;
     self.completionBlock = completion;
-    self.lastNotificationUpdate = 0;
-    self.lastNotificationPercent = -1;
     [self requestDownloadNotificationPermissionWithCompletion:^(BOOL authorized) {
         if (generation != self.generation) return;
         // iOS permission is resolved before transfer startup. A denial only
@@ -450,11 +350,6 @@ static NSURL *PESResumeDataURL(void) {
                 self.paused = NO;
                 PESStartDownloadLiveActivity(url.lastPathComponent.length ? url.lastPathComponent : @"PES2017.iso");
                 [self.task resume];
-                if (authorized) {
-                    [self postDownloadNotificationWithTitle:@"กำลังดาวน์โหลด PES 2017"
-                        body:@"เริ่มดาวน์โหลดไฟล์เกมแล้ว คุณสามารถสลับไปใช้แอปอื่นได้"
-                        ongoing:YES];
-                }
             });
         });
     }];
@@ -468,7 +363,6 @@ static NSURL *PESResumeDataURL(void) {
     self.paused = YES;
     NSString *activityName = task.originalRequest.URL.lastPathComponent ?: @"PES2017.iso";
     PESUpdateDownloadLiveActivity(activityName, task.countOfBytesReceived, task.countOfBytesExpectedToReceive, YES);
-    [self postDownloadNotificationWithTitle:@"พักการดาวน์โหลด PES 2017" body:@"การดาวน์โหลดถูกพักไว้ สามารถกลับมาโหลดต่อในแอปได้" ongoing:YES];
     [self ignoreDownloadTask:task];
     [task cancelByProducingResumeData:^(NSData *resumeData) {
         // NSURLSession may invoke this completion on a private queue. Serialize
@@ -506,7 +400,6 @@ static NSURL *PESResumeDataURL(void) {
         self.paused = NO;
         NSString *activityName = self.task.originalRequest.URL.lastPathComponent ?: @"PES2017.iso";
         PESUpdateDownloadLiveActivity(activityName, self.task.countOfBytesReceived, self.task.countOfBytesExpectedToReceive, NO);
-        [self postDownloadNotificationWithTitle:@"กำลังดาวน์โหลด PES 2017" body:@"กลับมาดาวน์โหลดต่อแล้ว" ongoing:YES];
         [self.task resume];
         [NSNotificationCenter.defaultCenter postNotificationName:PESDownloadStateDidChangeNotification
             object:self userInfo:@{@"paused": @NO, @"running": @YES}];
@@ -521,7 +414,6 @@ static NSURL *PESResumeDataURL(void) {
     }
     self.running = YES;
     self.paused = NO;
-    [self postDownloadNotificationWithTitle:@"กำลังดาวน์โหลด PES 2017" body:@"กลับมาดาวน์โหลดต่อแล้ว" ongoing:YES];
     self.task = [self.session downloadTaskWithResumeData:resumeData];
     PESUpdateDownloadLiveActivity(@"PES2017.iso", 0, 0, NO);
     self.task.taskDescription = PESDownloadTaskTag(self.downloadIdentifier);
@@ -537,7 +429,6 @@ static NSURL *PESResumeDataURL(void) {
     if (cancelledTask || self.paused) {
         PESEndDownloadLiveActivity(cancelledTask.originalRequest.URL.lastPathComponent ?: @"PES2017.iso", NO);
     }
-    if (cancelledTask || self.paused) [self postDownloadNotificationWithTitle:@"ยกเลิกการดาวน์โหลด PES 2017" body:@"ยกเลิกการดาวน์โหลดแล้ว" ongoing:NO];
     [self ignoreDownloadTask:cancelledTask];
     [cancelledTask cancel];
     self.task = nil;
@@ -860,9 +751,7 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLReques
 
     PESEndDownloadLiveActivity(url.lastPathComponent ?: @"PES2017.iso", url != nil);
     if (url) {
-        [self postDownloadNotificationWithTitle:@"ดาวน์โหลด PES 2017 เสร็จแล้ว" body:@"ไฟล์เกมดาวน์โหลดและตรวจสอบเรียบร้อย พร้อมติดตั้ง" ongoing:NO];
     } else if (error) {
-        [self postDownloadNotificationWithTitle:@"ดาวน์โหลด PES 2017 ไม่สำเร็จ" body:error.localizedDescription ?: @"เกิดข้อผิดพลาดระหว่างดาวน์โหลด" ongoing:NO];
     }
     PESDownloadCompletion completion = self.completionBlock;
     self.completionBlock = nil;
