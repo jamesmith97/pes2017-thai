@@ -113,18 +113,6 @@ static NSURL *PESResumeDataURL(void) {
     return self;
 }
 
-- (void)postDownloadNotificationWithTitle:(NSString *)title body:(NSString *)body ongoing:(BOOL)ongoing {
-    // Intentionally disabled: download status is shown only inside the app.
-}
-
-- (void)requestDownloadNotificationPermissionWithCompletion:(void (^)(BOOL authorized))completion {
-    if (completion) completion(NO);
-}
-
-- (void)updateDownloadNotificationForBytes:(int64_t)received expected:(int64_t)expected force:(BOOL)force {
-    // Intentionally disabled: no external notifications.
-}
-
 - (void)createBackgroundSession {
     if (self.session) return;
     NSURLSessionConfiguration *configuration =
