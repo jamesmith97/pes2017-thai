@@ -1072,8 +1072,16 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
             NSString *message = note.userInfo[@"text"];
             if (message.length) self->_downloadStatus.text = message;
             double fraction = [note.userInfo[@"fraction"] doubleValue];
-            if (fraction >= 0.0) self->_downloadProgress.progress = (float)fraction;
-            else self->_downloadProgress.progress = 0.0f;
+            if (fraction >= 0.0) {
+                self->_downloadProgress.progress = (float)fraction;
+                self->_downloadStatus.text = [NSString stringWithFormat:@"กำลังติดตั้ง ISO  %.1f%%  ·  %@",
+                    100.0 * fraction, message ?: @"กำลังคัดลอกไฟล์เกม"];
+            } else {
+                self->_downloadProgress.progress = 0.0f;
+                self->_downloadStatus.text = message.length ? message : @"กำลังเตรียมติดตั้ง ISO…";
+            }
+            self->_downloadStatus.hidden = NO;
+            [self->_downloadPanel bringSubviewToFront:self->_downloadStatus];
             self->_downloadMainButton.enabled = NO;
             self->_downloadURLButton.enabled = NO;
             self->_downloadBackupButton.enabled = NO;
@@ -1479,8 +1487,10 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         self->_pauseButton.enabled = NO;
         self->_resumeButton.enabled = NO;
         self->_cancelButton.enabled = NO;
-        self->_downloadProgress.progress = 1.0;
-        self->_status.text = @"ดาวน์โหลดเสร็จแล้ว · กำลังตรวจสอบและติดตั้ง…";
+        self->_downloadProgress.progress = 0.0f;
+        self->_downloadStatus.hidden = NO;
+        self->_downloadStatus.text = @"ดาวน์โหลดเสร็จแล้ว · กำลังเตรียมติดตั้ง ISO…";
+        [self->_downloadPanel bringSubviewToFront:self->_downloadStatus];
         g_installFailed.store(false);
         g_installing.store(true);
         const std::string image = fileURL.path.UTF8String ?: "";
@@ -2018,9 +2028,9 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         // screen on cold launch when an ISO is present).
         _launcher.hidden = NO;
         _touch.hidden = YES;
-        _status.hidden = NO;
-        _status.text = [NSString stringWithUTF8String:g_installText.c_str()];
-        [_downloadPanel bringSubviewToFront:_status];
+        _downloadStatus.hidden = NO;
+        _downloadStatus.text = [NSString stringWithUTF8String:g_installText.c_str()];
+        [_downloadPanel bringSubviewToFront:_downloadStatus];
         LOGI("ios: launcher kept visible during ISO installation");
         return;
     }
@@ -2037,9 +2047,10 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         // Hiding _launcher here made startup appear completely black.
         _launcher.hidden = NO;
         _touch.hidden = YES;
-        _status.hidden = NO;
-        _status.text = ios::l10n::Tr(ios::l10n::msg::kInstalling);
-        [_downloadPanel bringSubviewToFront:_status];
+        _downloadProgress.progress = 0.0f;
+        _downloadStatus.hidden = NO;
+        _downloadStatus.text = @"กำลังเตรียมติดตั้งไฟล์ ISO…";
+        [_downloadPanel bringSubviewToFront:_downloadStatus];
         LOGI("ios: auto-install started; launcher remains visible");
         if (!_waitForFiles)
             _waitForFiles = [NSTimer scheduledTimerWithTimeInterval:0.5 target:self
@@ -2066,7 +2077,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
             g_installing.store(false);
             if (!ok) g_installFailed.store(true);
         }).detach();
-        _status.text = ios::l10n::Tr(ios::l10n::msg::kInstalling);
+        _downloadStatus.text = @"กำลังเตรียมติดตั้งไฟล์ ISO…";
         return;
     }
     _launcher.hidden = NO;
