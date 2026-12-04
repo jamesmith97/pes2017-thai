@@ -129,7 +129,7 @@ namespace
             std::snprintf(text, sizeof text, ios::l10n::T(ios::l10n::msg::kInstallingPercent),
                           100.0 * double(done) / double(total), file ? file : "");
         else
-            std::snprintf(text, sizeof text, ios::l10n::T(ios::l10n::msg::kInstallingFile), file ? file : "");
+            std::snprintf(text, sizeof text, "⏳ %s", file && file[0] ? file : "กำลังเตรียมการติดตั้ง");
         std::lock_guard lock(g_installLock);
         g_installText = text;
     }
