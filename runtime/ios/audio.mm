@@ -79,6 +79,8 @@ namespace
     std::atomic<bool> g_open{ false };
     std::atomic<bool> g_muted{ false };
     std::atomic<uint64_t> g_underruns{ 0 };
+    std::atomic<uint64_t> g_writes{ 0 };
+    std::atomic<uint64_t> g_droppedWrites{ 0 };
 
     OSStatus Render(void*, AudioUnitRenderActionFlags* flags, const AudioTimeStamp*, UInt32,
                     UInt32 frames, AudioBufferList* buffers)
@@ -191,7 +193,10 @@ void android::audio::Close()
     std::lock_guard lock(g_unitLock);
     g_open.store(false, std::memory_order_release);
     CloseLocked();
-    LOGI("audio: stopped after %llu underruns", (unsigned long long)g_underruns.load());
+    LOGI("audio: stopped; writes %llu, dropped writes %llu, underruns %llu",
+         (unsigned long long)g_writes.load(),
+         (unsigned long long)g_droppedWrites.load(),
+         (unsigned long long)g_underruns.load());
 }
 
 bool android::audio::IsOpen() { return g_open.load(std::memory_order_acquire); }
@@ -206,7 +211,8 @@ uint32_t android::audio::QueuedFrames()
 void android::audio::Write(const float* samples, uint32_t frames)
 {
     if (!samples || !frames || !IsOpen()) return;
-    if (g_ring.Free() < frames) return;
+    if (g_ring.Free() < frames) { g_droppedWrites.fetch_add(1, std::memory_order_relaxed); return; }
+    g_writes.fetch_add(1, std::memory_order_relaxed);
     constexpr float kCentre = 0.7071f, kSurround = 0.7071f, kLfe = 0.5f;
     static thread_local std::vector<float> stereo;
     stereo.resize(size_t(frames) * kOutChannels);
