@@ -27,6 +27,7 @@ static inline void PESEndDownloadLiveActivity(NSString *name, BOOL success) {
 #include <netdb.h>
 #include <algorithm>
 #include <cstdio>
+#include <fstream>
 
 static NSString * const PESDownloadErrorDomain = @"com.jpc.pes2017.download";
 NSNotificationName const PESDownloadStateDidChangeNotification = @"PESDownloadStateDidChangeNotification";
