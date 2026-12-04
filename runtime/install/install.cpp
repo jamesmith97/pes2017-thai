@@ -224,8 +224,20 @@ namespace
 
     bool Install(const fs::path& from, Progress& progress, std::string& error)
     {
+        auto setPhase = [&](const char* phase) {
+            std::lock_guard lock(progress.lock);
+            progress.file = phase;
+            progress.done = 0;
+            progress.total = 0;
+        };
+        setPhase("กำลังเปิดไฟล์เกมและเตรียมตัวติดตั้ง");
+        const auto installStarted = std::chrono::steady_clock::now();
+        LOGI("install: phase=open-source begin path=%s", Utf8(from).c_str());
         auto source = install::Source::Open(from, error);
         if (!source) return false;
+        LOGI("install: phase=open-source complete files=%zu elapsed_ms=%lld", source->Files().size(),
+             (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - installStarted).count());
+        setPhase("กำลังตรวจสอบไฟล์และความถูกต้องของเกม");
 
         // Validate relative paths before using them on the destination filesystem.
         // iOS is commonly case-insensitive: reject duplicate paths and file/directory
@@ -331,6 +343,8 @@ namespace
         fs::create_directories(folder, ec);
         if (ec) { error = "Cannot create " + Utf8(fs::absolute(folder)) + ": " + ec.message(); return false; }
 
+        setPhase("กำลังตรวจสอบไฟล์เดิมเพื่อหลีกเลี่ยงการคัดลอกซ้ำ");
+        const auto scanStarted = std::chrono::steady_clock::now();
         uint64_t needed = 0;
         std::vector<const install::Source::File*> copy;
         for (const auto* file : files)
@@ -373,8 +387,13 @@ namespace
         }
         {
             std::lock_guard lock(progress.lock);
+            progress.file = "กำลังเตรียมพื้นที่และรายการไฟล์ติดตั้ง";
+            progress.done = 0;
             progress.total = needed;
         }
+        LOGI("install: phase=preflight complete files_to_copy=%zu bytes=%llu elapsed_ms=%lld",
+             copy.size(), (unsigned long long)needed,
+             (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - scanStarted).count());
         // Keep a safety reserve for filesystem metadata, the install guard,
         // temporary files and iOS activity while copying large CPK archives.
         // A failed free-space query is not permission to proceed blindly.
@@ -409,6 +428,8 @@ namespace
             if (!guard) { error = "Cannot create install guard " + Utf8(installGuard); return false; }
         }
 
+        setPhase("กำลังติดตั้งไฟล์เกม");
+        LOGI("install: phase=copy begin files=%zu bytes=%llu", copy.size(), (unsigned long long)needed);
         std::vector<uint8_t> buffer(8 << 20);
         for (const auto* file : copy)
         {
@@ -497,6 +518,9 @@ namespace
         // and atomically renamed into place.
         fs::remove(installGuard, ec);
         if (ec) { error = "Cannot finalize installation: " + ec.message(); return false; }
+        LOGI("install: phase=complete elapsed_ms=%lld files=%zu bytes=%llu",
+             (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - installStarted).count(),
+             copy.size(), (unsigned long long)needed);
         return true;
     }
 
