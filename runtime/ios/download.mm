@@ -113,10 +113,6 @@ static NSURL *PESResumeDataURL(void) {
     return self;
 }
 
-    [self createBackgroundSession];
-    return self;
-}
-
 - (void)postDownloadNotificationWithTitle:(NSString *)title body:(NSString *)body ongoing:(BOOL)ongoing {
     // Intentionally disabled: download status is shown only inside the app.
 }
@@ -315,13 +311,10 @@ static NSURL *PESResumeDataURL(void) {
     [NSUserDefaults.standardUserDefaults setObject:self.visitedRedirectURLs.allObjects forKey:PESRedirectURLsKey(self.downloadIdentifier)];
     self.progressBlock = progress;
     self.completionBlock = completion;
-    [self requestDownloadNotificationPermissionWithCompletion:^(BOOL authorized) {
-        if (generation != self.generation) return;
-        // iOS permission is resolved before transfer startup. A denial only
-        // disables system notifications; it must never prevent the download.
-        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-            BOOL safe = [self isSafeHTTPSURL:url];
-            dispatch_async(dispatch_get_main_queue(), ^{
+    if (generation != self.generation) return;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        BOOL safe = [self isSafeHTTPSURL:url];
+        dispatch_async(dispatch_get_main_queue(), ^{
                 if (generation != self.generation) return;
                 if (!safe) {
                     [self finish:nil digest:nil error:[self error:1 text:@"ลิงก์ต้องเป็น HTTPS และต้องชี้ไปยัง IP สาธารณะเท่านั้น"]];
@@ -348,13 +341,12 @@ static NSURL *PESResumeDataURL(void) {
                 self.task = [self.session downloadTaskWithRequest:request];
                 self.task.taskDescription = PESDownloadTaskTag(self.downloadIdentifier);
                 self.paused = NO;
-                PESStartDownloadLiveActivity(url.lastPathComponent.length ? url.lastPathComponent : @"PES2017.iso");
-                [self.task resume];
-            });
-        });
-    }];
 
+                [self.task resume];
+        });
+    });
 }
+
 - (void)pause {
     NSURLSessionDownloadTask *task = self.task;
     if (!task || !self.running || self.paused) return;
@@ -362,7 +354,7 @@ static NSURL *PESResumeDataURL(void) {
     // cancellation callback cannot be mistaken for a user cancellation.
     self.paused = YES;
     NSString *activityName = task.originalRequest.URL.lastPathComponent ?: @"PES2017.iso";
-    PESUpdateDownloadLiveActivity(activityName, task.countOfBytesReceived, task.countOfBytesExpectedToReceive, YES);
+
     [self ignoreDownloadTask:task];
     [task cancelByProducingResumeData:^(NSData *resumeData) {
         // NSURLSession may invoke this completion on a private queue. Serialize
@@ -399,7 +391,7 @@ static NSURL *PESResumeDataURL(void) {
         self.running = YES;
         self.paused = NO;
         NSString *activityName = self.task.originalRequest.URL.lastPathComponent ?: @"PES2017.iso";
-        PESUpdateDownloadLiveActivity(activityName, self.task.countOfBytesReceived, self.task.countOfBytesExpectedToReceive, NO);
+
         [self.task resume];
         [NSNotificationCenter.defaultCenter postNotificationName:PESDownloadStateDidChangeNotification
             object:self userInfo:@{@"paused": @NO, @"running": @YES}];
@@ -415,7 +407,7 @@ static NSURL *PESResumeDataURL(void) {
     self.running = YES;
     self.paused = NO;
     self.task = [self.session downloadTaskWithResumeData:resumeData];
-    PESUpdateDownloadLiveActivity(@"PES2017.iso", 0, 0, NO);
+
     self.task.taskDescription = PESDownloadTaskTag(self.downloadIdentifier);
     [NSFileManager.defaultManager removeItemAtURL:resumeURL error:nil];
     [self.task resume];
@@ -427,7 +419,7 @@ static NSURL *PESResumeDataURL(void) {
     self.progressBlock = nil;
     NSURLSessionDownloadTask *cancelledTask = self.task;
     if (cancelledTask || self.paused) {
-        PESEndDownloadLiveActivity(cancelledTask.originalRequest.URL.lastPathComponent ?: @"PES2017.iso", NO);
+
     }
     [self ignoreDownloadTask:cancelledTask];
     [cancelledTask cancel];
@@ -512,7 +504,7 @@ static NSURL *PESResumeDataURL(void) {
                                    @"received": @(received), @"expected": @(expected)}];
         [self updateDownloadNotificationForBytes:received expected:expected force:NO];
         NSString *activityName = self.task.originalRequest.URL.lastPathComponent ?: @"PES2017.iso";
-        PESUpdateDownloadLiveActivity(activityName, received, expected, NO);
+
         if (progress == self.progressBlock && progress) progress(received, expected, speed);
     });
 }
@@ -749,10 +741,6 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLReques
     self.redirectCount = 0;
     [self.visitedRedirectURLs removeAllObjects];
 
-    PESEndDownloadLiveActivity(url.lastPathComponent ?: @"PES2017.iso", url != nil);
-    if (url) {
-    } else if (error) {
-    }
     PESDownloadCompletion completion = self.completionBlock;
     self.completionBlock = nil;
     self.progressBlock = nil;
