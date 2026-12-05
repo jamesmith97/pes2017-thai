@@ -937,6 +937,11 @@ uint32_t apu::xma::AllocateContext()
         }
     }
     g_peakAllocated = std::max(g_peakAllocated, inUse);
+    static std::atomic<uint32_t> allocations{ 0 };
+    const uint32_t n = allocations.fetch_add(1, std::memory_order_relaxed);
+    if (n < 32 || !found)
+        LOGI("xma: context allocation #%u -> %08X (in use %u/%u)",
+             n + 1, found, inUse, kContextCount);
     if (!found) LOGW("xma: all %u contexts are in use", kContextCount);
     return found;
 }
