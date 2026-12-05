@@ -784,7 +784,9 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     }
     self.readout.text = [NSString stringWithFormat:@"%.0f FPS  ·  %@", fps, label];
     self.readout.textColor = color;
-    [self.waveformSamples addObject:@(MIN(1.0, MAX(0.0, fps / 60.0)))];
+    // The graph represents iOS thermal pressure, not frame rate. Keep FPS
+    // only in the numeric readout; thermalState is the sole graph input.
+    [self.waveformSamples addObject:@(value / 3.0)];
     if (self.waveformSamples.count > 36) [self.waveformSamples removeObjectAtIndex:0];
     [self setNeedsDisplay];
 }
