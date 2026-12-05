@@ -24,6 +24,7 @@ extern "C" {
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
@@ -299,6 +300,7 @@ namespace
         uint64_t decodedNonZeroSamples = 0;
         uint32_t decodedPeak = 0;
         uint32_t kicks = 0;
+        std::chrono::steady_clock::time_point lastPcmReport_{};
 
         bool Setup(uint32_t contextId, uint32_t guestAddress)
         {
@@ -344,6 +346,23 @@ namespace
             uint8_t* contextPtr = GuestPtr<uint8_t>(guestPtr);
             ContextData data; data.Load(contextPtr);
             const ContextData initial = data;
+            // Report active decoder contexts from the kick path. Report() cannot
+            // be called here because Work already holds this context's mutex.
+            const auto now = std::chrono::steady_clock::now();
+            if (lastPcmReport_.time_since_epoch().count() == 0 ||
+                now - lastPcmReport_ >= std::chrono::seconds(2))
+            {
+                lastPcmReport_ = now;
+                LOGI("xma: context %u pcm frames %u nonzero %llu peak %u/32767; "
+                     "input %s/%s output %s ring %u->%u pending subframes %u",
+                     id, framesDecoded,
+                     (unsigned long long)decodedNonZeroSamples, decodedPeak,
+                     data.input_buffer_0_valid ? "valid" : "empty",
+                     data.input_buffer_1_valid ? "valid" : "empty",
+                     data.output_buffer_valid ? "valid" : "empty",
+                     data.output_buffer_read_offset, data.output_buffer_write_offset,
+                     remainingSubframes_);
+            }
             static std::atomic<uint32_t> firstKicks{ 0 };
             const uint32_t kickNumber = firstKicks.fetch_add(1, std::memory_order_relaxed);
             if (Trace() || kickNumber < 16)
