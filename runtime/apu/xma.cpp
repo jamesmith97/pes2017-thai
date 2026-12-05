@@ -299,6 +299,8 @@ namespace
         uint32_t framesDecoded = 0;
         uint64_t decodedNonZeroSamples = 0;
         uint32_t decodedPeak = 0;
+        uint64_t ringNonZeroSamples = 0;
+        uint32_t ringPeak = 0;
         uint32_t kicks = 0;
         std::chrono::steady_clock::time_point lastPcmReport_{};
 
@@ -354,9 +356,11 @@ namespace
             {
                 lastPcmReport_ = now;
                 LOGI("xma: context %u pcm frames %u nonzero %llu peak %u/32767; "
+                     "decoded PCM %llu peak %u/32767; ring PCM %llu peak %u/32767; "
                      "input %s/%s output %s ring %u->%u pending subframes %u",
                      id, framesDecoded,
                      (unsigned long long)decodedNonZeroSamples, decodedPeak,
+                     (unsigned long long)ringNonZeroSamples, ringPeak,
                      data.input_buffer_0_valid ? "valid" : "empty",
                      data.input_buffer_1_valid ? "valid" : "empty",
                      data.output_buffer_valid ? "valid" : "empty",
@@ -498,7 +502,19 @@ namespace
             }
 
             const int8_t rawOffset = int8_t(totalSubframes - remainingSubframes_);
-            rb->Write(rawFrame_.data() + kOutputBytesPerBlock * rawOffset, uint32_t(toWrite) * kOutputBytesPerBlock);
+            const uint8_t* pcm = rawFrame_.data() + kOutputBytesPerBlock * rawOffset;
+            const uint32_t bytesWritten = rb->Write(pcm, uint32_t(toWrite) * kOutputBytesPerBlock);
+            // Count only PCM that actually reached the guest output ring, after
+            // subframe/loop trimming. The source is big-endian int16 PCM.
+            for (uint32_t offset = 0; offset + sizeof(uint16_t) <= bytesWritten; offset += sizeof(uint16_t))
+            {
+                uint16_t beSample;
+                std::memcpy(&beSample, pcm + offset, sizeof(beSample));
+                const int16_t sample = int16_t(__builtin_bswap16(beSample));
+                const uint32_t magnitude = uint32_t(std::abs(int32_t(sample)));
+                ringPeak = std::max(ringPeak, magnitude);
+                if (magnitude > 1) ringNonZeroSamples++;
+            }
 
             const int8_t headroom = (remainingSubframes_ - toWrite == 0) ? int8_t(data->output_buffer_padding) : 0;
             remainingBlocks_ -= toWrite + headroom;
