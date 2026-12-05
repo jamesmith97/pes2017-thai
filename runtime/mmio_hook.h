@@ -8,12 +8,42 @@
 // runtime: its kick, lock and clear registers are commands, not state, and
 // nothing could poll a bit mask for a second write of the same value.
 //
-// `value` is what the guest's stw would write, i.e. before the byte swap. Only
-// 32-bit stores are hooked; the title issues no other width at the window.
+// Values passed to the diagnostic callback are in the recompiler's guest-store
+// representation, before the normal memory-store byte swap. Only aligned 32-bit
+// writes are dispatched as XMA commands; other widths are observed, not executed.
 #include <cstdint>
 #include "guest_memory.h"
 
 extern "C" void pes17_xma_register_store(uint32_t address, uint32_t value);
+extern "C" void pes17_xma_register_store_width(uint32_t address, uint64_t value, uint32_t width);
+
+#define PES17_XMA_MMIO_WINDOW(ea) (((ea) & 0xFFFF0000u) == 0x7FEA0000u)
+#define PPC_MM_STORE_U8(x, y)                                               \
+    do {                                                                    \
+        const uint32_t pes17_ea = (x);                                      \
+        const uint8_t pes17_value = (y);                                    \
+        PPC_STORE_U8(pes17_ea, pes17_value);                                 \
+        if (PES17_XMA_MMIO_WINDOW(pes17_ea))                                 \
+            pes17_xma_register_store_width(pes17_ea, pes17_value, 1);        \
+    } while (0)
+
+#define PPC_MM_STORE_U16(x, y)                                              \
+    do {                                                                    \
+        const uint32_t pes17_ea = (x);                                      \
+        const uint16_t pes17_value = (y);                                   \
+        PPC_STORE_U16(pes17_ea, pes17_value);                               \
+        if (PES17_XMA_MMIO_WINDOW(pes17_ea))                                 \
+            pes17_xma_register_store_width(pes17_ea, pes17_value, 2);        \
+    } while (0)
+
+#define PPC_MM_STORE_U64(x, y)                                              \
+    do {                                                                    \
+        const uint32_t pes17_ea = (x);                                      \
+        const uint64_t pes17_value = (y);                                   \
+        PPC_STORE_U64(pes17_ea, pes17_value);                               \
+        if (PES17_XMA_MMIO_WINDOW(pes17_ea))                                 \
+            pes17_xma_register_store_width(pes17_ea, pes17_value, 8);        \
+    } while (0)
 
 #define PPC_MM_STORE_U32(x, y)                                              \
     do {                                                                    \
