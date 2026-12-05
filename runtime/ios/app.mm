@@ -448,9 +448,19 @@ namespace
         setenv("PES17_GAMMA", [brightness isEqualToString:@"darker"] ? "1.12" : [brightness isEqualToString:@"brighter"] ? "0.88" : "1", 0);
         setenv("PES17_BALL_SCALE", ([d stringForKey:@"ball_size"] ?: @"1").UTF8String, 0);
 
+        // Only expose and honour the two supported frame-rate modes.
+        // Repair stale or manually edited preferences instead of silently
+        // running uncapped when an unknown value was persisted.
         NSString* rate = [d stringForKey:@"framerate"] ?: @"60";
+        if (![rate isEqualToString:@"30"] && ![rate isEqualToString:@"60"])
+        {
+            rate = @"60";
+            [d setObject:rate forKey:@"framerate"];
+        }
         if ([rate isEqualToString:@"30"])
             setenv("PES17_FPS_LIMIT", "30", 0);
+        else
+            unsetenv("PES17_FPS_LIMIT");
 
         // Thermal load is handled by the renderer's live controller. Do not
         // force a lower scene-scale ceiling or overwrite FPS/MSAA/crowd choices
