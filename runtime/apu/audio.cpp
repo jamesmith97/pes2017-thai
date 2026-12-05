@@ -71,6 +71,7 @@ namespace
 
     diag::Stat g_callbacks, g_frames, g_dropped, g_earlyPumps;   // the audio thread's
     std::atomic<bool> g_outputOpen{ false };
+    std::atomic<float> g_mixerPeak{ 0.0f };
 
 #ifdef PES17_USE_SDL
     SDL_AudioStream* g_stream = nullptr;
@@ -317,6 +318,13 @@ void apu::audio::SubmitFrame(uint32_t handle, uint32_t samplesGuestAddress)
                  channelPeak[2], channelNonZero[2], channelPeak[3], channelNonZero[3],
                  channelPeak[4], channelNonZero[4], channelPeak[5], channelNonZero[5]);
         }
+        float framePeak = 0.0f;
+        for (float peak : channelPeak) framePeak = std::max(framePeak, peak);
+        float previousPeak = g_mixerPeak.load(std::memory_order_relaxed);
+        while (previousPeak < framePeak &&
+               !g_mixerPeak.compare_exchange_weak(previousPeak, framePeak,
+                                                  std::memory_order_release,
+                                                  std::memory_order_relaxed)) {}
         android::audio::Write(out, kSamplesPerChannel);
 
         // Report mixer pacing alongside the signal diagnostics while the
@@ -354,6 +362,11 @@ void apu::audio::SubmitFrame(uint32_t handle, uint32_t samplesGuestAddress)
         if (!warned) { warned = true; LOGW("audio: put failed (%s)", SDL_GetError()); }
     }
 #endif
+}
+
+float apu::audio::ConsumePeak()
+{
+    return g_mixerPeak.exchange(0.0f, std::memory_order_acq_rel);
 }
 
 void apu::audio::Report()
