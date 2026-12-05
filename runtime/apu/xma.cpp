@@ -973,6 +973,12 @@ void apu::xma::RegisterStore(uint32_t address, uint32_t value)
              storeNumber + 1, address, r, value);
     if (r >= kRegKick0 && r < kRegKick0 + 10)
     {
+        // Keep a short trace of real kick writes: the first MMIO stores are
+        // usually lock-all setup traffic and otherwise hide the first voices.
+        static std::atomic<uint32_t> firstKickStores{ 0 };
+        const uint32_t n = firstKickStores.fetch_add(1, std::memory_order_relaxed);
+        if (n < 32 || Trace())
+            LOGI("xma: KICK store #%u register %04X mask %08X", n + 1, r, value);
         // Decoded here and now, so the title sees the results when the store
         // returns.
         g_kicks++;
