@@ -743,7 +743,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 // device's physical CPU/GPU temperature in degrees; graph the supported state.
 @interface PESThermalHUD : UIView
 @property(nonatomic, strong) UILabel *readout;
-@property(nonatomic, strong) NSMutableArray<NSNumber *> *thermalSamples;
+@property(nonatomic, strong) NSMutableArray<NSNumber *> *fpsSamples;
 - (void)updateFPS:(double)fps thermalState:(NSProcessInfoThermalState)state;
 @end
 
@@ -756,7 +756,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     self.layer.borderWidth = 1.0;
     self.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.22].CGColor;
     self.clipsToBounds = YES;
-    self.thermalSamples = [NSMutableArray array];
+    self.fpsSamples = [NSMutableArray array];
     self.readout = [[UILabel alloc] initWithFrame:CGRectZero];
     self.readout.font = [UIFont monospacedDigitSystemFontOfSize:10 weight:UIFontWeightBold];
     self.readout.textColor = UIColor.whiteColor;
@@ -780,8 +780,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     }
     self.readout.text = [NSString stringWithFormat:@"%.0f FPS  ·  THERMAL %@", fps, label];
     self.readout.textColor = color;
-    [self.thermalSamples addObject:@(value)];
-    if (self.thermalSamples.count > 36) [self.thermalSamples removeObjectAtIndex:0];
+    [self.fpsSamples addObject:@(MIN(120.0, MAX(0.0, fps)))];
+    if (self.fpsSamples.count > 36) [self.fpsSamples removeObjectAtIndex:0];
     [self setNeedsDisplay];
 }
 - (void)drawRect:(CGRect)rect {
@@ -796,17 +796,17 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         CGContextAddLineToPoint(ctx, CGRectGetMaxX(area), y);
     }
     CGContextStrokePath(ctx);
-    if (self.thermalSamples.count < 2) return;
+    if (self.fpsSamples.count < 2) return;
     // Draw a softly interpolated waveform rather than straight segments.
     // Catmull-Rom control points keep the curve smooth without overshooting
     // the thermal-state samples (which are discrete pressure levels, not °C).
-    const NSUInteger count = self.thermalSamples.count;
+    const NSUInteger count = self.fpsSamples.count;
     const CGFloat step = CGRectGetWidth(area) / 35.0;
     CGPoint points[36];
     for (NSUInteger i = 0; i < count; ++i) {
         CGFloat x = CGRectGetMinX(area) + step * i;
         CGFloat y = CGRectGetMaxY(area) - CGRectGetHeight(area) *
-                    MIN(3.0, MAX(0.0, self.thermalSamples[i].doubleValue)) / 3.0;
+                    MIN(120.0, MAX(0.0, self.fpsSamples[i].doubleValue)) / 120.0;
         points[i] = CGPointMake(x, y);
     }
     UIBezierPath *line = [UIBezierPath bezierPath];
@@ -990,14 +990,14 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     UILabel* gameTitle = [[UILabel alloc] initWithFrame:CGRectZero];
     gameTitle.text = @"PES 2017 (Xbox 360 ISO)";
     gameTitle.textColor = UIColor.whiteColor;
-    gameTitle.font = [UIFont systemFontOfSize:17 weight:UIFontWeightBold];
+    gameTitle.font = [UIFont systemFontOfSize:21 weight:UIFontWeightBold];
     gameTitle.tag = 1710;
     [_downloadPanel addSubview:gameTitle];
 
     _downloadInfo = [[UILabel alloc] initWithFrame:CGRectZero];
     _downloadInfo.text = @"รูปแบบ: ISO   ·   ภาษา: ไทย / English   ·   iOS Native Port";
     _downloadInfo.textColor = [UIColor colorWithWhite:0.88 alpha:1];
-    _downloadInfo.font = [UIFont systemFontOfSize:11 weight:UIFontWeightMedium];
+    _downloadInfo.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
     _downloadInfo.numberOfLines = 2;
     [_downloadPanel addSubview:_downloadInfo];
 
@@ -1025,14 +1025,14 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _status = [[UILabel alloc] initWithFrame:CGRectZero];
     _status.numberOfLines = 1;
     _status.textColor = UIColor.whiteColor;
-    _status.font = [UIFont systemFontOfSize:11 weight:UIFontWeightMedium];
+    _status.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
     _status.text = @"🔴 ตรวจไม่พบไฟล์เกม · เลือกดาวน์โหลดหรือนำเข้า ISO";
     [_downloadPanel addSubview:_status];
 
     _downloadStatus = [[UILabel alloc] initWithFrame:CGRectZero];
     _downloadStatus.numberOfLines = 1;
     _downloadStatus.textColor = [UIColor colorWithWhite:0.92 alpha:1.0];
-    _downloadStatus.font = [UIFont monospacedDigitSystemFontOfSize:10 weight:UIFontWeightMedium];
+    _downloadStatus.font = [UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightSemibold];
     _downloadStatus.text = @"พร้อมดาวน์โหลด";
     _downloadStatus.adjustsFontSizeToFitWidth = YES;
     _downloadStatus.minimumScaleFactor = 0.75;
