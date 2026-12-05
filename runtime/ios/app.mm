@@ -126,8 +126,12 @@ namespace
     {
         char text[512];
         if (total)
-            std::snprintf(text, sizeof text, ios::l10n::T(ios::l10n::msg::kInstallingPercent),
-                          100.0 * double(done) / double(total), file ? file : "");
+            // The launcher status label is intentionally a single line. Keep
+            // the percentage first so it is never hidden by a long CPK name.
+            std::snprintf(text, sizeof text, "กำลังติดตั้ง %.1f%% · %.2f / %.2f GB · %s",
+                          100.0 * double(done) / double(total),
+                          double(done) / 1e9, double(total) / 1e9,
+                          file ? file : "กำลังคัดลอกไฟล์เกม");
         else
             std::snprintf(text, sizeof text, "⏳ %s", file && file[0] ? file : "กำลังเตรียมการติดตั้ง");
         {
