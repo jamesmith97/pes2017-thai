@@ -1723,9 +1723,12 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
                 UIAlertController* picker = [UIAlertController alertControllerWithTitle:item[@"title"]
                     message:@"เลือกค่าที่ต้องการ" preferredStyle:UIAlertControllerStyleActionSheet];
                 for (NSDictionary* option in item[@"options"]) {
-                    [picker addAction:[UIAlertAction actionWithTitle:option[@"title"] style:UIAlertActionStyleDefault handler:^(UIAlertAction* choice) {
-                        [self applyLauncherSettingValue:option[@"value"] item:item category:category[@"key"]];
-                        [page dismissViewControllerAnimated:NO completion:^{ [self showLauncherSettings]; }];
+                    NSString* optionTitle = option[@"title"];
+                    id optionValue = option[@"value"];
+                    [picker addAction:[UIAlertAction actionWithTitle:optionTitle style:UIAlertActionStyleDefault handler:^(UIAlertAction* choice) {
+                        [self applyLauncherSettingValue:optionValue item:item category:category[@"key"]];
+                        [button setTitle:[NSString stringWithFormat:@"%@\nปัจจุบัน: %@   ›", item[@"title"], optionTitle]
+                                forState:UIControlStateNormal];
                     }]];
                 }
                 [picker addAction:[UIAlertAction actionWithTitle:@"ยกเลิก" style:UIAlertActionStyleCancel handler:nil]];
