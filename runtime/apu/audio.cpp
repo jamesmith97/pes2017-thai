@@ -318,6 +318,17 @@ void apu::audio::SubmitFrame(uint32_t handle, uint32_t samplesGuestAddress)
                  channelPeak[4], channelNonZero[4], channelPeak[5], channelNonZero[5]);
         }
         android::audio::Write(out, kSamplesPerChannel);
+
+        // Report mixer pacing alongside the signal diagnostics while the
+        // render callback is active; Report() reads counters only.
+        static thread_local auto lastSummary = Clock::time_point{};
+        const auto summaryNow = Clock::now();
+        if (lastSummary.time_since_epoch().count() == 0 ||
+            summaryNow - lastSummary >= std::chrono::seconds(5))
+        {
+            lastSummary = summaryNow;
+            Report();
+        }
     }
     return;
 #endif
