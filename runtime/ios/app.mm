@@ -1584,104 +1584,173 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     [self presentViewController:alert animated:YES completion:nil];
 }
 
+- (NSArray<NSDictionary*>*)launcherSettingItemsForCategory:(NSString*)category
+{
+    NSArray<NSDictionary*>* items = @[];
+    NSString* heading = @"การตั้งค่า";
+    if ([category isEqualToString:@"display"]) {
+        heading = @"การแสดงผล";
+        items = @[
+            @{@"key":@"resolution", @"title":@"ความละเอียด", @"options":@[
+                @{@"title":@"ประหยัด · 960 × 540", @"value":@"performance"},
+                @{@"title":@"Native · 1280 × 720", @"value":@"native"},
+                @{@"title":@"Sharp · 720p + FSR", @"value":@"sharp"}]},
+            @{@"key":@"widescreen", @"title":@"อัตราส่วนเต็มจอ", @"options":@[
+                @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]}
+        ];
+    } else if ([category isEqualToString:@"graphics"]) {
+        heading = @"กราฟิก";
+        items = @[
+            @{@"key":@"aa_level", @"title":@"Anti-aliasing", @"options":@[
+                @{@"title":@"ปิด", @"value":@"off"}, @{@"title":@"2×", @"value":@"on"},
+                @{@"title":@"4×", @"value":@"4"}]},
+            @{@"key":@"dynamic_res", @"title":@"ปรับความละเอียดอัตโนมัติ", @"options":@[
+                @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]},
+            @{@"key":@"crowd", @"title":@"ผู้ชมในสนาม", @"options":@[
+                @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด · เพิ่มประสิทธิภาพ", @"value":@NO}]},
+            @{@"key":@"aniso", @"title":@"Texture filtering", @"options":@[
+                @{@"title":@"4×", @"value":@"4"}, @{@"title":@"8×", @"value":@"8"},
+                @{@"title":@"16×", @"value":@"16"}]},
+            @{@"key":@"fsr_sharpness", @"title":@"ความคมชัด FSR", @"options":@[
+                @{@"title":@"นุ่ม", @"value":@"0.8"}, @{@"title":@"ปานกลาง", @"value":@"0.4"},
+                @{@"title":@"คม", @"value":@"0.2"}, @{@"title":@"คมสูงสุด", @"value":@"0"}]},
+            @{@"key":@"colour", @"title":@"สี", @"options":@[
+                @{@"title":@"ธรรมชาติ", @"value":@"natural"}, @{@"title":@"สด", @"value":@"vivid"},
+                @{@"title":@"สดมาก", @"value":@"extra"}]},
+            @{@"key":@"brightness", @"title":@"ความสว่าง", @"options":@[
+                @{@"title":@"มืดลง", @"value":@"darker"}, @{@"title":@"ปกติ", @"value":@"normal"},
+                @{@"title":@"สว่างขึ้น", @"value":@"brighter"}]},
+            @{@"key":@"ball_size", @"title":@"ขนาดลูกฟุตบอล", @"options":@[
+                @{@"title":@"ปกติ", @"value":@"1"}, @{@"title":@"ใหญ่", @"value":@"1.25"},
+                @{@"title":@"ใหญ่ขึ้น", @"value":@"1.5"}, @{@"title":@"ใหญ่มาก", @"value":@"2"}]},
+            @{@"key":@"astc", @"title":@"บีบอัด Texture", @"options":@[
+                @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]}
+        ];
+    } else if ([category isEqualToString:@"performance"]) {
+        heading = @"ประสิทธิภาพ";
+        items = @[
+            @{@"key":@"quality_preset", @"title":@"พรีเซ็ตคุณภาพกราฟิก", @"options":@[
+                @{@"title":@"ต่ำ · เครื่องสเปกไม่แรง", @"value":@"low"},
+                @{@"title":@"กลาง · สมดุล", @"value":@"medium"},
+                @{@"title":@"สูง · เน้นภาพสวย", @"value":@"high"},
+                @{@"title":@"กำหนดเอง", @"value":@"custom"}]},
+            @{@"key":@"framerate", @"title":@"จำกัด FPS", @"options":@[
+                @{@"title":@"60 FPS", @"value":@"60"}, @{@"title":@"30 FPS", @"value":@"30"}]},
+            @{@"key":@"thermal_protection", @"title":@"ระบบป้องกันความร้อนอัตโนมัติ", @"options":@[
+                @{@"title":@"เปิด · ลดภาระเมื่อเครื่องร้อน", @"value":@YES},
+                @{@"title":@"ปิด · ใช้ค่ากราฟิกตามปกติ", @"value":@NO}]},
+            @{@"key":@"show_fps", @"title":@"แสดง FPS", @"options":@[
+                @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]},
+            @{@"key":@"fps_top_right", @"title":@"ตำแหน่งตัวเลข FPS", @"options":@[
+                @{@"title":@"มุมซ้ายบน", @"value":@NO}, @{@"title":@"มุมขวาบน", @"value":@YES}]}
+        ];
+    } else {
+        heading = @"การควบคุม";
+        items = @[
+            @{@"key":@"haptics", @"title":@"การสั่นตอบสนอง", @"options":@[
+                @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]},
+            @{@"key":@"manual_pass", @"title":@"ส่งบอลแบบกำหนดทิศทาง", @"options":@[
+                @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]},
+            @{@"key":@"full_pad", @"title":@"แสดงปุ่มควบคุมเต็มรูปแบบ", @"options":@[
+                @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]},
+            @{@"key":@"pause_on_leave", @"title":@"พักเกมเมื่อสลับแอป", @"options":@[
+                @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]}
+        ];
+    }
+
+    return items;
+}
+
 - (void)showLauncherSettings
 {
     UIViewController* page = [UIViewController new];
     page.modalPresentationStyle = UIModalPresentationFullScreen;
     page.view.backgroundColor = UIColor.systemGroupedBackgroundColor;
-    const CGFloat shortSide = MIN(self.view.bounds.size.width, self.view.bounds.size.height);
-    const CGFloat uiScale = MIN(1.12, MAX(0.86, shortSide / 390.0));
+    const CGFloat scale = MIN(1.12, MAX(0.86, MIN(self.view.bounds.size.width, self.view.bounds.size.height) / 390.0));
     _settingsController = page;
-    UIStackView* root = [[UIStackView alloc] initWithFrame:CGRectZero];
-    root.axis = UILayoutConstraintAxisVertical; root.spacing = 12 * uiScale; root.translatesAutoresizingMaskIntoConstraints = NO;
+    UIStackView* root = [UIStackView new];
+    root.axis = UILayoutConstraintAxisVertical; root.spacing = 8 * scale; root.translatesAutoresizingMaskIntoConstraints = NO;
     [page.view addSubview:root];
     [NSLayoutConstraint activateConstraints:@[
-        [root.leadingAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.leadingAnchor constant:20 * uiScale],
-        [root.trailingAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.trailingAnchor constant:-20 * uiScale],
-        [root.topAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.topAnchor constant:14 * uiScale],
-        [root.bottomAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.bottomAnchor constant:-14 * uiScale]
+        [root.leadingAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.leadingAnchor constant:16],
+        [root.trailingAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.trailingAnchor constant:-16],
+        [root.topAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.topAnchor constant:10],
+        [root.bottomAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.bottomAnchor constant:-10]
     ]];
     UILabel* title = [UILabel new]; title.text = @"การตั้งค่า PES 2017";
-    title.font = [UIFont systemFontOfSize:25 * uiScale weight:UIFontWeightBold]; title.textColor = UIColor.labelColor;
+    title.font = [UIFont systemFontOfSize:23 * scale weight:UIFontWeightBold]; title.textColor = UIColor.labelColor;
     [root addArrangedSubview:title];
-    UILabel* subtitle = [UILabel new]; subtitle.text = @"เลือกหมวดหมู่ แล้วแตะรายการเพื่อเปลี่ยนค่า";
-    subtitle.font = [UIFont systemFontOfSize:14 * uiScale]; subtitle.textColor = UIColor.secondaryLabelColor;
-    [root addArrangedSubview:subtitle];
-    NSArray<NSDictionary*>* categories = @[
-        @{@"title":@"การแสดงผล", @"detail":@"ความละเอียดและอัตราส่วน", @"key":@"display"},
-        @{@"title":@"กราฟิก", @"detail":@"คุณภาพภาพ สี และ Texture", @"key":@"graphics"},
-        @{@"title":@"ประสิทธิภาพ", @"detail":@"FPS และพรีเซ็ตเครื่อง", @"key":@"performance"},
-        @{@"title":@"การควบคุม", @"detail":@"ปุ่มบังคับและการตอบสนอง", @"key":@"controls"}
-    ];
-    // Keep the category list scrollable on the short landscape display of an
-    // iPhone. Fixed-height root stacks otherwise compress/clip the last rows.
-    UIScrollView* categoryScroll = [UIScrollView new];
-    categoryScroll.translatesAutoresizingMaskIntoConstraints = NO;
-    categoryScroll.alwaysBounceVertical = YES;
-    [root addArrangedSubview:categoryScroll];
-    UIStackView* categoryRows = [[UIStackView alloc] initWithFrame:CGRectZero];
-    categoryRows.axis = UILayoutConstraintAxisVertical;
-    categoryRows.spacing = 10;
-    categoryRows.translatesAutoresizingMaskIntoConstraints = NO;
-    [categoryScroll addSubview:categoryRows];
+    UILabel* hint = [UILabel new]; hint.text = @"ปรับทุกหมวดได้ในหน้าเดียว · แตะรายการเพื่อเลือกค่า";
+    hint.font = [UIFont systemFontOfSize:13 * scale]; hint.textColor = UIColor.secondaryLabelColor;
+    [root addArrangedSubview:hint];
+    UIScrollView* scroll = [UIScrollView new]; scroll.translatesAutoresizingMaskIntoConstraints = NO; scroll.alwaysBounceVertical = YES;
+    [root addArrangedSubview:scroll];
+    UIStackView* rows = [UIStackView new]; rows.axis = UILayoutConstraintAxisVertical; rows.spacing = 7;
+    rows.translatesAutoresizingMaskIntoConstraints = NO; [scroll addSubview:rows];
     [NSLayoutConstraint activateConstraints:@[
-        [categoryRows.leadingAnchor constraintEqualToAnchor:categoryScroll.contentLayoutGuide.leadingAnchor],
-        [categoryRows.trailingAnchor constraintEqualToAnchor:categoryScroll.contentLayoutGuide.trailingAnchor],
-        [categoryRows.topAnchor constraintEqualToAnchor:categoryScroll.contentLayoutGuide.topAnchor],
-        [categoryRows.bottomAnchor constraintEqualToAnchor:categoryScroll.contentLayoutGuide.bottomAnchor],
-        [categoryRows.widthAnchor constraintEqualToAnchor:categoryScroll.frameLayoutGuide.widthAnchor]
+        [rows.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor],
+        [rows.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor],
+        [rows.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor],
+        [rows.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor],
+        [rows.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor]
     ]];
-    for (NSDictionary* item in categories) {
-        UIStackView* card = [[UIStackView alloc] initWithFrame:CGRectZero];
-        card.axis = UILayoutConstraintAxisVertical;
-        card.spacing = 6 * uiScale;
-        card.backgroundColor = UIColor.secondarySystemGroupedBackgroundColor;
-        card.layer.cornerRadius = 12;
-        card.layoutMargins = UIEdgeInsetsMake(7 * uiScale, 9 * uiScale, 9 * uiScale, 9 * uiScale);
-        card.layoutMarginsRelativeArrangement = YES;
-        UIButton* row = [UIButton buttonWithType:UIButtonTypeSystem];
-        row.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
-        row.contentEdgeInsets = UIEdgeInsetsMake(8 * uiScale, 8 * uiScale, 8 * uiScale, 8 * uiScale);
-        [row setTitle:[NSString stringWithFormat:@"%@    ＋", item[@"title"]] forState:UIControlStateNormal];
-        [row setTitleColor:UIColor.labelColor forState:UIControlStateNormal];
-        row.titleLabel.font = [UIFont systemFontOfSize:17 * uiScale weight:UIFontWeightSemibold];
-        UILabel* detail = [UILabel new];
-        detail.text = item[@"detail"];
-        detail.textColor = UIColor.secondaryLabelColor;
-        detail.font = [UIFont systemFontOfSize:13 * uiScale];
-        detail.numberOfLines = 2;
-        UIButton* open = [UIButton buttonWithType:UIButtonTypeSystem];
-        [open setTitle:@"เปิดการตั้งค่าหมวดนี้  ›" forState:UIControlStateNormal];
-        [open setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-        open.backgroundColor = [UIColor colorWithRed:0.10 green:0.38 blue:0.72 alpha:1];
-        open.layer.cornerRadius = 9;
-        open.contentEdgeInsets = UIEdgeInsetsMake(9 * uiScale, 12 * uiScale, 9 * uiScale, 12 * uiScale);
-        detail.hidden = YES;
-        open.hidden = YES;
-        __block BOOL expanded = NO;
-        [row addAction:[UIAction actionWithHandler:^(__kindof UIAction* action) {
-            expanded = !expanded;
-            detail.hidden = !expanded;
-            open.hidden = !expanded;
-            [row setTitle:[NSString stringWithFormat:@"%@    %@", item[@"title"], expanded ? @"－" : @"＋"]
-                 forState:UIControlStateNormal];
-            [UIView animateWithDuration:0.18 animations:^{ [categoryRows layoutIfNeeded]; }];
-        }] forControlEvents:UIControlEventTouchUpInside];
-        [open addAction:[UIAction actionWithHandler:^(__kindof UIAction* action) {
-            [page dismissViewControllerAnimated:YES completion:^{ [self showLauncherSettingsCategory:item[@"key"]]; }];
-        }] forControlEvents:UIControlEventTouchUpInside];
-        [card addArrangedSubview:row];
-        [card addArrangedSubview:detail];
-        [card addArrangedSubview:open];
-        [categoryRows addArrangedSubview:card];
+    NSArray* categories = @[
+        @{@ "title":@"การแสดงผล", @"key":@"display"},
+        @{@ "title":@"กราฟิก", @"key":@"graphics"},
+        @{@ "title":@"ประสิทธิภาพ", @"key":@"performance"},
+        @{@ "title":@"การควบคุม", @"key":@"controls"}
+    ];
+    for (NSDictionary* category in categories) {
+        UILabel* section = [UILabel new]; section.text = category[@"title"];
+        section.font = [UIFont systemFontOfSize:17 * scale weight:UIFontWeightBold];
+        section.textColor = [UIColor colorWithRed:0.12 green:0.42 blue:0.78 alpha:1];
+        [rows addArrangedSubview:section];
+        for (NSDictionary* item in [self launcherSettingItemsForCategory:category[@"key"]]) {
+            id current = [NSUserDefaults.standardUserDefaults objectForKey:item[@"key"]];
+            NSString* selectedTitle = @"ยังไม่กำหนด";
+            for (NSDictionary* option in item[@"options"])
+                if (current && [current isEqual:option[@"value"]]) { selectedTitle = option[@"title"]; break; }
+            UIButton* button = [UIButton buttonWithType:UIButtonTypeSystem];
+            button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+            button.backgroundColor = UIColor.secondarySystemGroupedBackgroundColor;
+            button.layer.cornerRadius = 9;
+            button.contentEdgeInsets = UIEdgeInsetsMake(8 * scale, 12, 8 * scale, 12);
+            button.titleLabel.numberOfLines = 2;
+            button.titleLabel.font = [UIFont systemFontOfSize:14 * scale weight:UIFontWeightMedium];
+            [button setTitle:[NSString stringWithFormat:@"%@\nปัจจุบัน: %@   ›", item[@"title"], selectedTitle] forState:UIControlStateNormal];
+            [button setTitleColor:UIColor.labelColor forState:UIControlStateNormal];
+            [button addAction:[UIAction actionWithHandler:^(__kindof UIAction* action) {
+                UIAlertController* picker = [UIAlertController alertControllerWithTitle:item[@"title"]
+                    message:@"เลือกค่าที่ต้องการ" preferredStyle:UIAlertControllerStyleActionSheet];
+                for (NSDictionary* option in item[@"options"]) {
+                    [picker addAction:[UIAlertAction actionWithTitle:option[@"title"] style:UIAlertActionStyleDefault handler:^(UIAlertAction* choice) {
+                        [self applyLauncherSettingValue:option[@"value"] item:item category:category[@"key"]];
+                        [page dismissViewControllerAnimated:NO completion:^{ [self showLauncherSettings]; }];
+                    }]];
+                }
+                [picker addAction:[UIAlertAction actionWithTitle:@"ยกเลิก" style:UIAlertActionStyleCancel handler:nil]];
+                if (picker.popoverPresentationController) {
+                    picker.popoverPresentationController.sourceView = button;
+                    picker.popoverPresentationController.sourceRect = button.bounds;
+                }
+                [page presentViewController:picker animated:YES completion:nil];
+            }] forControlEvents:UIControlEventTouchUpInside];
+            [rows addArrangedSubview:button];
+            [button.heightAnchor constraintGreaterThanOrEqualToConstant:48 * scale].active = YES;
+        }
     }
     UIButton* close = [UIButton buttonWithType:UIButtonTypeSystem];
-    [close setTitle:@"ปิด" forState:UIControlStateNormal]; [close setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-    close.backgroundColor = [UIColor colorWithRed:0.55 green:0.08 blue:0.08 alpha:1]; close.layer.cornerRadius = 11;
-    [close addAction:[UIAction actionWithHandler:^(__kindof UIAction* action) { [page dismissViewControllerAnimated:YES completion:nil]; }] forControlEvents:UIControlEventTouchUpInside];
+    [close setTitle:@"ปิด" forState:UIControlStateNormal];
+    [close setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+    close.backgroundColor = [UIColor colorWithRed:0.55 green:0.08 blue:0.08 alpha:1];
+    close.layer.cornerRadius = 10;
+    [close addAction:[UIAction actionWithHandler:^(__kindof UIAction* action) {
+        [page dismissViewControllerAnimated:YES completion:nil];
+    }] forControlEvents:UIControlEventTouchUpInside];
     [root addArrangedSubview:close];
     [self presentViewController:page animated:YES completion:nil];
 }
+
 - (void)showLauncherSettingsCategory:(NSString*)category
 {
     NSArray<NSDictionary*>* items = @[];
