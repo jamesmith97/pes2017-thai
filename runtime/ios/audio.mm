@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstring>
 #include <mutex>
 #include <vector>
@@ -120,12 +121,33 @@ namespace
             NSError* error = nil;
             // Playback: the game is heard with the ring/silent switch on, as a
             // game expected to be played with sound.
-            [session setCategory:AVAudioSessionCategoryPlayback error:&error];
-            [session setPreferredSampleRate:kGuestRate error:nil];
-            [session setPreferredIOBufferDuration:0.010 error:nil];
-            if (![session setActive:YES error:&error])
+            if (![session setCategory:AVAudioSessionCategoryPlayback error:&error]) {
+                LOGW("audio: playback category failed (%s)",
+                     error ? error.localizedDescription.UTF8String : "?");
+                error = nil;
+            }
+            [session setPreferredSampleRate:kGuestRate error:&error];
+            if (error) {
+                LOGW("audio: preferred sample rate failed (%s)", error.localizedDescription.UTF8String);
+                error = nil;
+            }
+            [session setPreferredIOBufferDuration:0.010 error:&error];
+            if (error) {
+                LOGW("audio: preferred I/O buffer duration failed (%s)", error.localizedDescription.UTF8String);
+                error = nil;
+            }
+            if (![session setActive:YES error:&error]) {
                 LOGW("audio: the audio session would not activate (%s)",
                      error ? error.localizedDescription.UTF8String : "?");
+            } else {
+                AVAudioSessionRouteDescription* route = session.currentRoute;
+                LOGI("audio: session active; category %s, rate %.0f Hz, outputs %lu",
+                     session.category.UTF8String, session.sampleRate,
+                     (unsigned long)route.outputs.count);
+                for (AVAudioSessionPortDescription* output in route.outputs)
+                    LOGI("audio: output route %s (%s)", output.portName.UTF8String,
+                         output.portType.UTF8String);
+            }
         }
 
         AudioComponentDescription description{};
@@ -234,10 +256,19 @@ void android::audio::Write(const float* samples, uint32_t frames)
         outputPeak = std::max(outputPeak, std::max(std::abs(stereo[i * 2]), std::abs(stereo[i * 2 + 1])));
         if (std::abs(stereo[i * 2]) > 1.0e-6f || std::abs(stereo[i * 2 + 1]) > 1.0e-6f) nonZeroOutput++;
     }
-    if (writeNumber <= 16)
-        LOGI("audio: iOS sink batch %llu input peak %.6f nonzero %u/%u; stereo peak %.6f nonzero %u/%u",
+    // The first few mixer frames may be silent while the title starts its
+    // music voices. Keep the startup samples, then report live signal levels
+    // every two seconds so a later BGM stream is visible in the device log.
+    static thread_local auto lastDiagnostic = std::chrono::steady_clock::now();
+    const auto now = std::chrono::steady_clock::now();
+    if (writeNumber <= 16 || now - lastDiagnostic >= std::chrono::seconds(2)) {
+        lastDiagnostic = now;
+        LOGI("audio: iOS sink batch %llu input peak %.6f nonzero %u/%u; stereo peak %.6f nonzero %u/%u; queued %u frames, underruns %llu, dropped %llu",
              (unsigned long long)writeNumber, inputPeak, nonZeroInput, frames * kGuestChannels,
-             outputPeak, nonZeroOutput, frames);
+             outputPeak, nonZeroOutput, frames, g_ring.Held() / kFrameSamples,
+             (unsigned long long)g_underruns.load(std::memory_order_relaxed),
+             (unsigned long long)g_droppedWrites.load(std::memory_order_relaxed));
+    }
     g_ring.Push(stereo.data(), frames);
 }
 #endif  // PES17_ANDROID && PES17_IOS
