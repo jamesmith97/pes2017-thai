@@ -1085,6 +1085,18 @@ void apu::xma::RegisterStore(uint32_t address, uint32_t value)
     }
 }
 
+extern "C" void pes17_xma_register_store_width(uint32_t address, uint64_t value, uint32_t width)
+{
+    // Observe non-32-bit writes without interpreting them as hardware commands.
+    // XMA command registers are dwords; a partial or doubleword write must not
+    // accidentally trigger a KICK/LOCK/CLEAR operation.
+    static std::atomic<uint32_t> observed{ 0 };
+    const uint32_t n = observed.fetch_add(1, std::memory_order_relaxed);
+    if (n < 64 || Trace())
+        LOGW("xma: non-32-bit MMIO store #%u address %08X width %u value %016llX (observed only)",
+             n + 1, address, width, (unsigned long long)value);
+}
+
 extern "C" void pes17_xma_register_store(uint32_t address, uint32_t value)
 {
     // The recompiled code hands over what stw would write; the hardware reads
