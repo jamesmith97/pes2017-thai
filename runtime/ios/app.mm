@@ -1696,9 +1696,9 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     ]];
     NSArray* categories = @[
         @{@"title":@"การแสดงผล", @"key":@"display"},
-        @{@ "title":@"กราฟิก", @"key":@"graphics"},
-        @{@ "title":@"ประสิทธิภาพ", @"key":@"performance"},
-        @{@ "title":@"การควบคุม", @"key":@"controls"}
+        @{@"title":@"กราฟิก", @"key":@"graphics"},
+        @{@"title":@"ประสิทธิภาพ", @"key":@"performance"},
+        @{@"title":@"การควบคุม", @"key":@"controls"}
     ];
     for (NSDictionary* category in categories) {
         UILabel* section = [UILabel new]; section.text = category[@"title"];
