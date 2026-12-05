@@ -1910,7 +1910,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     }
     if ([key isEqualToString:@"fps_top_right"] || [key isEqualToString:@"show_fps"])
         [self viewDidLayoutSubviews];
-    [self showLauncherSettingsCategory:category];
+    // The unified settings page refreshes itself after the selection; do not open a second screen here.
 }
 
 - (void)showLauncherSettingChoice:(NSDictionary*)item category:(NSString*)category
