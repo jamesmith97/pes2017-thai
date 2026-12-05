@@ -1871,7 +1871,24 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         [row setTitleColor:UIColor.labelColor forState:UIControlStateNormal];
         row.titleLabel.numberOfLines = 2; row.titleLabel.font = [UIFont systemFontOfSize:16 * uiScale weight:UIFontWeightMedium];
         [row addAction:[UIAction actionWithHandler:^(__kindof UIAction* action) {
-            [page dismissViewControllerAnimated:YES completion:^{ [self showLauncherSettingChoice:item category:category]; }];
+            UIAlertController* picker = [UIAlertController alertControllerWithTitle:item[@"title"]
+                message:@"เลือกค่าที่ต้องการ ระบบจะบันทึกให้อัตโนมัติ"
+                preferredStyle:UIAlertControllerStyleActionSheet];
+            for (NSDictionary* option in item[@"options"]) {
+                id optionValue = option[@"value"];
+                NSString* optionTitle = option[@"title"];
+                UIAlertActionStyle style = (current && [current isEqual:optionValue])
+                    ? UIAlertActionStyleDefault : UIAlertActionStyleDefault;
+                [picker addAction:[UIAlertAction actionWithTitle:optionTitle style:style handler:^(UIAlertAction* choice) {
+                    [self applyLauncherSettingValue:optionValue item:item category:category];
+                    [row setTitle:[NSString stringWithFormat:@"%@\n%@", item[@"title"], optionTitle]
+                         forState:UIControlStateNormal];
+                }]];
+            }
+            [picker addAction:[UIAlertAction actionWithTitle:@"ยกเลิก" style:UIAlertActionStyleCancel handler:nil]];
+            picker.popoverPresentationController.sourceView = row;
+            picker.popoverPresentationController.sourceRect = row.bounds;
+            [page presentViewController:picker animated:YES completion:nil];
         }] forControlEvents:UIControlEventTouchUpInside];
         [rows addArrangedSubview:row]; [row.heightAnchor constraintGreaterThanOrEqualToConstant:54 * uiScale].active = YES;
     }
