@@ -287,13 +287,36 @@ void apu::audio::SubmitFrame(uint32_t handle, uint32_t samplesGuestAddress)
         // the same conversion the SDL path makes; the sink folds them down.
         const uint32_t* in = reinterpret_cast<const uint32_t*>(guest::Base() + samplesGuestAddress);
         alignas(16) float out[kFrameFloats];
+        float channelPeak[kChannels]{};
+        uint32_t channelNonZero[kChannels]{};
         for (uint32_t s = 0; s < kSamplesPerChannel; s++)
             for (uint32_t c = 0; c < kChannels; c++)
             {
                 uint32_t bits; std::memcpy(&bits, &in[c * kSamplesPerChannel + s], 4);
                 bits = __builtin_bswap32(bits);
-                std::memcpy(&out[s * kChannels + c], &bits, 4);
+                float sample;
+                std::memcpy(&sample, &bits, 4);
+                out[s * kChannels + c] = sample;
+                const float magnitude = std::isfinite(sample) ? std::abs(sample) : 0.0f;
+                channelPeak[c] = std::max(channelPeak[c], magnitude);
+                if (magnitude > 1.0e-6f) channelNonZero[c]++;
             }
+
+        // This is the title's final 5.1 mixer output, before the iOS sink
+        // downmixes it. It distinguishes a silent guest mixer from a sink fault.
+        static thread_local auto lastMixerReport = Clock::time_point{};
+        const auto now = Clock::now();
+        if (lastMixerReport.time_since_epoch().count() == 0 ||
+            now - lastMixerReport >= std::chrono::seconds(2))
+        {
+            lastMixerReport = now;
+            LOGI("audio: mixer submit handle %u addr %08X; 5.1 FL %.5f/%u FR %.5f/%u "
+                 "FC %.5f/%u LFE %.5f/%u BL %.5f/%u BR %.5f/%u",
+                 i, samplesGuestAddress,
+                 channelPeak[0], channelNonZero[0], channelPeak[1], channelNonZero[1],
+                 channelPeak[2], channelNonZero[2], channelPeak[3], channelNonZero[3],
+                 channelPeak[4], channelNonZero[4], channelPeak[5], channelNonZero[5]);
+        }
         android::audio::Write(out, kSamplesPerChannel);
     }
     return;
