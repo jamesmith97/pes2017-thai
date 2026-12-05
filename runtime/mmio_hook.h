@@ -56,7 +56,7 @@ extern "C" void pes17_xma_register_store_width(uint32_t address, uint64_t value,
                 pes17_xma_register_store(pes17_ea, pes17_value);               \
             else                                                              \
                 pes17_xma_register_store_width(pes17_ea, pes17_value, 4);      \
-        }
+        } \
     } while (0)
 
 // Diagnostics: a stored +/-infinity, which a title computing 1/0 leaves where
