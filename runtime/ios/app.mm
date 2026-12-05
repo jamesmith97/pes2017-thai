@@ -758,7 +758,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     self.clipsToBounds = YES;
     self.fpsSamples = [NSMutableArray array];
     self.readout = [[UILabel alloc] initWithFrame:CGRectZero];
-    self.readout.font = [UIFont monospacedDigitSystemFontOfSize:10 weight:UIFontWeightBold];
+    self.readout.font = [UIFont monospacedDigitSystemFontOfSize:12 weight:UIFontWeightBold];
     self.readout.textColor = UIColor.whiteColor;
     self.readout.textAlignment = NSTextAlignmentLeft;
     [self addSubview:self.readout];
@@ -766,7 +766,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 }
 - (void)layoutSubviews {
     [super layoutSubviews];
-    self.readout.frame = CGRectMake(7, 3, CGRectGetWidth(self.bounds)-14, 16);
+    self.readout.frame = CGRectMake(10, 5, CGRectGetWidth(self.bounds)-20, 20);
 }
 - (void)updateFPS:(double)fps thermalState:(NSProcessInfoThermalState)state {
     NSString *label = @"NORMAL";
@@ -786,7 +786,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 }
 - (void)drawRect:(CGRect)rect {
     [super drawRect:rect];
-    CGRect area = CGRectMake(7, 23, MAX(1, CGRectGetWidth(self.bounds)-14), MAX(1, CGRectGetHeight(self.bounds)-29));
+    CGRect area = CGRectMake(10, 30, MAX(1, CGRectGetWidth(self.bounds)-20), MAX(1, CGRectGetHeight(self.bounds)-38));
     CGContextRef ctx = UIGraphicsGetCurrentContext();
     CGContextSetStrokeColorWithColor(ctx, [UIColor colorWithWhite:1 alpha:0.16].CGColor);
     CGContextSetLineWidth(ctx, 0.5);
@@ -810,7 +810,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         points[i] = CGPointMake(x, y);
     }
     UIBezierPath *line = [UIBezierPath bezierPath];
-    line.lineWidth = 2.2;
+    line.lineWidth = 3.2;
     line.lineCapStyle = kCGLineCapRound;
     line.lineJoinStyle = kCGLineJoinRound;
     [line moveToPoint:points[0]];
@@ -827,12 +827,12 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     }
     CGContextSaveGState(ctx);
     CGContextSetLineWidth(ctx, 5.0);
-    CGContextSetStrokeColorWithColor(ctx, [UIColor.systemTealColor colorWithAlphaComponent:0.18].CGColor);
+    CGContextSetStrokeColorWithColor(ctx, [UIColor.systemTealColor colorWithAlphaComponent:0.34].CGColor);
     CGContextSetLineCap(ctx, kCGLineCapRound);
     CGContextAddPath(ctx, line.CGPath);
     CGContextStrokePath(ctx);
     CGContextRestoreGState(ctx);
-    [[UIColor systemTealColor] setStroke];
+    [[UIColor colorWithRed:0.20 green:0.88 blue:1.0 alpha:1.0] setStroke];
     [line stroke];
 }
 @end
@@ -1130,7 +1130,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         _fps.userInteractionEnabled = NO;
         [_game addSubview:_fps];
     }
-    _thermalHUD = [[PESThermalHUD alloc] initWithFrame:CGRectMake(0, 0, 194, 58)];
+    _thermalHUD = [[PESThermalHUD alloc] initWithFrame:CGRectMake(0, 0, 248, 88)];
     _thermalHUD.hidden = YES;
     _thermalHUD.userInteractionEnabled = NO;
     [_game addSubview:_thermalHUD];
@@ -1165,7 +1165,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
                             ? w - safe.right - 82.0 * scale : safe.left + 8.0 * scale,
                             edgeTop, 74.0 * scale, 22.0 * scale);
     _thermalHUD.frame = CGRectMake(safe.left + 8.0 * scale, edgeTop + 2.0 * scale,
-                                   194.0 * scale, 58.0 * scale);
+                                   248.0 * scale, 88.0 * scale);
 
     _brand.font = [UIFont systemFontOfSize:MIN(52.0, MAX(27.0, 38.0 * scale))
                                     weight:UIFontWeightBlack];
