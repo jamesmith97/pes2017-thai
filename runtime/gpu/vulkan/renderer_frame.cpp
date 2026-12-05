@@ -29,15 +29,21 @@ namespace vk::renderer::detail
     // buffer is finished and waited for first, and a fresh one is begun if the
     // caller was in the middle of recording. Commands the recorder thread has
     // not made yet name it too, so it is waited for as well.
-    void RetireBeforeDestroy()
+    bool RetireBeforeDestroy()
     {
         const bool wasRecording = g.recording;
-        if (wasRecording) Submit(true);
+        if (wasRecording && !Submit(true)) return false;
+        // Drain commands that have been queued by the consumer but not yet
+        // executed by the recorder before waiting for the device.
         vk::record::Drain();
-        // The queue is in order, so nothing is outstanding afterwards.
-        vkDeviceWaitIdle(g.device);
+        if (vkDeviceWaitIdle(g.device) != VK_SUCCESS)
+        {
+            LOGE("renderer: could not idle the device before retiring textures");
+            return false;
+        }
         for (State::Slot& slot : g.slots) slot.inFlight = false;
-        if (wasRecording) BeginFrame();
+        if (wasRecording && !BeginFrame()) return false;
+        return true;
     }
 
     bool BeginFrame()
@@ -542,6 +548,12 @@ bool vk::renderer::EndOcclusionQuery(uint32_t tag, uint64_t& samples)
 }
 
 uint64_t vk::renderer::CompletedSubmission() { return CompletedSerial(); }
+
+bool vk::renderer::BeforeTextureDestroy()
+{
+    if (!g.device) return true;
+    return RetireBeforeDestroy();
+}
 
 void vk::renderer::BeforeStreamWrite(uint32_t physical, uint32_t size)
 {
