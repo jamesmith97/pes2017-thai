@@ -748,7 +748,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 @interface PESThermalHUD : UIView
 @property(nonatomic, strong) UILabel *readout;
 @property(nonatomic, strong) NSMutableArray<NSNumber *> *waveformSamples;
-- (void)updateFPS:(double)fps thermalState:(NSProcessInfoThermalState)state audioPeak:(float)audioPeak;
+- (void)updateFPS:(double)fps thermalState:(NSProcessInfoThermalState)state;
 @end
 
 @implementation PESThermalHUD
@@ -772,7 +772,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     [super layoutSubviews];
     self.readout.frame = CGRectMake(7, 3, CGRectGetWidth(self.bounds)-14, 16);
 }
-- (void)updateFPS:(double)fps thermalState:(NSProcessInfoThermalState)state audioPeak:(float)audioPeak {
+- (void)updateFPS:(double)fps thermalState:(NSProcessInfoThermalState)state {
     NSString *label = @"NORMAL";
     double value = 0.0;
     UIColor *color = [UIColor colorWithRed:0.30 green:0.95 blue:0.58 alpha:1];
@@ -782,9 +782,9 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         case NSProcessInfoThermalStateCritical: label = @"CRITICAL"; value = 3.0; color = UIColor.systemRedColor; break;
         case NSProcessInfoThermalStateNominal: default: break;
     }
-    self.readout.text = [NSString stringWithFormat:@"%.0f FPS  ·  %@  ·  AUDIO %d%%", fps, label, (int)lrintf(MIN(1.0f, MAX(0.0f, audioPeak)) * 100.0f)];
+    self.readout.text = [NSString stringWithFormat:@"%.0f FPS  ·  %@", fps, label];
     self.readout.textColor = color;
-    [self.waveformSamples addObject:@(MIN(1.0f, MAX(0.0f, audioPeak)))];
+    [self.waveformSamples addObject:@(MIN(1.0, MAX(0.0, fps / 60.0)))];
     if (self.waveformSamples.count > 36) [self.waveformSamples removeObjectAtIndex:0];
     [self setNeedsDisplay];
 }
@@ -801,8 +801,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     }
     CGContextStrokePath(ctx);
     if (self.waveformSamples.count < 2) return;
-    // Draw the actual post-downmix audio amplitude, not a synthetic animation.
-    // The centre line is silence; louder samples extend farther from it.
+    // Draw a rolling performance waveform derived from frame rate, independent of audio.
     const NSUInteger count = self.waveformSamples.count;
     const CGFloat step = CGRectGetWidth(area) / 35.0;
     CGPoint points[36];
@@ -2281,7 +2280,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     {
         _fpsShown = CACurrentMediaTime();
         const android::Stats stats = android::GetStats();
-        [_thermalHUD updateFPS:stats.fps thermalState:NSProcessInfo.processInfo.thermalState audioPeak:android::audio::OutputPeak()];
+        [_thermalHUD updateFPS:stats.fps thermalState:NSProcessInfo.processInfo.thermalState];
         [_game bringSubviewToFront:_thermalHUD];
     }
     if (_statusGone) return;
