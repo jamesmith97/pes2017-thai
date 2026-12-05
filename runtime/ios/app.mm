@@ -1632,18 +1632,48 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         [categoryRows.widthAnchor constraintEqualToAnchor:categoryScroll.frameLayoutGuide.widthAnchor]
     ]];
     for (NSDictionary* item in categories) {
+        UIStackView* card = [[UIStackView alloc] initWithFrame:CGRectZero];
+        card.axis = UILayoutConstraintAxisVertical;
+        card.spacing = 6 * uiScale;
+        card.backgroundColor = UIColor.secondarySystemGroupedBackgroundColor;
+        card.layer.cornerRadius = 12;
+        card.layoutMargins = UIEdgeInsetsMake(7 * uiScale, 9 * uiScale, 9 * uiScale, 9 * uiScale);
+        card.layoutMarginsRelativeArrangement = YES;
         UIButton* row = [UIButton buttonWithType:UIButtonTypeSystem];
         row.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
-        row.backgroundColor = UIColor.secondarySystemGroupedBackgroundColor; row.layer.cornerRadius = 12;
-        row.contentEdgeInsets = UIEdgeInsetsMake(11 * uiScale, 14 * uiScale, 11 * uiScale, 14 * uiScale);
-        [row setTitle:[NSString stringWithFormat:@"%@    ›\n%@", item[@"title"], item[@"detail"]] forState:UIControlStateNormal];
+        row.contentEdgeInsets = UIEdgeInsetsMake(8 * uiScale, 8 * uiScale, 8 * uiScale, 8 * uiScale);
+        [row setTitle:[NSString stringWithFormat:@"%@    ＋", item[@"title"]] forState:UIControlStateNormal];
         [row setTitleColor:UIColor.labelColor forState:UIControlStateNormal];
-        row.titleLabel.numberOfLines = 2; row.titleLabel.font = [UIFont systemFontOfSize:17 * uiScale weight:UIFontWeightSemibold];
+        row.titleLabel.font = [UIFont systemFontOfSize:17 * uiScale weight:UIFontWeightSemibold];
+        UILabel* detail = [UILabel new];
+        detail.text = item[@"detail"];
+        detail.textColor = UIColor.secondaryLabelColor;
+        detail.font = [UIFont systemFontOfSize:13 * uiScale];
+        detail.numberOfLines = 2;
+        UIButton* open = [UIButton buttonWithType:UIButtonTypeSystem];
+        [open setTitle:@"เปิดการตั้งค่าหมวดนี้  ›" forState:UIControlStateNormal];
+        [open setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+        open.backgroundColor = [UIColor colorWithRed:0.10 green:0.38 blue:0.72 alpha:1];
+        open.layer.cornerRadius = 9;
+        open.contentEdgeInsets = UIEdgeInsetsMake(9 * uiScale, 12 * uiScale, 9 * uiScale, 12 * uiScale);
+        detail.hidden = YES;
+        open.hidden = YES;
+        __block BOOL expanded = NO;
         [row addAction:[UIAction actionWithHandler:^(__kindof UIAction* action) {
+            expanded = !expanded;
+            detail.hidden = !expanded;
+            open.hidden = !expanded;
+            [row setTitle:[NSString stringWithFormat:@"%@    %@", item[@"title"], expanded ? @"－" : @"＋"]
+                 forState:UIControlStateNormal];
+            [UIView animateWithDuration:0.18 animations:^{ [categoryRows layoutIfNeeded]; }];
+        }] forControlEvents:UIControlEventTouchUpInside];
+        [open addAction:[UIAction actionWithHandler:^(__kindof UIAction* action) {
             [page dismissViewControllerAnimated:YES completion:^{ [self showLauncherSettingsCategory:item[@"key"]]; }];
         }] forControlEvents:UIControlEventTouchUpInside];
-        [categoryRows addArrangedSubview:row];
-        [row.heightAnchor constraintGreaterThanOrEqualToConstant:62 * uiScale].active = YES;
+        [card addArrangedSubview:row];
+        [card addArrangedSubview:detail];
+        [card addArrangedSubview:open];
+        [categoryRows addArrangedSubview:card];
     }
     UIButton* close = [UIButton buttonWithType:UIButtonTypeSystem];
     [close setTitle:@"ปิด" forState:UIControlStateNormal]; [close setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
