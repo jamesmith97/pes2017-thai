@@ -1515,6 +1515,19 @@ namespace
     void SweepSets()
     {
         g.lastSet = nullptr;
+
+        // Descriptor sets can still be referenced by recorded or in-flight
+        // command buffers. A frame-age grace period is not proof that the GPU
+        // has finished with them, just as it is not proof for image lifetime.
+        bool hasExpired = false;
+        for (const auto& [key, entry] : g.sets)
+            if (g.frame - entry.lastUsed >= kUnusedFrames) { hasExpired = true; break; }
+        if (!hasExpired)
+            for (const State::Set& entry : g.retiredSets)
+                if (g.frame - entry.lastUsed >= kUnusedFrames) { hasExpired = true; break; }
+        if (hasExpired && !vk::renderer::BeforeTextureDestroy())
+            return;
+
         for (auto entry = g.sets.begin(); entry != g.sets.end();)
         {
             if (g.frame - entry->second.lastUsed < kUnusedFrames) { ++entry; continue; }
