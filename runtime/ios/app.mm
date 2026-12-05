@@ -803,31 +803,26 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     }
     CGContextStrokePath(ctx);
     if (self.waveformSamples.count < 2) return;
-    // Draw a rolling thermal-pressure trace; FPS is shown only in the readout.
+    // Thermal state is categorical, so render a step trace rather than
+    // implying continuous temperature or audio amplitude between samples.
     const NSUInteger count = self.waveformSamples.count;
     const CGFloat step = CGRectGetWidth(area) / 35.0;
-    CGPoint points[36];
-    for (NSUInteger i = 0; i < count; ++i) {
-        CGFloat x = CGRectGetMinX(area) + step * i;
-        CGFloat amplitude = MIN(1.0, MAX(0.0, self.waveformSamples[i].doubleValue));
-        CGFloat y = CGRectGetMidY(area) - amplitude * CGRectGetHeight(area) * 0.46;
-        points[i] = CGPointMake(x, y);
-    }
     UIBezierPath *line = [UIBezierPath bezierPath];
     line.lineWidth = 2.2;
-    line.lineCapStyle = kCGLineCapRound;
-    line.lineJoinStyle = kCGLineJoinRound;
-    [line moveToPoint:points[0]];
-    for (NSUInteger i = 0; i + 1 < count; ++i) {
-        CGPoint p0 = points[i ? i - 1 : i];
-        CGPoint p1 = points[i];
-        CGPoint p2 = points[i + 1];
-        CGPoint p3 = points[(i + 2 < count) ? i + 2 : i + 1];
-        CGPoint c1 = CGPointMake(p1.x + (p2.x - p0.x) / 6.0,
-                                 p1.y + (p2.y - p0.y) / 6.0);
-        CGPoint c2 = CGPointMake(p2.x - (p3.x - p1.x) / 6.0,
-                                 p2.y - (p3.y - p1.y) / 6.0);
-        [line addCurveToPoint:p2 controlPoint1:c1 controlPoint2:c2];
+    line.lineCapStyle = kCGLineCapSquare;
+    line.lineJoinStyle = kCGLineJoinMiter;
+    CGFloat previousY = 0.0;
+    for (NSUInteger i = 0; i < count; ++i) {
+        CGFloat x = CGRectGetMinX(area) + step * i;
+        CGFloat level = MIN(1.0, MAX(0.0, self.waveformSamples[i].doubleValue));
+        CGFloat y = CGRectGetMaxY(area) - level * CGRectGetHeight(area) * 0.92;
+        if (i == 0) {
+            [line moveToPoint:CGPointMake(x, y)];
+        } else {
+            [line addLineToPoint:CGPointMake(x, previousY)];
+            [line addLineToPoint:CGPointMake(x, y)];
+        }
+        previousY = y;
     }
     CGContextSaveGState(ctx);
     CGContextSetLineWidth(ctx, 5.0);
