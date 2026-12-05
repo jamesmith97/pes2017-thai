@@ -1741,7 +1741,11 @@ void vk::textures::NewFrame()
         if (g.liveBytes > g.budget) Evict();
     }
     SweepImages();
-    DestroyDoomed();
+    // A frame-age grace period is not a GPU-completion guarantee. The images
+    // in doomed may still be named by submitted work or queued recorder calls.
+    // Retire them only after the renderer has drained and idled the device.
+    if (!g.doomed.empty() && vk::renderer::BeforeTextureDestroy())
+        DestroyDoomed();
 }
 
 void vk::textures::BeginUploads(uint32_t index)
