@@ -13,5 +13,7 @@ namespace apu::audio
     void     UnregisterClient(uint32_t handle);
     void     SubmitFrame(uint32_t handle, uint32_t samplesGuestAddress);
 
+    // Peak amplitude (0..1) accumulated by the mixer since the previous read.
+    float ConsumePeak();
     void Report();
 }
