@@ -20,6 +20,7 @@
 
 #include "../android/android.h"
 #include "../gpu/gpu.h"
+#include "../apu/audio.h"
 #include "../gpu/vulkan/renderer.h"
 #include "../install/install.h"
 #include "../install/crypto.h"
@@ -753,12 +754,12 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 }
 @end
 
-// Compact in-game telemetry. iOS exposes a thermal pressure state, not the
-// device's physical CPU/GPU temperature in degrees; graph the supported state.
+// Compact in-game telemetry. The graph is the real peak amplitude measured
+// from the title's final 5.1 mixer output, not FPS or thermal-state telemetry.
 @interface PESThermalHUD : UIView
 @property(nonatomic, strong) UILabel *readout;
 @property(nonatomic, strong) NSMutableArray<NSNumber *> *waveformSamples;
-- (void)updateFPS:(double)fps thermalState:(NSProcessInfoThermalState)state;
+- (void)updateFPS:(double)fps audioPeak:(float)peak;
 @end
 
 @implementation PESThermalHUD
@@ -782,21 +783,11 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     [super layoutSubviews];
     self.readout.frame = CGRectMake(7, 3, CGRectGetWidth(self.bounds)-14, 16);
 }
-- (void)updateFPS:(double)fps thermalState:(NSProcessInfoThermalState)state {
-    NSString *label = @"NORMAL";
-    double value = 0.0;
-    UIColor *color = [UIColor colorWithRed:0.30 green:0.95 blue:0.58 alpha:1];
-    switch (state) {
-        case NSProcessInfoThermalStateFair: label = @"FAIR"; value = 1.0; color = UIColor.systemYellowColor; break;
-        case NSProcessInfoThermalStateSerious: label = @"SERIOUS"; value = 2.0; color = UIColor.systemOrangeColor; break;
-        case NSProcessInfoThermalStateCritical: label = @"CRITICAL"; value = 3.0; color = UIColor.systemRedColor; break;
-        case NSProcessInfoThermalStateNominal: default: break;
-    }
-    self.readout.text = [NSString stringWithFormat:@"%.0f FPS  ·  %@", fps, label];
-    self.readout.textColor = color;
-    // The graph represents iOS thermal pressure, not frame rate. Keep FPS
-    // only in the numeric readout; thermalState is the sole graph input.
-    [self.waveformSamples addObject:@(value / 3.0)];
+- (void)updateFPS:(double)fps audioPeak:(float)peak {
+    const double level = MIN(1.0, MAX(0.0, (double)peak));
+    self.readout.text = [NSString stringWithFormat:@"%.0f FPS  ·  AUDIO %.0f%%", fps, level * 100.0];
+    self.readout.textColor = level > 0.001 ? UIColor.systemTealColor : UIColor.systemYellowColor;
+    [self.waveformSamples addObject:@(level)];
     if (self.waveformSamples.count > 36) [self.waveformSamples removeObjectAtIndex:0];
     [self setNeedsDisplay];
 }
@@ -813,8 +804,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     }
     CGContextStrokePath(ctx);
     if (self.waveformSamples.count < 2) return;
-    // Thermal state is categorical, so render a step trace rather than
-    // implying continuous temperature or audio amplitude between samples.
+    // Draw the sampled mixer peak envelope as a continuous audio waveform trace.
     const NSUInteger count = self.waveformSamples.count;
     const CGFloat step = CGRectGetWidth(area) / 35.0;
     UIBezierPath *line = [UIBezierPath bezierPath];
@@ -2287,7 +2277,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     {
         _fpsShown = CACurrentMediaTime();
         const android::Stats stats = android::GetStats();
-        [_thermalHUD updateFPS:stats.fps thermalState:NSProcessInfo.processInfo.thermalState];
+        [_thermalHUD updateFPS:stats.fps audioPeak:apu::audio::ConsumePeak()];
         [_game bringSubviewToFront:_thermalHUD];
     }
     if (_statusGone) return;
