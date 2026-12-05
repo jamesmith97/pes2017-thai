@@ -83,6 +83,7 @@ namespace
     std::atomic<uint64_t> g_underruns{ 0 };
     std::atomic<uint64_t> g_writes{ 0 };
     std::atomic<uint64_t> g_droppedWrites{ 0 };
+    std::atomic<float> g_outputPeak{ 0.0f };
 
     OSStatus Render(void*, AudioUnitRenderActionFlags* flags, const AudioTimeStamp*, UInt32,
                     UInt32 frames, AudioBufferList* buffers)
@@ -223,6 +224,7 @@ void android::audio::Close()
 }
 
 bool android::audio::IsOpen() { return g_open.load(std::memory_order_acquire); }
+float android::audio::OutputPeak() { return g_outputPeak.load(std::memory_order_relaxed); }
 void android::audio::SetMuted(bool muted) { g_muted.store(muted, std::memory_order_relaxed); }
 
 uint32_t android::audio::QueuedFrames()
@@ -260,6 +262,7 @@ void android::audio::Write(const float* samples, uint32_t frames)
         outputPeak = std::max(outputPeak, std::max(std::abs(stereo[i * 2]), std::abs(stereo[i * 2 + 1])));
         if (std::abs(stereo[i * 2]) > 1.0e-6f || std::abs(stereo[i * 2 + 1]) > 1.0e-6f) nonZeroOutput++;
     }
+    g_outputPeak.store(outputPeak, std::memory_order_relaxed);
     // The first few mixer frames may be silent while the title starts its
     // music voices. Keep the startup samples, then report live signal levels
     // every two seconds so a later BGM stream is visible in the device log.
