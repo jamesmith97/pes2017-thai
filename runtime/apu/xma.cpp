@@ -693,9 +693,30 @@ namespace
             return true;
         }
 
-        // Planar float from FFmpeg to interleaved 16-bit big-endian PCM, saturated.
-        void ConvertFrame(bool stereo)
+        // XMAFRAMES is expected to produce planar float PCM. Verify the
+        // decoder's actual output before interpreting AVFrame data as float;
+        // a format mismatch would otherwise turn valid decoded audio into
+        // near-zero/garbage samples without an obvious failure.
+        bool ConvertFrame(bool stereo)
         {
+            static std::atomic<uint32_t> formatReports{ 0 };
+            const auto format = static_cast<AVSampleFormat>(frame_->format);
+            const bool planarFloat = format == AV_SAMPLE_FMT_FLTP;
+            const int expectedChannels = stereo ? 2 : 1;
+            if (formatReports.fetch_add(1, std::memory_order_relaxed) < 8)
+                LOGI("xma: context %u decoded frame format %s (%d), samples %d, channels %d, rate %d",
+                     id, av_get_sample_fmt_name(format) ? av_get_sample_fmt_name(format) : "unknown",
+                     frame_->format, frame_->nb_samples, frame_->ch_layout.nb_channels, frame_->sample_rate);
+            if (!planarFloat || frame_->nb_samples < int(kSamplesPerFrame) ||
+                frame_->ch_layout.nb_channels < expectedChannels || !frame_->data[0] ||
+                (stereo && !frame_->data[1]))
+            {
+                XMAERR("context %u: unsupported decoded frame (format %d, samples %d, channels %d; expected planar float, %u channels)",
+                       id, frame_->format, frame_->nb_samples, frame_->ch_layout.nb_channels,
+                       unsigned(expectedChannels));
+                return false;
+            }
+
             constexpr float scale = float((1 << 15) - 1);
             int16_t* out = reinterpret_cast<int16_t*>(rawFrame_.data());
             const float* in[2] = { reinterpret_cast<const float*>(frame_->data[0]),
@@ -818,10 +839,10 @@ namespace
             const uint32_t paddingStart = uint32_t(uint8_t(stream.Copy(xmaFrame_.data() + 1, info.currentFrameSize)));
             PreparePacket(info.currentFrameSize, paddingStart);
             rawFrame_.fill(0);
-            if (PrepareDecoder(int(data->sample_rate), bool(data->is_stereo)) && DecodePacket())
+            if (PrepareDecoder(int(data->sample_rate), bool(data->is_stereo)) && DecodePacket() &&
+                ConvertFrame(bool(data->is_stereo)))
             {
                 framesDecoded++;
-                ConvertFrame(bool(data->is_stereo));
                 remainingSubframes_ = uint8_t(4 << data->is_stereo);
                 loopFrameOutputLimit_ = isLoopEndFrame ? uint8_t((data->loop_subframe_end + 1) << data->is_stereo) : 0;
                 if (loopStartSkipPending_)
