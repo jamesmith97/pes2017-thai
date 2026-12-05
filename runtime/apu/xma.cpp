@@ -1046,6 +1046,17 @@ void apu::xma::RegisterStore(uint32_t address, uint32_t value)
         // returns.
         g_kicks++;
         ForEachContext((r - kRegKick0) * 32, value, [](Context& c) { c.Work(); });
+
+        // Emit aggregate decoder counters from the live kick path. This is
+        // outside Context::Work(), so Report() can safely acquire context locks.
+        static auto lastSummary = std::chrono::steady_clock::time_point{};
+        const auto now = std::chrono::steady_clock::now();
+        if (lastSummary.time_since_epoch().count() == 0 ||
+            now - lastSummary >= std::chrono::seconds(2))
+        {
+            lastSummary = now;
+            Report();
+        }
     }
     else if (r >= kRegLock0 && r < kRegLock0 + 10)
     {
