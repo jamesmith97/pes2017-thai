@@ -9,8 +9,8 @@
 // nothing could poll a bit mask for a second write of the same value.
 //
 // Values passed to the diagnostic callback are in the recompiler's guest-store
-// representation, before the normal memory-store byte swap. Only aligned 32-bit
-// 32-bit writes are dispatched as XMA commands; other widths are observed, not executed.
+// representation, before the normal memory-store byte swap. Only aligned 32-bit writes are dispatched as XMA commands; other widths and
+// unaligned dword writes are observed, not executed.
 #include <cstdint>
 #include "guest_memory.h"
 
@@ -50,8 +50,12 @@ extern "C" void pes17_xma_register_store_width(uint32_t address, uint64_t value,
         const uint32_t pes17_ea = (x);                                        \
         const uint32_t pes17_value = (y);                                     \
         PPC_STORE_U32(pes17_ea, pes17_value);                                   \
-        if ((pes17_ea & 0xFFFF0000u) == 0x7FEA0000u)                          \
-            pes17_xma_register_store(pes17_ea, pes17_value);                      \
+        if (PES17_XMA_MMIO_WINDOW(pes17_ea)) {                                  \
+            if ((pes17_ea & 3u) == 0)                                          \
+                pes17_xma_register_store(pes17_ea, pes17_value);               \
+            else                                                              \
+                pes17_xma_register_store_width(pes17_ea, pes17_value, 4);      \
+        }
     } while (0)
 
 // Diagnostics: a stored +/-infinity, which a title computing 1/0 leaves where
