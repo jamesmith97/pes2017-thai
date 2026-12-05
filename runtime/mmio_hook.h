@@ -9,8 +9,9 @@
 // nothing could poll a bit mask for a second write of the same value.
 //
 // Values passed to the diagnostic callback are in the recompiler's guest-store
-// representation, before the normal memory-store byte swap. Only aligned 32-bit writes are dispatched as XMA commands; other widths and
-// unaligned dword writes are observed, not executed.
+// representation, before the normal memory-store byte swap. Only aligned
+// 32-bit writes are dispatched as XMA commands; other widths and unaligned
+// dword writes are observed, not executed.
 #include <cstdint>
 #include "guest_memory.h"
 
