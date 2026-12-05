@@ -19,6 +19,7 @@ extern "C" {
 #include <libavutil/channel_layout.h>
 #include <libavutil/error.h>
 #include <libavutil/log.h>
+#include <libavutil/samplefmt.h>
 }
 
 #include <algorithm>
@@ -736,6 +737,7 @@ namespace
                 }
                 if (stereo && channels == 1) out[o++] = out[o - 1];
             }
+            return true;
         }
 
         void Decode(ContextData* data)
