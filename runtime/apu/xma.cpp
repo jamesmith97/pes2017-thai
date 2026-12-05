@@ -355,9 +355,9 @@ namespace
                 now - lastPcmReport_ >= std::chrono::seconds(2))
             {
                 lastPcmReport_ = now;
-                LOGI("xma: context %u pcm frames %u nonzero %llu peak %u/32767; "
-                     "decoded PCM %llu peak %u/32767; ring PCM %llu peak %u/32767; "
-                     "input %s/%s output %s ring %u->%u pending subframes %u",
+                LOGI("xma: context %u frames %u; decoded PCM %llu peak %u/32767; "
+                     "ring PCM %llu peak %u/32767; input %s/%s output %s "
+                     "ring %u->%u pending subframes %u",
                      id, framesDecoded,
                      (unsigned long long)decodedNonZeroSamples, decodedPeak,
                      (unsigned long long)ringNonZeroSamples, ringPeak,
