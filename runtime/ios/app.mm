@@ -747,8 +747,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 // device's physical CPU/GPU temperature in degrees; graph the supported state.
 @interface PESThermalHUD : UIView
 @property(nonatomic, strong) UILabel *readout;
-@property(nonatomic, strong) NSMutableArray<NSNumber *> *thermalSamples;
-- (void)updateFPS:(double)fps thermalState:(NSProcessInfoThermalState)state;
+@property(nonatomic, strong) NSMutableArray<NSNumber *> *waveformSamples;
+- (void)updateFPS:(double)fps thermalState:(NSProcessInfoThermalState)state audioPeak:(float)audioPeak;
 @end
 
 @implementation PESThermalHUD
@@ -760,7 +760,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     self.layer.borderWidth = 1.0;
     self.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.22].CGColor;
     self.clipsToBounds = YES;
-    self.thermalSamples = [NSMutableArray array];
+    self.waveformSamples = [NSMutableArray array];
     self.readout = [[UILabel alloc] initWithFrame:CGRectZero];
     self.readout.font = [UIFont monospacedDigitSystemFontOfSize:10 weight:UIFontWeightBold];
     self.readout.textColor = UIColor.whiteColor;
@@ -772,7 +772,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     [super layoutSubviews];
     self.readout.frame = CGRectMake(7, 3, CGRectGetWidth(self.bounds)-14, 16);
 }
-- (void)updateFPS:(double)fps thermalState:(NSProcessInfoThermalState)state {
+- (void)updateFPS:(double)fps thermalState:(NSProcessInfoThermalState)state audioPeak:(float)audioPeak {
     NSString *label = @"NORMAL";
     double value = 0.0;
     UIColor *color = [UIColor colorWithRed:0.30 green:0.95 blue:0.58 alpha:1];
@@ -782,10 +782,10 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         case NSProcessInfoThermalStateCritical: label = @"CRITICAL"; value = 3.0; color = UIColor.systemRedColor; break;
         case NSProcessInfoThermalStateNominal: default: break;
     }
-    self.readout.text = [NSString stringWithFormat:@"%.0f FPS  ·  THERMAL %@", fps, label];
+    self.readout.text = [NSString stringWithFormat:@"%.0f FPS  ·  %@  ·  AUDIO %d%%", fps, label, (int)lrintf(MIN(1.0f, MAX(0.0f, audioPeak)) * 100.0f)];
     self.readout.textColor = color;
-    [self.thermalSamples addObject:@(value)];
-    if (self.thermalSamples.count > 36) [self.thermalSamples removeObjectAtIndex:0];
+    [self.waveformSamples addObject:@(MIN(1.0f, MAX(0.0f, audioPeak)))];
+    if (self.waveformSamples.count > 36) [self.waveformSamples removeObjectAtIndex:0];
     [self setNeedsDisplay];
 }
 - (void)drawRect:(CGRect)rect {
@@ -800,17 +800,16 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         CGContextAddLineToPoint(ctx, CGRectGetMaxX(area), y);
     }
     CGContextStrokePath(ctx);
-    if (self.thermalSamples.count < 2) return;
-    // Draw a softly interpolated waveform rather than straight segments.
-    // Catmull-Rom control points keep the curve smooth without overshooting
-    // the thermal-state samples (which are discrete pressure levels, not °C).
-    const NSUInteger count = self.thermalSamples.count;
+    if (self.waveformSamples.count < 2) return;
+    // Draw the actual post-downmix audio amplitude, not a synthetic animation.
+    // The centre line is silence; louder samples extend farther from it.
+    const NSUInteger count = self.waveformSamples.count;
     const CGFloat step = CGRectGetWidth(area) / 35.0;
     CGPoint points[36];
     for (NSUInteger i = 0; i < count; ++i) {
         CGFloat x = CGRectGetMinX(area) + step * i;
-        CGFloat y = CGRectGetMaxY(area) - CGRectGetHeight(area) *
-                    MIN(3.0, MAX(0.0, self.thermalSamples[i].doubleValue)) / 3.0;
+        CGFloat amplitude = MIN(1.0, MAX(0.0, self.waveformSamples[i].doubleValue));
+        CGFloat y = CGRectGetMidY(area) - amplitude * CGRectGetHeight(area) * 0.46;
         points[i] = CGPointMake(x, y);
     }
     UIBezierPath *line = [UIBezierPath bezierPath];
@@ -2282,7 +2281,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     {
         _fpsShown = CACurrentMediaTime();
         const android::Stats stats = android::GetStats();
-        [_thermalHUD updateFPS:stats.fps thermalState:NSProcessInfo.processInfo.thermalState];
+        [_thermalHUD updateFPS:stats.fps thermalState:NSProcessInfo.processInfo.thermalState audioPeak:android::audio::OutputPeak()];
         [_game bringSubviewToFront:_thermalHUD];
     }
     if (_statusGone) return;
