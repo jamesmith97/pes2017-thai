@@ -398,6 +398,7 @@ namespace
         uint32_t allocPool = 0;   // the pool the last set came from
         // Images nothing names any more, waiting to be destroyed a few a frame.
         std::deque<Image> doomed;
+        bool doomedSafe = false;  // device was idled after the latest release
         Image fallback;
         Image fallbackCube, fallback3D;   // for slots declared as a cube map, a volume
         uint64_t kindMismatches = 0;
@@ -1552,6 +1553,7 @@ namespace
             g.byContent.erase(entry);
         g.liveBytes -= image.bytes;
         g.doomed.push_back(std::move(image));
+        g.doomedSafe = false;
         image = Image{};
         g.freeIds.push_back(id);
     }
@@ -1741,11 +1743,15 @@ void vk::textures::NewFrame()
         if (g.liveBytes > g.budget) Evict();
     }
     SweepImages();
-    // A frame-age grace period is not a GPU-completion guarantee. The images
-    // in doomed may still be named by submitted work or queued recorder calls.
-    // Retire them only after the renderer has drained and idled the device.
-    if (!g.doomed.empty() && vk::renderer::BeforeTextureDestroy())
+    // A frame-age grace period is not a GPU-completion guarantee. Idle once
+    // after each batch of releases, then destroy the now-safe queue gradually
+    // without stalling every subsequent frame.
+    if (!g.doomed.empty() && !g.doomedSafe)
+        g.doomedSafe = vk::renderer::BeforeTextureDestroy();
+    if (g.doomedSafe)
         DestroyDoomed();
+    if (g.doomed.empty())
+        g.doomedSafe = false;
 }
 
 void vk::textures::BeginUploads(uint32_t index)
