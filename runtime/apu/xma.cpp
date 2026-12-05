@@ -296,6 +296,8 @@ namespace
         std::mutex lock;
         std::atomic<bool> allocated{ false };
         uint32_t framesDecoded = 0;
+        uint64_t decodedNonZeroSamples = 0;
+        uint32_t decodedPeak = 0;
         uint32_t kicks = 0;
 
         bool Setup(uint32_t contextId, uint32_t guestAddress)
@@ -671,6 +673,9 @@ namespace
                 {
                     float v = std::clamp(in[c][i], -1.0f, 1.0f) * scale;
                     int16_t s = int16_t(v);
+                    const uint32_t magnitude = uint32_t(std::abs(int32_t(s)));
+                    decodedPeak = std::max(decodedPeak, magnitude);
+                    if (magnitude > 1) decodedNonZeroSamples++;
                     out[o++] = int16_t(__builtin_bswap16(uint16_t(s)));
                 }
                 if (stereo && channels == 1) out[o++] = out[o - 1];
@@ -1020,11 +1025,15 @@ void apu::xma::Report()
 {
     if (!g_ready) return;
     uint64_t frames = 0;
+    uint64_t nonZeroSamples = 0;
+    uint32_t decodedPeak = 0;
     uint32_t used = 0;
     for (auto& c : g_contexts)
     {
         std::lock_guard<std::mutex> guard(c.lock);
         frames += c.framesDecoded;
+        nonZeroSamples += c.decodedNonZeroSamples;
+        decodedPeak = std::max(decodedPeak, c.decodedPeak);
         if (c.kicks) used++;
     }
     uint32_t peak = 0;
@@ -1032,7 +1041,8 @@ void apu::xma::Report()
         std::lock_guard<std::mutex> guard(g_allocation);
         peak = g_peakAllocated;
     }
-    LOGI("xma: %u kicks, %u locks, %u clears, %u lock-all stores; %llu frames decoded on %u contexts (peak %u allocated); %u errors",
+    LOGI("xma: %u kicks, %u locks, %u clears, %u lock-all stores; %llu frames decoded on %u contexts (peak %u allocated); PCM nonzero samples %llu, peak %u/32767; %u errors",
          g_kicks.load(), g_locks.load(), g_clears.load(), g_lockAllStores.load(),
-         (unsigned long long)frames, used, peak, g_errors.load());
+         (unsigned long long)frames, used, peak,
+         (unsigned long long)nonZeroSamples, decodedPeak, g_errors.load());
 }
