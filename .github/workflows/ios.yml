@@ -39,10 +39,10 @@ jobs:
           echo "Building ref: $GITHUB_REF"
           echo "Building commit: $GITHUB_SHA"
           case "$GITHUB_REF" in
-            refs/heads/feature/ios-launcher-ui|refs/heads/feature/ios-launcher-settings|refs/heads/fix/ios-disable-live-activity-extension)
+            refs/heads/feature/ios-launcher-ui|refs/heads/feature/ios-launcher-settings|refs/heads/fix/ios-disable-live-activity-extension|refs/heads/fix/ios-bgm-diagnostics-settings-hud)
               ;;
             *)
-              echo "::error::Run this workflow from feature/ios-launcher-ui, feature/ios-launcher-settings, or fix/ios-disable-live-activity-extension."
+              echo "::error::Run this workflow from feature/ios-launcher-ui, feature/ios-launcher-settings, fix/ios-disable-live-activity-extension, or fix/ios-bgm-diagnostics-settings-hud."
               exit 1
               ;;
           esac
