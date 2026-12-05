@@ -743,7 +743,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 // device's physical CPU/GPU temperature in degrees; graph the supported state.
 @interface PESThermalHUD : UIView
 @property(nonatomic, strong) UILabel *readout;
-@property(nonatomic, strong) NSMutableArray<NSNumber *> *fpsSamples;
+@property(nonatomic, strong) NSMutableArray<NSNumber *> *thermalSamples;
 - (void)updateFPS:(double)fps thermalState:(NSProcessInfoThermalState)state;
 @end
 
@@ -756,7 +756,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     self.layer.borderWidth = 1.0;
     self.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.22].CGColor;
     self.clipsToBounds = YES;
-    self.fpsSamples = [NSMutableArray array];
+    self.thermalSamples = [NSMutableArray array];
     self.readout = [[UILabel alloc] initWithFrame:CGRectZero];
     self.readout.font = [UIFont monospacedDigitSystemFontOfSize:10 weight:UIFontWeightBold];
     self.readout.textColor = UIColor.whiteColor;
@@ -780,8 +780,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     }
     self.readout.text = [NSString stringWithFormat:@"%.0f FPS  ·  THERMAL %@", fps, label];
     self.readout.textColor = color;
-    [self.fpsSamples addObject:@(MIN(120.0, MAX(0.0, fps)))];
-    if (self.fpsSamples.count > 36) [self.fpsSamples removeObjectAtIndex:0];
+    [self.thermalSamples addObject:@(value)];
+    if (self.thermalSamples.count > 36) [self.thermalSamples removeObjectAtIndex:0];
     [self setNeedsDisplay];
 }
 - (void)drawRect:(CGRect)rect {
@@ -796,17 +796,17 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         CGContextAddLineToPoint(ctx, CGRectGetMaxX(area), y);
     }
     CGContextStrokePath(ctx);
-    if (self.fpsSamples.count < 2) return;
+    if (self.thermalSamples.count < 2) return;
     // Draw a softly interpolated waveform rather than straight segments.
     // Catmull-Rom control points keep the curve smooth without overshooting
     // the thermal-state samples (which are discrete pressure levels, not °C).
-    const NSUInteger count = self.fpsSamples.count;
+    const NSUInteger count = self.thermalSamples.count;
     const CGFloat step = CGRectGetWidth(area) / 35.0;
     CGPoint points[36];
     for (NSUInteger i = 0; i < count; ++i) {
         CGFloat x = CGRectGetMinX(area) + step * i;
         CGFloat y = CGRectGetMaxY(area) - CGRectGetHeight(area) *
-                    MIN(120.0, MAX(0.0, self.fpsSamples[i].doubleValue)) / 120.0;
+                    MIN(3.0, MAX(0.0, self.thermalSamples[i].doubleValue)) / 3.0;
         points[i] = CGPointMake(x, y);
     }
     UIBezierPath *line = [UIBezierPath bezierPath];
