@@ -1711,6 +1711,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
             for (NSDictionary* option in item[@"options"])
                 if (current && [current isEqual:option[@"value"]]) { selectedTitle = option[@"title"]; break; }
             UIButton* button = [UIButton buttonWithType:UIButtonTypeSystem];
+            button.accessibilityIdentifier = item[@"key"];
             button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
             button.backgroundColor = UIColor.secondarySystemGroupedBackgroundColor;
             button.layer.cornerRadius = 9;
@@ -1727,8 +1728,30 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
                     id optionValue = option[@"value"];
                     [picker addAction:[UIAlertAction actionWithTitle:optionTitle style:UIAlertActionStyleDefault handler:^(UIAlertAction* choice) {
                         [self applyLauncherSettingValue:optionValue item:item category:category[@"key"]];
-                        [button setTitle:[NSString stringWithFormat:@"%@\nปัจจุบัน: %@   ›", item[@"title"], optionTitle]
-                                forState:UIControlStateNormal];
+                        // A preset can change several settings at once. Refresh every
+                        // visible row from defaults without dismissing or rebuilding the page.
+                        NSUserDefaults* updatedDefaults = NSUserDefaults.standardUserDefaults;
+                        for (NSDictionary* refreshCategory in categories) {
+                            for (NSDictionary* refreshItem in [self launcherSettingItemsForCategory:refreshCategory[@"key"]]) {
+                                id refreshedValue = [updatedDefaults objectForKey:refreshItem[@"key"]];
+                                NSString* refreshedTitle = @"ยังไม่กำหนด";
+                                for (NSDictionary* refreshedOption in refreshItem[@"options"]) {
+                                    if (refreshedValue && [refreshedValue isEqual:refreshedOption[@"value"]]) {
+                                        refreshedTitle = refreshedOption[@"title"];
+                                        break;
+                                    }
+                                }
+                                for (UIView* candidate in rows.arrangedSubviews) {
+                                    if (![candidate isKindOfClass:UIButton.class]) continue;
+                                    UIButton* visibleRow = (UIButton*)candidate;
+                                    if ([visibleRow.accessibilityIdentifier isEqualToString:refreshItem[@"key"]]) {
+                                        [visibleRow setTitle:[NSString stringWithFormat:@"%@\nปัจจุบัน: %@   ›",
+                                            refreshItem[@"title"], refreshedTitle] forState:UIControlStateNormal];
+                                        break;
+                                    }
+                                }
+                            }
+                        }
                     }]];
                 }
                 [picker addAction:[UIAlertAction actionWithTitle:@"ยกเลิก" style:UIAlertActionStyleCancel handler:nil]];
