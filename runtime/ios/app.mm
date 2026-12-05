@@ -797,13 +797,41 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     }
     CGContextStrokePath(ctx);
     if (self.thermalSamples.count < 2) return;
-    UIBezierPath *line = [UIBezierPath bezierPath];
-    line.lineWidth = 1.8;
-    for (NSUInteger i=0; i<self.thermalSamples.count; ++i) {
-        CGFloat x = CGRectGetMinX(area) + CGRectGetWidth(area) * i / 35.0;
-        CGFloat y = CGRectGetMaxY(area) - CGRectGetHeight(area) * self.thermalSamples[i].doubleValue / 3.0;
-        if (i == 0) [line moveToPoint:CGPointMake(x,y)]; else [line addLineToPoint:CGPointMake(x,y)];
+    // Draw a softly interpolated waveform rather than straight segments.
+    // Catmull-Rom control points keep the curve smooth without overshooting
+    // the thermal-state samples (which are discrete pressure levels, not °C).
+    const NSUInteger count = self.thermalSamples.count;
+    const CGFloat step = CGRectGetWidth(area) / 35.0;
+    CGPoint points[36];
+    for (NSUInteger i = 0; i < count; ++i) {
+        CGFloat x = CGRectGetMinX(area) + step * i;
+        CGFloat y = CGRectGetMaxY(area) - CGRectGetHeight(area) *
+                    MIN(3.0, MAX(0.0, self.thermalSamples[i].doubleValue)) / 3.0;
+        points[i] = CGPointMake(x, y);
     }
+    UIBezierPath *line = [UIBezierPath bezierPath];
+    line.lineWidth = 2.2;
+    line.lineCapStyle = kCGLineCapRound;
+    line.lineJoinStyle = kCGLineJoinRound;
+    [line moveToPoint:points[0]];
+    for (NSUInteger i = 0; i + 1 < count; ++i) {
+        CGPoint p0 = points[i ? i - 1 : i];
+        CGPoint p1 = points[i];
+        CGPoint p2 = points[i + 1];
+        CGPoint p3 = points[(i + 2 < count) ? i + 2 : i + 1];
+        CGPoint c1 = CGPointMake(p1.x + (p2.x - p0.x) / 6.0,
+                                 p1.y + (p2.y - p0.y) / 6.0);
+        CGPoint c2 = CGPointMake(p2.x - (p3.x - p1.x) / 6.0,
+                                 p2.y - (p3.y - p1.y) / 6.0);
+        [line addCurveToPoint:p2 controlPoint1:c1 controlPoint2:c2];
+    }
+    CGContextSaveGState(ctx);
+    CGContextSetLineWidth(ctx, 5.0);
+    CGContextSetStrokeColorWithColor(ctx, [UIColor.systemTealColor colorWithAlphaComponent:0.18].CGColor);
+    CGContextSetLineCap(ctx, kCGLineCapRound);
+    CGContextAddPath(ctx, line.CGPath);
+    CGContextStrokePath(ctx);
+    CGContextRestoreGState(ctx);
     [[UIColor systemTealColor] setStroke];
     [line stroke];
 }
