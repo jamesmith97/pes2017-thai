@@ -803,7 +803,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     }
     CGContextStrokePath(ctx);
     if (self.waveformSamples.count < 2) return;
-    // Draw a rolling performance waveform derived from frame rate, independent of audio.
+    // Draw a rolling thermal-pressure trace; FPS is shown only in the readout.
     const NSUInteger count = self.waveformSamples.count;
     const CGFloat step = CGRectGetWidth(area) / 35.0;
     CGPoint points[36];
