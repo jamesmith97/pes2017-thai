@@ -126,12 +126,12 @@ namespace
     {
         char text[512];
         if (total)
-            // The launcher status label is intentionally a single line. Keep
-            // the percentage first so it is never hidden by a long CPK name.
-            std::snprintf(text, sizeof text, "กำลังติดตั้ง %.1f%% · %.2f / %.2f GB · %s",
+            // Keep the progress label short and deterministic: the percentage
+            // and byte counts must remain visible on narrow iPhone screens.
+            // The current filename is available in installer diagnostics.
+            std::snprintf(text, sizeof text, "ติดตั้ง %.1f%% · %.2f/%.2f GB",
                           100.0 * double(done) / double(total),
-                          double(done) / 1e9, double(total) / 1e9,
-                          file ? file : "กำลังคัดลอกไฟล์เกม");
+                          double(done) / 1e9, double(total) / 1e9);
         else
             std::snprintf(text, sizeof text, "⏳ %s", file && file[0] ? file : "กำลังเตรียมการติดตั้ง");
         {
@@ -1102,12 +1102,13 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     [NSNotificationCenter.defaultCenter addObserverForName:@"PESInstallProgressDidChange"
         object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             NSString *message = note.userInfo[@"text"];
-            if (message.length) self->_downloadStatus.text = message;
             double fraction = [note.userInfo[@"fraction"] doubleValue];
             if (fraction >= 0.0) {
                 self->_downloadProgress.progress = (float)fraction;
-                self->_downloadStatus.text = [NSString stringWithFormat:@"กำลังติดตั้ง ISO  %.1f%%  ·  %@",
-                    100.0 * fraction, message ?: @"กำลังคัดลอกไฟล์เกม"];
+                // InstallReport already formats a compact percentage. Do not
+                // prepend a second percentage or duplicate the whole message.
+                self->_downloadStatus.text = message.length ? message :
+                    [NSString stringWithFormat:@"ติดตั้ง %.1f%%", 100.0 * fraction];
             } else {
                 self->_downloadProgress.progress = 0.0f;
                 self->_downloadStatus.text = message.length ? message : @"กำลังเตรียมติดตั้ง ISO…";
