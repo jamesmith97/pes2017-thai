@@ -212,18 +212,32 @@ void android::audio::Write(const float* samples, uint32_t frames)
 {
     if (!samples || !frames || !IsOpen()) return;
     if (g_ring.Free() < frames) { g_droppedWrites.fetch_add(1, std::memory_order_relaxed); return; }
-    g_writes.fetch_add(1, std::memory_order_relaxed);
+    const uint64_t writeNumber = g_writes.fetch_add(1, std::memory_order_relaxed) + 1;
     constexpr float kCentre = 0.7071f, kSurround = 0.7071f, kLfe = 0.5f;
     static thread_local std::vector<float> stereo;
     stereo.resize(size_t(frames) * kOutChannels);
+    float inputPeak = 0.0f, outputPeak = 0.0f;
+    uint32_t nonZeroInput = 0, nonZeroOutput = 0;
     for (uint32_t i = 0; i < frames; i++)
     {
         const float* in = samples + size_t(i) * kGuestChannels;
+        for (uint32_t c = 0; c < kGuestChannels; c++)
+        {
+            const float v = std::isfinite(in[c]) ? std::abs(in[c]) : 0.0f;
+            inputPeak = std::max(inputPeak, v);
+            if (v > 1.0e-6f) nonZeroInput++;
+        }
         const float left = in[0] + kCentre * in[2] + kLfe * in[3] + kSurround * in[4];
         const float right = in[1] + kCentre * in[2] + kLfe * in[3] + kSurround * in[5];
         stereo[i * 2] = std::clamp(left, -1.0f, 1.0f);
         stereo[i * 2 + 1] = std::clamp(right, -1.0f, 1.0f);
+        outputPeak = std::max(outputPeak, std::max(std::abs(stereo[i * 2]), std::abs(stereo[i * 2 + 1])));
+        if (std::abs(stereo[i * 2]) > 1.0e-6f || std::abs(stereo[i * 2 + 1]) > 1.0e-6f) nonZeroOutput++;
     }
+    if (writeNumber <= 16)
+        LOGI("audio: iOS sink batch %llu input peak %.6f nonzero %u/%u; stereo peak %.6f nonzero %u/%u",
+             (unsigned long long)writeNumber, inputPeak, nonZeroInput, frames * kGuestChannels,
+             outputPeak, nonZeroOutput, frames);
     g_ring.Push(stereo.data(), frames);
 }
 #endif  // PES17_ANDROID && PES17_IOS
