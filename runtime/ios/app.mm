@@ -1877,9 +1877,9 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
             for (NSDictionary* option in item[@"options"]) {
                 id optionValue = option[@"value"];
                 NSString* optionTitle = option[@"title"];
-                UIAlertActionStyle style = (current && [current isEqual:optionValue])
-                    ? UIAlertActionStyleDefault : UIAlertActionStyleDefault;
-                [picker addAction:[UIAlertAction actionWithTitle:optionTitle style:style handler:^(UIAlertAction* choice) {
+                NSString* displayTitle = (current && [current isEqual:optionValue])
+                    ? [NSString stringWithFormat:@"✓ %@", optionTitle] : optionTitle;
+                [picker addAction:[UIAlertAction actionWithTitle:displayTitle style:UIAlertActionStyleDefault handler:^(UIAlertAction* choice) {
                     [self applyLauncherSettingValue:optionValue item:item category:category];
                     [row setTitle:[NSString stringWithFormat:@"%@\n%@", item[@"title"], optionTitle]
                          forState:UIControlStateNormal];
