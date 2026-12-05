@@ -10,7 +10,7 @@
 //
 // Values passed to the diagnostic callback are in the recompiler's guest-store
 // representation, before the normal memory-store byte swap. Only aligned 32-bit
-// writes are dispatched as XMA commands; other widths are observed, not executed.
+// 32-bit writes are dispatched as XMA commands; other widths are observed, not executed.
 #include <cstdint>
 #include "guest_memory.h"
 
