@@ -1047,16 +1047,6 @@ void apu::xma::RegisterStore(uint32_t address, uint32_t value)
         g_kicks++;
         ForEachContext((r - kRegKick0) * 32, value, [](Context& c) { c.Work(); });
 
-        // Emit aggregate decoder counters from the live kick path. This is
-        // outside Context::Work(), so Report() can safely acquire context locks.
-        static auto lastSummary = std::chrono::steady_clock::time_point{};
-        const auto now = std::chrono::steady_clock::now();
-        if (lastSummary.time_since_epoch().count() == 0 ||
-            now - lastSummary >= std::chrono::seconds(2))
-        {
-            lastSummary = now;
-            Report();
-        }
     }
     else if (r >= kRegLock0 && r < kRegLock0 + 10)
     {
@@ -1080,6 +1070,18 @@ void apu::xma::RegisterStore(uint32_t address, uint32_t value)
     else if (g_unknownStores++ < 8)
     {
         LOGW("xma: store of %08X to register %04X", value, r);
+    }
+
+    // Report on register traffic, not only KICK. Some titles may configure and
+    // lock XMA contexts without ever reaching the decoder's KICK registers;
+    // reporting here makes that distinction visible in the runtime log.
+    static auto lastSummary = std::chrono::steady_clock::time_point{};
+    const auto now = std::chrono::steady_clock::now();
+    if (lastSummary.time_since_epoch().count() == 0 ||
+        now - lastSummary >= std::chrono::seconds(2))
+    {
+        lastSummary = now;
+        Report();
     }
 }
 
