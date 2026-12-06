@@ -815,7 +815,10 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     for (NSUInteger i = 0; i < count; ++i) {
         CGFloat x = CGRectGetMinX(area) + step * i;
         CGFloat level = MIN(1.0, MAX(0.0, self.waveformSamples[i].doubleValue));
-        CGFloat y = CGRectGetMaxY(area) - level * CGRectGetHeight(area) * 0.92;
+        // Preserve the true percentage in the readout, but amplify small
+        // mixer peaks for the graph. Keep a visible idle baseline when silent.
+        CGFloat visualLevel = MIN(1.0, MAX(0.06, level * 8.0));
+        CGFloat y = CGRectGetMaxY(area) - visualLevel * CGRectGetHeight(area) * 0.92;
         if (i == 0) {
             [line moveToPoint:CGPointMake(x, y)];
         } else {
