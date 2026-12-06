@@ -252,6 +252,9 @@ namespace
         }
         uint32_t Write(const uint8_t* src, uint32_t count)
         {
+            // A zero-capacity ring, an unmapped guest pointer, or a corrupt
+            // write cursor must never reach memcpy below.
+            if (!buffer_ || !src || !capacity_ || write_ >= capacity_) return 0;
             count = std::min(count, capacity_);
             if (!count) return 0;
             if (write_ + count < capacity_)
@@ -524,7 +527,18 @@ namespace
 
             const int8_t rawOffset = int8_t(totalSubframes - remainingSubframes_);
             const uint8_t* pcm = rawFrame_.data() + kOutputBytesPerBlock * rawOffset;
-            const uint32_t bytesWritten = rb->Write(pcm, uint32_t(toWrite) * kOutputBytesPerBlock);
+            const uint32_t requestedBytes = uint32_t(toWrite) * kOutputBytesPerBlock;
+            const uint32_t bytesWritten = rb->Write(pcm, requestedBytes);
+            if (bytesWritten != requestedBytes)
+            {
+                // Do not advance decoder/ring accounting when the guest ring
+                // could not accept the complete PCM block. Retry on a later
+                // kick instead of silently dropping samples or looping here.
+                XMAERR("context %u: PCM ring write incomplete (%u/%u bytes)",
+                       id, bytesWritten, requestedBytes);
+                remainingBlocks_ = 0;
+                return;
+            }
             // Count only PCM that actually reached the guest output ring, after
             // subframe/loop trimming. The source is big-endian int16 PCM.
             for (uint32_t offset = 0; offset + sizeof(uint16_t) <= bytesWritten; offset += sizeof(uint16_t))
