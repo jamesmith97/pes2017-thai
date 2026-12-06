@@ -335,8 +335,9 @@ namespace vk::renderer::detail
         }
         if (res == VK_TIMEOUT)
         {
-            LOGE("renderer: fence wait timed out for %s; aborting wait to avoid permanent hang", what);
-            slot.inFlight = false;
+            LOGE("renderer: fence wait timed out for %s; aborting this frame without reusing the slot", what);
+            // The GPU may still be using this slot. Keep it in flight so a later
+            // BeginFrame cannot recycle its command pool or arena before the fence signals.
             return false;
         }
         if (vk::pipeline::Failed(res, what))
