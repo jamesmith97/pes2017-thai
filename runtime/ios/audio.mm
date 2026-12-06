@@ -118,6 +118,20 @@ namespace
             return noErr;
         }
         const uint32_t got = g_ring.Pop(out, wanted);
+        if (got)
+        {
+            // Measure samples actually copied into RemoteIO's render buffer,
+            // not merely samples queued by the mixer. This makes the HUD
+            // distinguish a live output callback from a stalled/empty sink.
+            float renderPeak = 0.0f;
+            for (uint32_t i = 0; i < got * kOutChannels; ++i)
+                renderPeak = std::max(renderPeak, std::abs(out[i]));
+            float previousPeak = g_outputPeak.load(std::memory_order_relaxed);
+            while (previousPeak < renderPeak &&
+                   !g_outputPeak.compare_exchange_weak(previousPeak, renderPeak,
+                                                       std::memory_order_release,
+                                                       std::memory_order_relaxed)) {}
+        }
         if (got < wanted)
         {
             std::memset(out + size_t(got) * kOutChannels, 0, size_t(wanted - got) * kOutChannels * sizeof(float));
@@ -278,14 +292,8 @@ void android::audio::Write(const float* samples, uint32_t frames)
         outputPeak = std::max(outputPeak, std::max(std::abs(stereo[i * 2]), std::abs(stereo[i * 2 + 1])));
         if (std::abs(stereo[i * 2]) > 1.0e-6f || std::abs(stereo[i * 2 + 1]) > 1.0e-6f) nonZeroOutput++;
     }
-    // Keep the maximum post-downmix level until the HUD samples it. A
-    // simple store loses nearly every short mixer frame because the HUD ticks
-    // at 2 Hz while the audio writer runs about 187 times per second.
-    float previousOutputPeak = g_outputPeak.load(std::memory_order_relaxed);
-    while (previousOutputPeak < outputPeak &&
-           !g_outputPeak.compare_exchange_weak(previousOutputPeak, outputPeak,
-                                               std::memory_order_release,
-                                               std::memory_order_relaxed)) {}
+    // The HUD peak is accumulated in Render(), from samples actually copied
+    // into RemoteIO's output buffer rather than samples merely queued here.
     // The first few mixer frames may be silent while the title starts its
     // music voices. Keep the startup samples, then report live signal levels
     // every two seconds so a later BGM stream is visible in the device log.
