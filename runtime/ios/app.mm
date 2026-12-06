@@ -35,6 +35,10 @@
 
 #include <pthread.h>
 #include <unistd.h>
+#include <mach/mach.h>
+#include <mach/mach_host.h>
+#include <mach/task_info.h>
+#include <mach/vm_statistics.h>
 #include <sys/stat.h>
 
 #include <algorithm>
@@ -754,11 +758,14 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 }
 @end
 
-// In-game HUD: FPS plus the system thermal-pressure state (not a Celsius sensor).
+// In-game performance HUD: frame rate, frame time, app memory, available RAM and iOS thermal state.
 @interface PESThermalHUD : UIView
-@property(nonatomic, strong) UILabel *readout;
+@property(nonatomic, strong) UILabel *fpsLabel;
+@property(nonatomic, strong) UILabel *frameTimeLabel;
+@property(nonatomic, strong) UILabel *memoryLabel;
+@property(nonatomic, strong) UILabel *availableLabel;
 @property(nonatomic, strong) UILabel *thermalLabel;
-@property(nonatomic, strong) NSMutableArray<UIView *> *thermalSegments;
+@property(nonatomic, strong) UIView *thermalDot;
 - (void)updateFPS:(double)fps thermalState:(NSProcessInfoThermalState)state;
 - (void)applySettings;
 @end
@@ -768,78 +775,109 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     self = [super initWithFrame:frame];
     if (!self) return nil;
     self.backgroundColor = [UIColor colorWithWhite:0.02 alpha:0.72];
-    self.layer.cornerRadius = 6.0;
+    self.layer.cornerRadius = 10.0;
     self.layer.borderWidth = 0.5;
     self.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.18].CGColor;
     self.clipsToBounds = YES;
 
-    self.readout = [[UILabel alloc] initWithFrame:CGRectZero];
-    self.readout.font = [UIFont monospacedDigitSystemFontOfSize:11 weight:UIFontWeightBold];
-    self.readout.textColor = UIColor.whiteColor;
-    self.readout.textAlignment = NSTextAlignmentCenter;
-    [self addSubview:self.readout];
+    self.fpsLabel = [UILabel new];
+    self.fpsLabel.font = [UIFont monospacedDigitSystemFontOfSize:22 weight:UIFontWeightBold];
+    self.fpsLabel.textColor = UIColor.whiteColor;
+    self.fpsLabel.textAlignment = NSTextAlignmentRight;
+    [self addSubview:self.fpsLabel];
 
-    self.thermalLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-    self.thermalLabel.font = [UIFont systemFontOfSize:8 weight:UIFontWeightSemibold];
-    self.thermalLabel.textColor = UIColor.whiteColor;
-    self.thermalLabel.text = @"ปกติ";
-    self.thermalLabel.textAlignment = NSTextAlignmentCenter;
+    self.frameTimeLabel = [UILabel new];
+    self.frameTimeLabel.font = [UIFont monospacedDigitSystemFontOfSize:19 weight:UIFontWeightMedium];
+    self.frameTimeLabel.textColor = [UIColor colorWithWhite:1 alpha:0.72];
+    self.frameTimeLabel.textAlignment = NSTextAlignmentLeft;
+    [self addSubview:self.frameTimeLabel];
+
+    self.memoryLabel = [UILabel new];
+    self.memoryLabel.font = [UIFont monospacedDigitSystemFontOfSize:15 weight:UIFontWeightSemibold];
+    self.memoryLabel.textColor = UIColor.whiteColor;
+    [self addSubview:self.memoryLabel];
+
+    self.availableLabel = [UILabel new];
+    self.availableLabel.font = [UIFont monospacedDigitSystemFontOfSize:15 weight:UIFontWeightMedium];
+    self.availableLabel.textColor = UIColor.whiteColor;
+    [self addSubview:self.availableLabel];
+
+    self.thermalDot = [UIView new];
+    self.thermalDot.layer.cornerRadius = 7.0;
+    [self addSubview:self.thermalDot];
+
+    self.thermalLabel = [UILabel new];
+    self.thermalLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
     [self addSubview:self.thermalLabel];
 
-    self.thermalSegments = [NSMutableArray array];
-    for (NSUInteger i = 0; i < 4; ++i) {
-        UIView *segment = [UIView new];
-        segment.layer.cornerRadius = 1.5;
-        segment.backgroundColor = [UIColor colorWithWhite:1 alpha:0.18];
-        [self.thermalSegments addObject:segment];
-        [self addSubview:segment];
-    }
     [self applySettings];
     return self;
 }
 - (void)applySettings {
     NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
     CGFloat size = [d objectForKey:@"hud_fps_size"] ? [d doubleForKey:@"hud_fps_size"] : 11.0;
-    self.readout.font = [UIFont monospacedDigitSystemFontOfSize:MIN(13, MAX(9, size)) weight:UIFontWeightBold];
+    self.fpsLabel.font = [UIFont monospacedDigitSystemFontOfSize:MIN(24, MAX(18, size + 11.0)) weight:UIFontWeightBold];
     [self setNeedsLayout];
 }
 - (void)layoutSubviews {
     [super layoutSubviews];
     CGFloat width = CGRectGetWidth(self.bounds);
     CGFloat height = CGRectGetHeight(self.bounds);
-    CGFloat thickness = [NSUserDefaults.standardUserDefaults objectForKey:@"hud_thermal_thickness"]
-        ? [NSUserDefaults.standardUserDefaults doubleForKey:@"hud_thermal_thickness"] : 5.0;
-    thickness = MIN(11.0, MAX(2.0, thickness));
-    self.readout.frame = CGRectMake(3, 2, 49, height - 4);
-    self.thermalLabel.frame = CGRectMake(53, 2, 35, height - 4);
-    CGFloat gap = 2.0;
-    CGFloat barX = 90.0;
-    CGFloat barWidth = MAX(8.0, width - barX - 5.0);
-    CGFloat segmentWidth = MAX(1.0, (barWidth - gap * 3.0) / 4.0);
-    for (NSUInteger i = 0; i < self.thermalSegments.count; ++i) {
-        self.thermalSegments[i].frame = CGRectMake(barX + i * (segmentWidth + gap),
-            (height - thickness) / 2.0, segmentWidth, thickness);
-    }
+    CGFloat inset = 14.0;
+    CGFloat topRowY = 5.0;
+    self.fpsLabel.frame = CGRectMake(inset, topRowY, width * 0.57 - inset, 30.0);
+    self.frameTimeLabel.frame = CGRectMake(width * 0.60, topRowY, width * 0.36, 30.0);
+    self.memoryLabel.frame = CGRectMake(inset, 38.0, width * 0.49, 24.0);
+    self.availableLabel.frame = CGRectMake(width * 0.51, 38.0, width * 0.45, 24.0);
+    self.thermalDot.frame = CGRectMake(inset + 2.0, height - 25.0, 13.0, 13.0);
+    self.thermalLabel.frame = CGRectMake(inset + 27.0, height - 29.0, width - inset - 40.0, 22.0);
 }
 - (void)updateFPS:(double)fps thermalState:(NSProcessInfoThermalState)state {
-    self.readout.text = [NSString stringWithFormat:@"%.0f FPS", fps];
-    NSArray<UIColor *> *colors = @[
-        UIColor.systemGreenColor, UIColor.systemYellowColor,
-        UIColor.systemOrangeColor, UIColor.systemRedColor
-    ];
-    NSUInteger level = 0;
-    NSString *label = @"ปกติ";
+    const double safeFPS = std::isfinite(fps) && fps > 0.0 ? fps : 0.0;
+    self.fpsLabel.text = [NSString stringWithFormat:@"%.0f FPS", safeFPS];
+    self.frameTimeLabel.text = safeFPS > 0.0
+        ? [NSString stringWithFormat:@"%.1f ms", 1000.0 / safeFPS] : @"— ms";
+
+    mach_task_basic_info_data_t taskInfo = {};
+    mach_msg_type_number_t taskCount = MACH_TASK_BASIC_INFO_COUNT;
+    kern_return_t taskResult = task_info(mach_task_self(), MACH_TASK_BASIC_INFO,
+        (task_info_t)&taskInfo, &taskCount);
+    if (taskResult == KERN_SUCCESS) {
+        const double appUsedGB = (double)taskInfo.resident_size / (1024.0 * 1024.0 * 1024.0);
+        self.memoryLabel.text = [NSString stringWithFormat:@"แรมแอป %.2f GB", appUsedGB];
+    } else {
+        self.memoryLabel.text = @"แรมแอป —";
+    }
+
+    vm_statistics64_data_t vmStats = {};
+    mach_msg_type_number_t vmCount = HOST_VM_INFO64_COUNT;
+    kern_return_t vmResult = host_statistics64(mach_host_self(), HOST_VM_INFO64,
+        (host_info64_t)&vmStats, &vmCount);
+    if (vmResult == KERN_SUCCESS) {
+        const uint64_t availablePages = (uint64_t)vmStats.free_count
+            + (uint64_t)vmStats.inactive_count + (uint64_t)vmStats.speculative_count;
+        const double availableGB = (double)availablePages * (double)vm_page_size
+            / (1024.0 * 1024.0 * 1024.0);
+        self.availableLabel.text = [NSString stringWithFormat:@"ว่าง %.2f GB", availableGB];
+    } else {
+        self.availableLabel.text = @"ว่าง —";
+    }
+
+    UIColor *thermalColor = UIColor.systemGreenColor;
+    NSString *thermalText = @"อุณหภูมิ: ปกติ";
     switch (state) {
-        case NSProcessInfoThermalStateFair: level = 1; label = @"อุ่น"; break;
-        case NSProcessInfoThermalStateSerious: level = 2; label = @"ร้อน"; break;
-        case NSProcessInfoThermalStateCritical: level = 4; label = @"ร้อนมาก"; break;
+        case NSProcessInfoThermalStateFair:
+            thermalColor = UIColor.systemYellowColor; thermalText = @"อุณหภูมิ: อุ่น"; break;
+        case NSProcessInfoThermalStateSerious:
+            thermalColor = UIColor.systemOrangeColor; thermalText = @"อุณหภูมิ: ร้อน"; break;
+        case NSProcessInfoThermalStateCritical:
+            thermalColor = UIColor.systemRedColor; thermalText = @"อุณหภูมิ: ร้อนมาก"; break;
         case NSProcessInfoThermalStateNominal:
         default: break;
     }
-    self.thermalLabel.text = label;
-    for (NSUInteger i = 0; i < self.thermalSegments.count; ++i)
-        self.thermalSegments[i].backgroundColor = i < level
-            ? colors[i] : [UIColor colorWithWhite:1 alpha:0.18];
+    self.thermalDot.backgroundColor = thermalColor;
+    self.thermalLabel.text = thermalText;
+    self.thermalLabel.textColor = thermalColor;
 }
 @end
 
@@ -1125,7 +1163,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     // before this view controller registered its observer.
     [_downloadManager publishCurrentState];
 
-    _thermalHUD = [[PESThermalHUD alloc] initWithFrame:CGRectMake(0, 0, 138, 30)];
+    _thermalHUD = [[PESThermalHUD alloc] initWithFrame:CGRectMake(0, 0, 270, 88)];
     _thermalHUD.hidden = YES;
     _thermalHUD.userInteractionEnabled = NO;
     [_game addSubview:_thermalHUD];
@@ -1157,8 +1195,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _poster.frame = bounds;
     _posterShade.frame = bounds;
     _thermalHUD.frame = CGRectMake([NSUserDefaults.standardUserDefaults boolForKey:@"fps_top_right"]
-        ? w - safe.right - 146.0 * scale : safe.left + 8.0 * scale,
-        edgeTop + 2.0 * scale, 138.0 * scale, 30.0 * scale);
+        ? w - safe.right - 278.0 * scale : safe.left + 8.0 * scale,
+        edgeTop + 2.0 * scale, 270.0 * scale, 88.0 * scale);
     [_thermalHUD applySettings];
 
     _brand.font = [UIFont systemFontOfSize:MIN(52.0, MAX(27.0, 38.0 * scale))
@@ -2274,7 +2312,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     {
         _fpsShown = CACurrentMediaTime();
         const android::Stats stats = android::GetStats();
-        // Show the post-downmix iOS sink peak, accumulated between HUD refreshes.
+        // Refresh performance and memory readings twice per second.
         [_thermalHUD updateFPS:stats.fps thermalState:NSProcessInfo.processInfo.thermalState];
         [_game bringSubviewToFront:_thermalHUD];
     }
