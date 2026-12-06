@@ -357,7 +357,7 @@ namespace
                                @"manual_pass": @NO, @"full_pad": @YES, @"haptics": @YES,
                                @"backups_kept": @"5", @"astc": @YES, @"gesture_ms": @"500", @"swipe_distance": @"medium",
                                @"msaa": @YES, @"aniso": @"16", @"fsr_sharpness": @"0.2", @"colour": @"natural",
-                               @"brightness": @"normal", @"ball_size": @"1", @"show_fps": @NO, @"fps_top_right": @NO,
+                               @"brightness": @"normal", @"ball_size": @"1", @"show_fps": @YES, @"fps_top_right": @NO, @"hud_fps_size": @13, @"hud_thermal_thickness": @5,
                                @"opacity": @"0.8", @"set_piece_button": @YES, @"pause_on_leave": @YES,
                                @"finder": @NO, @"auto_labels": @YES, @"dynamic_res": @NO, @"crowd": @YES, @"quality_preset": @"medium",
                                @"ring_always": @YES, @"stick_fixed": @NO, @"my_team": @"home", @"button_type": @"type1" }];
@@ -754,12 +754,13 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 }
 @end
 
-// Compact in-game telemetry. The graph is the real peak amplitude measured
-// from the title's final 5.1 mixer output, not FPS or thermal-state telemetry.
+// In-game HUD: FPS plus the system thermal-pressure state (not a Celsius sensor).
 @interface PESThermalHUD : UIView
 @property(nonatomic, strong) UILabel *readout;
-@property(nonatomic, strong) NSMutableArray<NSNumber *> *waveformSamples;
-- (void)updateFPS:(double)fps audioPeak:(float)peak;
+@property(nonatomic, strong) UILabel *thermalLabel;
+@property(nonatomic, strong) NSMutableArray<UIView *> *thermalSegments;
+- (void)updateFPS:(double)fps thermalState:(NSProcessInfoThermalState)state;
+- (void)applySettings;
 @end
 
 @implementation PESThermalHUD
@@ -771,71 +772,67 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     self.layer.borderWidth = 1.0;
     self.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.22].CGColor;
     self.clipsToBounds = YES;
-    self.waveformSamples = [NSMutableArray array];
     self.readout = [[UILabel alloc] initWithFrame:CGRectZero];
-    self.readout.font = [UIFont monospacedDigitSystemFontOfSize:10 weight:UIFontWeightBold];
+    self.readout.font = [UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightBold];
     self.readout.textColor = UIColor.whiteColor;
-    self.readout.textAlignment = NSTextAlignmentLeft;
     [self addSubview:self.readout];
+    self.thermalLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+    self.thermalLabel.font = [UIFont systemFontOfSize:9 weight:UIFontWeightSemibold];
+    self.thermalLabel.textColor = UIColor.secondaryLabelColor;
+    self.thermalLabel.text = @"ความร้อน";
+    [self addSubview:self.thermalLabel];
+    self.thermalSegments = [NSMutableArray array];
+    for (NSUInteger i = 0; i < 4; ++i) {
+        UIView *segment = [UIView new];
+        segment.layer.cornerRadius = 2.0;
+        segment.backgroundColor = [UIColor colorWithWhite:1 alpha:0.18];
+        [self.thermalSegments addObject:segment];
+        [self addSubview:segment];
+    }
+    [self applySettings];
     return self;
+}
+- (void)applySettings {
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    CGFloat size = [d objectForKey:@"hud_fps_size"] ? [d doubleForKey:@"hud_fps_size"] : 13.0;
+    self.readout.font = [UIFont monospacedDigitSystemFontOfSize:MIN(20, MAX(10, size)) weight:UIFontWeightBold];
+    [self setNeedsLayout];
 }
 - (void)layoutSubviews {
     [super layoutSubviews];
-    self.readout.frame = CGRectMake(7, 3, CGRectGetWidth(self.bounds)-14, 16);
+    CGFloat width = CGRectGetWidth(self.bounds);
+    CGFloat thickness = [NSUserDefaults.standardUserDefaults objectForKey:@"hud_thermal_thickness"]
+        ? [NSUserDefaults.standardUserDefaults doubleForKey:@"hud_thermal_thickness"] : 5.0;
+    thickness = MIN(11, MAX(2, thickness));
+    self.readout.frame = CGRectMake(8, 4, width - 16, 20);
+    self.thermalLabel.frame = CGRectMake(8, 29, 48, 14);
+    CGFloat gap = 3.0;
+    CGFloat barX = 58.0;
+    CGFloat barWidth = MAX(20, width - barX - 8);
+    CGFloat segmentWidth = (barWidth - gap * 3) / 4.0;
+    for (NSUInteger i = 0; i < self.thermalSegments.count; ++i)
+        self.thermalSegments[i].frame = CGRectMake(barX + i * (segmentWidth + gap),
+            32 + (14 - thickness) / 2.0, segmentWidth, thickness);
 }
-- (void)updateFPS:(double)fps audioPeak:(float)peak {
-    const double level = MIN(1.0, MAX(0.0, (double)peak));
-    self.readout.text = [NSString stringWithFormat:@"%.0f FPS  ·  AUDIO %.0f%%", fps, level * 100.0];
-    self.readout.textColor = level > 0.001 ? UIColor.systemTealColor : UIColor.systemYellowColor;
-    [self.waveformSamples addObject:@(level)];
-    if (self.waveformSamples.count > 36) [self.waveformSamples removeObjectAtIndex:0];
-    [self setNeedsDisplay];
-}
-- (void)drawRect:(CGRect)rect {
-    [super drawRect:rect];
-    CGRect area = CGRectMake(7, 23, MAX(1, CGRectGetWidth(self.bounds)-14), MAX(1, CGRectGetHeight(self.bounds)-29));
-    CGContextRef ctx = UIGraphicsGetCurrentContext();
-    CGContextSetStrokeColorWithColor(ctx, [UIColor colorWithWhite:1 alpha:0.16].CGColor);
-    CGContextSetLineWidth(ctx, 0.5);
-    for (int i=1; i<4; ++i) {
-        CGFloat y = CGRectGetMinY(area) + CGRectGetHeight(area) * i / 4.0;
-        CGContextMoveToPoint(ctx, CGRectGetMinX(area), y);
-        CGContextAddLineToPoint(ctx, CGRectGetMaxX(area), y);
+- (void)updateFPS:(double)fps thermalState:(NSProcessInfoThermalState)state {
+    self.readout.text = [NSString stringWithFormat:@"%.0f FPS", fps];
+    NSArray<UIColor *> *colors = @[
+        UIColor.systemGreenColor, UIColor.systemYellowColor,
+        UIColor.systemOrangeColor, UIColor.systemRedColor
+    ];
+    NSUInteger level = 0;
+    NSString *label = @"ปกติ";
+    switch (state) {
+        case NSProcessInfoThermalStateFair: level = 1; label = @"อุ่น"; break;
+        case NSProcessInfoThermalStateSerious: level = 2; label = @"ร้อน"; break;
+        case NSProcessInfoThermalStateCritical: level = 4; label = @"ร้อนมาก"; break;
+        case NSProcessInfoThermalStateNominal:
+        default: break;
     }
-    CGContextStrokePath(ctx);
-    if (self.waveformSamples.count < 2) return;
-    // Draw the sampled mixer peak envelope as a continuous audio waveform trace.
-    const NSUInteger count = self.waveformSamples.count;
-    const CGFloat step = CGRectGetWidth(area) / 35.0;
-    UIBezierPath *line = [UIBezierPath bezierPath];
-    line.lineWidth = 2.2;
-    line.lineCapStyle = kCGLineCapSquare;
-    line.lineJoinStyle = kCGLineJoinMiter;
-    CGFloat previousY = 0.0;
-    for (NSUInteger i = 0; i < count; ++i) {
-        CGFloat x = CGRectGetMinX(area) + step * i;
-        CGFloat level = MIN(1.0, MAX(0.0, self.waveformSamples[i].doubleValue));
-        // Preserve the true percentage in the readout, but amplify small
-        // mixer peaks for the graph. Keep a visible idle baseline when silent.
-        CGFloat visualLevel = MIN(1.0, MAX(0.06, level * 8.0));
-        CGFloat y = CGRectGetMaxY(area) - visualLevel * CGRectGetHeight(area) * 0.92;
-        if (i == 0) {
-            [line moveToPoint:CGPointMake(x, y)];
-        } else {
-            [line addLineToPoint:CGPointMake(x, previousY)];
-            [line addLineToPoint:CGPointMake(x, y)];
-        }
-        previousY = y;
-    }
-    CGContextSaveGState(ctx);
-    CGContextSetLineWidth(ctx, 5.0);
-    CGContextSetStrokeColorWithColor(ctx, [UIColor.systemTealColor colorWithAlphaComponent:0.18].CGColor);
-    CGContextSetLineCap(ctx, kCGLineCapRound);
-    CGContextAddPath(ctx, line.CGPath);
-    CGContextStrokePath(ctx);
-    CGContextRestoreGState(ctx);
-    [[UIColor systemTealColor] setStroke];
-    [line stroke];
+    self.thermalLabel.text = [NSString stringWithFormat:@"ความร้อน %@", label];
+    for (NSUInteger i = 0; i < self.thermalSegments.count; ++i)
+        self.thermalSegments[i].backgroundColor = i < level
+            ? colors[i] : [UIColor colorWithWhite:1 alpha:0.18];
 }
 @end
 
@@ -1645,7 +1642,13 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
             @{@"key":@"show_fps", @"title":@"แสดง FPS", @"options":@[
                 @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]},
             @{@"key":@"fps_top_right", @"title":@"ตำแหน่งตัวเลข FPS", @"options":@[
-                @{@"title":@"มุมซ้ายบน", @"value":@NO}, @{@"title":@"มุมขวาบน", @"value":@YES}]}
+                @{@"title":@"มุมซ้ายบน", @"value":@NO}, @{@"title":@"มุมขวาบน", @"value":@YES}]},
+            @{@"key":@"hud_fps_size", @"title":@"ขนาดตัวอักษร FPS", @"options":@[
+                @{@"title":@"เล็ก 10", @"value":@10}, @{@"title":@"ปกติ 13", @"value":@13},
+                @{@"title":@"ใหญ่ 16", @"value":@16}, @{@"title":@"ใหญ่มาก 20", @"value":@20}]},
+            @{@"key":@"hud_thermal_thickness", @"title":@"ความหนาแถบความร้อน", @"options":@[
+                @{@"title":@"บาง 2", @"value":@2}, @{@"title":@"ปกติ 5", @"value":@5},
+                @{@"title":@"หนา 8", @"value":@8}, @{@"title":@"หนามาก 11", @"value":@11}]}
         ];
     } else {
         heading = @"การควบคุม";
@@ -1838,7 +1841,13 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
             @{@"key":@"show_fps", @"title":@"แสดง FPS", @"options":@[
                 @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]},
             @{@"key":@"fps_top_right", @"title":@"ตำแหน่งตัวเลข FPS", @"options":@[
-                @{@"title":@"มุมซ้ายบน", @"value":@NO}, @{@"title":@"มุมขวาบน", @"value":@YES}]}
+                @{@"title":@"มุมซ้ายบน", @"value":@NO}, @{@"title":@"มุมขวาบน", @"value":@YES}]},
+            @{@"key":@"hud_fps_size", @"title":@"ขนาดตัวอักษร FPS", @"options":@[
+                @{@"title":@"เล็ก 10", @"value":@10}, @{@"title":@"ปกติ 13", @"value":@13},
+                @{@"title":@"ใหญ่ 16", @"value":@16}, @{@"title":@"ใหญ่มาก 20", @"value":@20}]},
+            @{@"key":@"hud_thermal_thickness", @"title":@"ความหนาแถบความร้อน", @"options":@[
+                @{@"title":@"บาง 2", @"value":@2}, @{@"title":@"ปกติ 5", @"value":@5},
+                @{@"title":@"หนา 8", @"value":@8}, @{@"title":@"หนามาก 11", @"value":@11}]}
         ];
     } else {
         heading = @"การควบคุม";
@@ -2281,7 +2290,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         _fpsShown = CACurrentMediaTime();
         const android::Stats stats = android::GetStats();
         // Show the post-downmix iOS sink peak, accumulated between HUD refreshes.
-        [_thermalHUD updateFPS:stats.fps audioPeak:android::audio::OutputPeak()];
+        [_thermalHUD updateFPS:stats.fps thermalState:NSProcessInfo.processInfo.thermalState];
         [_game bringSubviewToFront:_thermalHUD];
     }
     if (_statusGone) return;
