@@ -774,40 +774,40 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 - (instancetype)initWithFrame:(CGRect)frame {
     self = [super initWithFrame:frame];
     if (!self) return nil;
-    self.backgroundColor = [UIColor colorWithWhite:0.02 alpha:0.72];
-    self.layer.cornerRadius = 10.0;
+    self.backgroundColor = [UIColor colorWithWhite:0.02 alpha:0.42];
+    self.layer.cornerRadius = 8.0;
     self.layer.borderWidth = 0.5;
-    self.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.18].CGColor;
+    self.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.10].CGColor;
     self.clipsToBounds = YES;
 
     self.fpsLabel = [UILabel new];
-    self.fpsLabel.font = [UIFont monospacedDigitSystemFontOfSize:22 weight:UIFontWeightBold];
+    self.fpsLabel.font = [UIFont monospacedDigitSystemFontOfSize:18 weight:UIFontWeightBold];
     self.fpsLabel.textColor = UIColor.whiteColor;
     self.fpsLabel.textAlignment = NSTextAlignmentRight;
     [self addSubview:self.fpsLabel];
 
     self.frameTimeLabel = [UILabel new];
-    self.frameTimeLabel.font = [UIFont monospacedDigitSystemFontOfSize:19 weight:UIFontWeightMedium];
-    self.frameTimeLabel.textColor = [UIColor colorWithWhite:1 alpha:0.72];
+    self.frameTimeLabel.font = [UIFont monospacedDigitSystemFontOfSize:15 weight:UIFontWeightMedium];
+    self.frameTimeLabel.textColor = [UIColor colorWithWhite:1 alpha:0.62];
     self.frameTimeLabel.textAlignment = NSTextAlignmentLeft;
     [self addSubview:self.frameTimeLabel];
 
     self.memoryLabel = [UILabel new];
-    self.memoryLabel.font = [UIFont monospacedDigitSystemFontOfSize:15 weight:UIFontWeightSemibold];
+    self.memoryLabel.font = [UIFont monospacedDigitSystemFontOfSize:12 weight:UIFontWeightSemibold];
     self.memoryLabel.textColor = UIColor.whiteColor;
     [self addSubview:self.memoryLabel];
 
     self.availableLabel = [UILabel new];
-    self.availableLabel.font = [UIFont monospacedDigitSystemFontOfSize:15 weight:UIFontWeightMedium];
+    self.availableLabel.font = [UIFont monospacedDigitSystemFontOfSize:12 weight:UIFontWeightMedium];
     self.availableLabel.textColor = UIColor.whiteColor;
     [self addSubview:self.availableLabel];
 
     self.thermalDot = [UIView new];
-    self.thermalDot.layer.cornerRadius = 7.0;
+    self.thermalDot.layer.cornerRadius = 5.5;
     [self addSubview:self.thermalDot];
 
     self.thermalLabel = [UILabel new];
-    self.thermalLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
+    self.thermalLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
     [self addSubview:self.thermalLabel];
 
     [self applySettings];
@@ -820,23 +820,23 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     [super layoutSubviews];
     CGFloat width = CGRectGetWidth(self.bounds);
     CGFloat height = CGRectGetHeight(self.bounds);
-    CGFloat scale = MIN(width / 270.0, height / 88.0);
+    CGFloat scale = MIN(width / 220.0, height / 68.0);
     NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
     CGFloat preferredFPS = [d objectForKey:@"hud_fps_size"] ? [d doubleForKey:@"hud_fps_size"] : 11.0;
-    self.fpsLabel.font = [UIFont monospacedDigitSystemFontOfSize:MIN(24.0, MAX(18.0, preferredFPS + 11.0)) * scale weight:UIFontWeightBold];
-    self.frameTimeLabel.font = [UIFont monospacedDigitSystemFontOfSize:19.0 * scale weight:UIFontWeightMedium];
-    self.memoryLabel.font = [UIFont monospacedDigitSystemFontOfSize:15.0 * scale weight:UIFontWeightSemibold];
-    self.availableLabel.font = [UIFont monospacedDigitSystemFontOfSize:15.0 * scale weight:UIFontWeightMedium];
-    self.thermalLabel.font = [UIFont systemFontOfSize:15.0 * scale weight:UIFontWeightSemibold];
-    CGFloat inset = 14.0 * scale;
-    CGFloat topRowY = 5.0 * scale;
-    self.fpsLabel.frame = CGRectMake(inset, topRowY, width * 0.57 - inset, 30.0 * scale);
-    self.frameTimeLabel.frame = CGRectMake(width * 0.60, topRowY, width * 0.36, 30.0 * scale);
-    self.memoryLabel.frame = CGRectMake(inset, 38.0 * scale, width * 0.49, 24.0 * scale);
-    self.availableLabel.frame = CGRectMake(width * 0.51, 38.0 * scale, width * 0.45, 24.0 * scale);
-    self.thermalDot.layer.cornerRadius = 7.0 * scale;
-    self.thermalDot.frame = CGRectMake(inset + 2.0 * scale, height - 25.0 * scale, 13.0 * scale, 13.0 * scale);
-    self.thermalLabel.frame = CGRectMake(inset + 27.0 * scale, height - 29.0 * scale, width - inset - 40.0 * scale, 22.0 * scale);
+    self.fpsLabel.font = [UIFont monospacedDigitSystemFontOfSize:MIN(20.0, MAX(15.0, preferredFPS + 7.0)) * scale weight:UIFontWeightBold];
+    self.frameTimeLabel.font = [UIFont monospacedDigitSystemFontOfSize:15.0 * scale weight:UIFontWeightMedium];
+    self.memoryLabel.font = [UIFont monospacedDigitSystemFontOfSize:12.0 * scale weight:UIFontWeightSemibold];
+    self.availableLabel.font = [UIFont monospacedDigitSystemFontOfSize:12.0 * scale weight:UIFontWeightMedium];
+    self.thermalLabel.font = [UIFont systemFontOfSize:12.0 * scale weight:UIFontWeightSemibold];
+    CGFloat inset = 11.0 * scale;
+    CGFloat topRowY = 3.0 * scale;
+    self.fpsLabel.frame = CGRectMake(inset, topRowY, width * 0.57 - inset, 23.0 * scale);
+    self.frameTimeLabel.frame = CGRectMake(width * 0.60, topRowY, width * 0.36, 23.0 * scale);
+    self.memoryLabel.frame = CGRectMake(inset, 28.0 * scale, width * 0.49, 19.0 * scale);
+    self.availableLabel.frame = CGRectMake(width * 0.51, 28.0 * scale, width * 0.45, 19.0 * scale);
+    self.thermalDot.layer.cornerRadius = 5.5 * scale;
+    self.thermalDot.frame = CGRectMake(inset + 2.0 * scale, height - 19.0 * scale, 11.0 * scale, 11.0 * scale);
+    self.thermalLabel.frame = CGRectMake(inset + 23.0 * scale, height - 22.0 * scale, width - inset - 34.0 * scale, 18.0 * scale);
 }
 - (void)updateFPS:(double)fps thermalState:(NSProcessInfoThermalState)state {
     const double safeFPS = std::isfinite(fps) && fps > 0.0 ? fps : 0.0;
@@ -1169,7 +1169,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     // before this view controller registered its observer.
     [_downloadManager publishCurrentState];
 
-    _thermalHUD = [[PESThermalHUD alloc] initWithFrame:CGRectMake(0, 0, 270, 88)];
+    _thermalHUD = [[PESThermalHUD alloc] initWithFrame:CGRectMake(0, 0, 220, 68)];
     _thermalHUD.hidden = YES;
     _thermalHUD.userInteractionEnabled = NO;
     [_game addSubview:_thermalHUD];
@@ -1201,8 +1201,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _poster.frame = bounds;
     _posterShade.frame = bounds;
     _thermalHUD.frame = CGRectMake([NSUserDefaults.standardUserDefaults boolForKey:@"fps_top_right"]
-        ? w - safe.right - 278.0 * scale : safe.left + 8.0 * scale,
-        edgeTop + 2.0 * scale, 270.0 * scale, 88.0 * scale);
+        ? w - safe.right - 228.0 * scale : MAX(4.0 * scale, safe.left - 18.0 * scale),
+        edgeTop + 2.0 * scale, 220.0 * scale, 68.0 * scale);
     [_thermalHUD applySettings];
 
     _brand.font = [UIFont systemFontOfSize:MIN(52.0, MAX(27.0, 38.0 * scale))
