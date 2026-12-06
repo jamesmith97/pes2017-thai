@@ -235,10 +235,17 @@ namespace
         bool     empty() const { return read_ == write_; }
         uint32_t read_offset() const { return read_; }
         uint32_t write_offset() const { return write_; }
-        void set_read_offset(uint32_t o)  { read_ = o % capacity_; }
-        void set_write_offset(uint32_t o) { write_ = o % capacity_; }
+        void set_read_offset(uint32_t o)
+        {
+            read_ = capacity_ ? o % capacity_ : 0;
+        }
+        void set_write_offset(uint32_t o)
+        {
+            write_ = capacity_ ? o % capacity_ : 0;
+        }
         uint32_t write_count() const
         {
+            if (!capacity_) return 0;
             if (read_ == write_) return capacity_;
             if (write_ < read_) return read_ - write_;
             return (capacity_ - write_) + read_;
@@ -379,6 +386,19 @@ namespace
                      data.output_buffer_valid ? " valid" : "", data.input_buffer_read_offset);
 
             if (!data.output_buffer_valid) return true;
+
+            // A valid flag does not make a zero-sized or null ring safe. Check
+            // before PrepareOutputRingBuffer: its offsets are modulo capacity,
+            // and the first decoder write would otherwise dereference null.
+            if (!data.output_buffer_block_count || !data.output_buffer_ptr ||
+                !Physical(data.output_buffer_ptr))
+            {
+                XMAERR("context %u: output marked valid with %u blocks at %08X; disabling invalid ring",
+                       id, data.output_buffer_block_count, data.output_buffer_ptr);
+                data.output_buffer_valid = 0;
+                StoreMerged(data, initial, contextPtr);
+                return true;
+            }
 
             RingBuffer outputRb = PrepareOutputRingBuffer(&data);
 
