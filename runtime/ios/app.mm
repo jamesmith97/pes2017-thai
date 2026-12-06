@@ -755,7 +755,6 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 @end
 
 // In-game HUD: FPS plus the system thermal-pressure state (not a Celsius sensor).
-// Compact in-game HUD: FPS and the system thermal-pressure state.
 @interface PESThermalHUD : UIView
 @property(nonatomic, strong) UILabel *readout;
 @property(nonatomic, strong) UILabel *thermalLabel;
@@ -808,6 +807,9 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     [super layoutSubviews];
     CGFloat width = CGRectGetWidth(self.bounds);
     CGFloat height = CGRectGetHeight(self.bounds);
+    CGFloat thickness = [NSUserDefaults.standardUserDefaults objectForKey:@"hud_thermal_thickness"]
+        ? [NSUserDefaults.standardUserDefaults doubleForKey:@"hud_thermal_thickness"] : 5.0;
+    thickness = MIN(11.0, MAX(2.0, thickness));
     self.readout.frame = CGRectMake(3, 2, 49, height - 4);
     self.thermalLabel.frame = CGRectMake(53, 2, 35, height - 4);
     CGFloat gap = 2.0;
@@ -816,7 +818,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     CGFloat segmentWidth = MAX(1.0, (barWidth - gap * 3.0) / 4.0);
     for (NSUInteger i = 0; i < self.thermalSegments.count; ++i) {
         self.thermalSegments[i].frame = CGRectMake(barX + i * (segmentWidth + gap),
-            (height - 5.0) / 2.0, segmentWidth, 5.0);
+            (height - thickness) / 2.0, segmentWidth, thickness);
     }
 }
 - (void)updateFPS:(double)fps thermalState:(NSProcessInfoThermalState)state {
@@ -1651,8 +1653,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
             @{@"key":@"fps_top_right", @"title":@"ตำแหน่งตัวเลข FPS", @"options":@[
                 @{@"title":@"มุมซ้ายบน", @"value":@NO}, @{@"title":@"มุมขวาบน", @"value":@YES}]},
             @{@"key":@"hud_fps_size", @"title":@"ขนาดตัวอักษร FPS", @"options":@[
-                @{@"title":@"เล็ก 10", @"value":@10}, @{@"title":@"ปกติ 13", @"value":@13},
-                @{@"title":@"ใหญ่ 16", @"value":@16}, @{@"title":@"ใหญ่มาก 20", @"value":@20}]},
+                @{@"title":@"เล็ก 10", @"value":@10}, @{@"title":@"ปกติ 11", @"value":@11},
+                @{@"title":@"ใหญ่ 12", @"value":@12}, @{@"title":@"ใหญ่สุด 13", @"value":@13}]},
             @{@"key":@"hud_thermal_thickness", @"title":@"ความหนาแถบความร้อน", @"options":@[
                 @{@"title":@"บาง 2", @"value":@2}, @{@"title":@"ปกติ 5", @"value":@5},
                 @{@"title":@"หนา 8", @"value":@8}, @{@"title":@"หนามาก 11", @"value":@11}]}
@@ -1850,8 +1852,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
             @{@"key":@"fps_top_right", @"title":@"ตำแหน่งตัวเลข FPS", @"options":@[
                 @{@"title":@"มุมซ้ายบน", @"value":@NO}, @{@"title":@"มุมขวาบน", @"value":@YES}]},
             @{@"key":@"hud_fps_size", @"title":@"ขนาดตัวอักษร FPS", @"options":@[
-                @{@"title":@"เล็ก 10", @"value":@10}, @{@"title":@"ปกติ 13", @"value":@13},
-                @{@"title":@"ใหญ่ 16", @"value":@16}, @{@"title":@"ใหญ่มาก 20", @"value":@20}]},
+                @{@"title":@"เล็ก 10", @"value":@10}, @{@"title":@"ปกติ 11", @"value":@11},
+                @{@"title":@"ใหญ่ 12", @"value":@12}, @{@"title":@"ใหญ่สุด 13", @"value":@13}]},
             @{@"key":@"hud_thermal_thickness", @"title":@"ความหนาแถบความร้อน", @"options":@[
                 @{@"title":@"บาง 2", @"value":@2}, @{@"title":@"ปกติ 5", @"value":@5},
                 @{@"title":@"หนา 8", @"value":@8}, @{@"title":@"หนามาก 11", @"value":@11}]}
