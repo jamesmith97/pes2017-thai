@@ -2280,7 +2280,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     {
         _fpsShown = CACurrentMediaTime();
         const android::Stats stats = android::GetStats();
-        [_thermalHUD updateFPS:stats.fps audioPeak:apu::audio::ConsumePeak()];
+        // Show the post-downmix iOS sink peak, accumulated between HUD refreshes.
+        [_thermalHUD updateFPS:stats.fps audioPeak:android::audio::OutputPeak()];
         [_game bringSubviewToFront:_thermalHUD];
     }
     if (_statusGone) return;
