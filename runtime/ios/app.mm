@@ -814,23 +814,29 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     return self;
 }
 - (void)applySettings {
-    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
-    CGFloat size = [d objectForKey:@"hud_fps_size"] ? [d doubleForKey:@"hud_fps_size"] : 11.0;
-    self.fpsLabel.font = [UIFont monospacedDigitSystemFontOfSize:MIN(24, MAX(18, size + 11.0)) weight:UIFontWeightBold];
     [self setNeedsLayout];
 }
 - (void)layoutSubviews {
     [super layoutSubviews];
     CGFloat width = CGRectGetWidth(self.bounds);
     CGFloat height = CGRectGetHeight(self.bounds);
-    CGFloat inset = 14.0;
-    CGFloat topRowY = 5.0;
-    self.fpsLabel.frame = CGRectMake(inset, topRowY, width * 0.57 - inset, 30.0);
-    self.frameTimeLabel.frame = CGRectMake(width * 0.60, topRowY, width * 0.36, 30.0);
-    self.memoryLabel.frame = CGRectMake(inset, 38.0, width * 0.49, 24.0);
-    self.availableLabel.frame = CGRectMake(width * 0.51, 38.0, width * 0.45, 24.0);
-    self.thermalDot.frame = CGRectMake(inset + 2.0, height - 25.0, 13.0, 13.0);
-    self.thermalLabel.frame = CGRectMake(inset + 27.0, height - 29.0, width - inset - 40.0, 22.0);
+    CGFloat scale = MIN(width / 270.0, height / 88.0);
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    CGFloat preferredFPS = [d objectForKey:@"hud_fps_size"] ? [d doubleForKey:@"hud_fps_size"] : 11.0;
+    self.fpsLabel.font = [UIFont monospacedDigitSystemFontOfSize:MIN(24.0, MAX(18.0, preferredFPS + 11.0)) * scale weight:UIFontWeightBold];
+    self.frameTimeLabel.font = [UIFont monospacedDigitSystemFontOfSize:19.0 * scale weight:UIFontWeightMedium];
+    self.memoryLabel.font = [UIFont monospacedDigitSystemFontOfSize:15.0 * scale weight:UIFontWeightSemibold];
+    self.availableLabel.font = [UIFont monospacedDigitSystemFontOfSize:15.0 * scale weight:UIFontWeightMedium];
+    self.thermalLabel.font = [UIFont systemFontOfSize:15.0 * scale weight:UIFontWeightSemibold];
+    CGFloat inset = 14.0 * scale;
+    CGFloat topRowY = 5.0 * scale;
+    self.fpsLabel.frame = CGRectMake(inset, topRowY, width * 0.57 - inset, 30.0 * scale);
+    self.frameTimeLabel.frame = CGRectMake(width * 0.60, topRowY, width * 0.36, 30.0 * scale);
+    self.memoryLabel.frame = CGRectMake(inset, 38.0 * scale, width * 0.49, 24.0 * scale);
+    self.availableLabel.frame = CGRectMake(width * 0.51, 38.0 * scale, width * 0.45, 24.0 * scale);
+    self.thermalDot.layer.cornerRadius = 7.0 * scale;
+    self.thermalDot.frame = CGRectMake(inset + 2.0 * scale, height - 25.0 * scale, 13.0 * scale, 13.0 * scale);
+    self.thermalLabel.frame = CGRectMake(inset + 27.0 * scale, height - 29.0 * scale, width - inset - 40.0 * scale, 22.0 * scale);
 }
 - (void)updateFPS:(double)fps thermalState:(NSProcessInfoThermalState)state {
     const double safeFPS = std::isfinite(fps) && fps > 0.0 ? fps : 0.0;
