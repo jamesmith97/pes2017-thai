@@ -1164,8 +1164,10 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _fps.frame = CGRectMake([NSUserDefaults.standardUserDefaults boolForKey:@"fps_top_right"]
                             ? w - safe.right - 82.0 * scale : safe.left + 8.0 * scale,
                             edgeTop, 74.0 * scale, 22.0 * scale);
-    _thermalHUD.frame = CGRectMake(safe.left + 8.0 * scale, edgeTop + 2.0 * scale,
-                                   194.0 * scale, 58.0 * scale);
+    _thermalHUD.frame = CGRectMake([NSUserDefaults.standardUserDefaults boolForKey:@"fps_top_right"]
+        ? w - safe.right - 202.0 * scale : safe.left + 8.0 * scale,
+        edgeTop + 2.0 * scale, 194.0 * scale, 58.0 * scale);
+    [_thermalHUD applySettings];
 
     _brand.font = [UIFont systemFontOfSize:MIN(52.0, MAX(27.0, 38.0 * scale))
                                     weight:UIFontWeightBlack];
@@ -1963,7 +1965,10 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
             [_game addSubview:_fps];
         } else if (!show && _fps) { [_fps removeFromSuperview]; _fps = nil; }
     }
-    if ([key isEqualToString:@"fps_top_right"] || [key isEqualToString:@"show_fps"])
+    if ([key isEqualToString:@"hud_fps_size"] || [key isEqualToString:@"hud_thermal_thickness"])
+        [_thermalHUD applySettings];
+    if ([key isEqualToString:@"fps_top_right"] || [key isEqualToString:@"show_fps"] ||
+        [key isEqualToString:@"hud_fps_size"] || [key isEqualToString:@"hud_thermal_thickness"])
         [self viewDidLayoutSubviews];
     // The unified settings page refreshes itself after the selection; do not open a second screen here.
 }
@@ -2284,7 +2289,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 {
     [self pollControllers];
     if (_fps) _fps.hidden = YES; // FPS is now shown in the combined telemetry HUD.
-    if (_thermalHUD) _thermalHUD.hidden = !g_started.load();
+    if (_thermalHUD) _thermalHUD.hidden = !(g_started.load() && [NSUserDefaults.standardUserDefaults boolForKey:@"show_fps"]);
     if (_thermalHUD && g_started.load() && CACurrentMediaTime() - _fpsShown > 0.5)
     {
         _fpsShown = CACurrentMediaTime();
