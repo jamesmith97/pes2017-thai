@@ -755,6 +755,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 @end
 
 // In-game HUD: FPS plus the system thermal-pressure state (not a Celsius sensor).
+// Compact in-game HUD: FPS and the system thermal-pressure state.
 @interface PESThermalHUD : UIView
 @property(nonatomic, strong) UILabel *readout;
 @property(nonatomic, strong) UILabel *thermalLabel;
@@ -767,24 +768,29 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 - (instancetype)initWithFrame:(CGRect)frame {
     self = [super initWithFrame:frame];
     if (!self) return nil;
-    self.backgroundColor = [UIColor colorWithWhite:0.02 alpha:0.78];
-    self.layer.cornerRadius = 8.0;
-    self.layer.borderWidth = 1.0;
-    self.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.22].CGColor;
+    self.backgroundColor = [UIColor colorWithWhite:0.02 alpha:0.72];
+    self.layer.cornerRadius = 6.0;
+    self.layer.borderWidth = 0.5;
+    self.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.18].CGColor;
     self.clipsToBounds = YES;
+
     self.readout = [[UILabel alloc] initWithFrame:CGRectZero];
-    self.readout.font = [UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightBold];
+    self.readout.font = [UIFont monospacedDigitSystemFontOfSize:11 weight:UIFontWeightBold];
     self.readout.textColor = UIColor.whiteColor;
+    self.readout.textAlignment = NSTextAlignmentCenter;
     [self addSubview:self.readout];
+
     self.thermalLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-    self.thermalLabel.font = [UIFont systemFontOfSize:9 weight:UIFontWeightSemibold];
-    self.thermalLabel.textColor = UIColor.secondaryLabelColor;
-    self.thermalLabel.text = @"ความร้อน";
+    self.thermalLabel.font = [UIFont systemFontOfSize:8 weight:UIFontWeightSemibold];
+    self.thermalLabel.textColor = UIColor.whiteColor;
+    self.thermalLabel.text = @"ปกติ";
+    self.thermalLabel.textAlignment = NSTextAlignmentCenter;
     [self addSubview:self.thermalLabel];
+
     self.thermalSegments = [NSMutableArray array];
     for (NSUInteger i = 0; i < 4; ++i) {
         UIView *segment = [UIView new];
-        segment.layer.cornerRadius = 2.0;
+        segment.layer.cornerRadius = 1.5;
         segment.backgroundColor = [UIColor colorWithWhite:1 alpha:0.18];
         [self.thermalSegments addObject:segment];
         [self addSubview:segment];
@@ -794,25 +800,24 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 }
 - (void)applySettings {
     NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
-    CGFloat size = [d objectForKey:@"hud_fps_size"] ? [d doubleForKey:@"hud_fps_size"] : 13.0;
-    self.readout.font = [UIFont monospacedDigitSystemFontOfSize:MIN(20, MAX(10, size)) weight:UIFontWeightBold];
+    CGFloat size = [d objectForKey:@"hud_fps_size"] ? [d doubleForKey:@"hud_fps_size"] : 11.0;
+    self.readout.font = [UIFont monospacedDigitSystemFontOfSize:MIN(13, MAX(9, size)) weight:UIFontWeightBold];
     [self setNeedsLayout];
 }
 - (void)layoutSubviews {
     [super layoutSubviews];
     CGFloat width = CGRectGetWidth(self.bounds);
-    CGFloat thickness = [NSUserDefaults.standardUserDefaults objectForKey:@"hud_thermal_thickness"]
-        ? [NSUserDefaults.standardUserDefaults doubleForKey:@"hud_thermal_thickness"] : 5.0;
-    thickness = MIN(11, MAX(2, thickness));
-    self.readout.frame = CGRectMake(8, 4, width - 16, 20);
-    self.thermalLabel.frame = CGRectMake(8, 29, 48, 14);
-    CGFloat gap = 3.0;
-    CGFloat barX = 58.0;
-    CGFloat barWidth = MAX(20, width - barX - 8);
-    CGFloat segmentWidth = (barWidth - gap * 3) / 4.0;
-    for (NSUInteger i = 0; i < self.thermalSegments.count; ++i)
+    CGFloat height = CGRectGetHeight(self.bounds);
+    self.readout.frame = CGRectMake(3, 2, 49, height - 4);
+    self.thermalLabel.frame = CGRectMake(53, 2, 35, height - 4);
+    CGFloat gap = 2.0;
+    CGFloat barX = 90.0;
+    CGFloat barWidth = MAX(8.0, width - barX - 5.0);
+    CGFloat segmentWidth = MAX(1.0, (barWidth - gap * 3.0) / 4.0);
+    for (NSUInteger i = 0; i < self.thermalSegments.count; ++i) {
         self.thermalSegments[i].frame = CGRectMake(barX + i * (segmentWidth + gap),
-            32 + (14 - thickness) / 2.0, segmentWidth, thickness);
+            (height - 5.0) / 2.0, segmentWidth, 5.0);
+    }
 }
 - (void)updateFPS:(double)fps thermalState:(NSProcessInfoThermalState)state {
     self.readout.text = [NSString stringWithFormat:@"%.0f FPS", fps];
@@ -829,7 +834,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         case NSProcessInfoThermalStateNominal:
         default: break;
     }
-    self.thermalLabel.text = [NSString stringWithFormat:@"ความร้อน %@", label];
+    self.thermalLabel.text = label;
     for (NSUInteger i = 0; i < self.thermalSegments.count; ++i)
         self.thermalSegments[i].backgroundColor = i < level
             ? colors[i] : [UIColor colorWithWhite:1 alpha:0.18];
@@ -1130,7 +1135,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         _fps.userInteractionEnabled = NO;
         [_game addSubview:_fps];
     }
-    _thermalHUD = [[PESThermalHUD alloc] initWithFrame:CGRectMake(0, 0, 194, 58)];
+    _thermalHUD = [[PESThermalHUD alloc] initWithFrame:CGRectMake(0, 0, 138, 30)];
     _thermalHUD.hidden = YES;
     _thermalHUD.userInteractionEnabled = NO;
     [_game addSubview:_thermalHUD];
@@ -1165,8 +1170,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
                             ? w - safe.right - 82.0 * scale : safe.left + 8.0 * scale,
                             edgeTop, 74.0 * scale, 22.0 * scale);
     _thermalHUD.frame = CGRectMake([NSUserDefaults.standardUserDefaults boolForKey:@"fps_top_right"]
-        ? w - safe.right - 202.0 * scale : safe.left + 8.0 * scale,
-        edgeTop + 2.0 * scale, 194.0 * scale, 58.0 * scale);
+        ? w - safe.right - 146.0 * scale : safe.left + 8.0 * scale,
+        edgeTop + 2.0 * scale, 138.0 * scale, 30.0 * scale);
     [_thermalHUD applySettings];
 
     _brand.font = [UIFont systemFontOfSize:MIN(52.0, MAX(27.0, 38.0 * scale))
