@@ -224,7 +224,7 @@ void android::audio::Close()
 }
 
 bool android::audio::IsOpen() { return g_open.load(std::memory_order_acquire); }
-float android::audio::OutputPeak() { return g_outputPeak.load(std::memory_order_relaxed); }
+float android::audio::OutputPeak() { return g_outputPeak.exchange(0.0f, std::memory_order_acq_rel); }
 void android::audio::SetMuted(bool muted) { g_muted.store(muted, std::memory_order_relaxed); }
 
 uint32_t android::audio::QueuedFrames()
@@ -262,7 +262,14 @@ void android::audio::Write(const float* samples, uint32_t frames)
         outputPeak = std::max(outputPeak, std::max(std::abs(stereo[i * 2]), std::abs(stereo[i * 2 + 1])));
         if (std::abs(stereo[i * 2]) > 1.0e-6f || std::abs(stereo[i * 2 + 1]) > 1.0e-6f) nonZeroOutput++;
     }
-    g_outputPeak.store(outputPeak, std::memory_order_relaxed);
+    // Keep the maximum post-downmix level until the HUD samples it. A
+    // simple store loses nearly every short mixer frame because the HUD ticks
+    // at 2 Hz while the audio writer runs about 187 times per second.
+    float previousOutputPeak = g_outputPeak.load(std::memory_order_relaxed);
+    while (previousOutputPeak < outputPeak &&
+           !g_outputPeak.compare_exchange_weak(previousOutputPeak, outputPeak,
+                                               std::memory_order_release,
+                                               std::memory_order_relaxed)) {}
     // The first few mixer frames may be silent while the title starts its
     // music voices. Keep the startup samples, then report live signal levels
     // every two seconds so a later BGM stream is visible in the device log.
