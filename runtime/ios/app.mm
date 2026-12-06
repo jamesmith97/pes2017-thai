@@ -453,13 +453,13 @@ namespace
         // Repair stale or manually edited preferences instead of silently
         // running uncapped when an unknown value was persisted.
         NSString* rate = [d stringForKey:@"framerate"] ?: @"60";
-        if (![rate isEqualToString:@"30"] && ![rate isEqualToString:@"60"])
+        if (![rate isEqualToString:@"30"] && ![rate isEqualToString:@"45"] && ![rate isEqualToString:@"60"])
         {
             rate = @"60";
             [d setObject:rate forKey:@"framerate"];
         }
-        if ([rate isEqualToString:@"30"])
-            setenv("PES17_FPS_LIMIT", "30", 0);
+        if ([rate isEqualToString:@"30"] || [rate isEqualToString:@"45"])
+            setenv("PES17_FPS_LIMIT", rate.UTF8String, 0);
         else
             unsetenv("PES17_FPS_LIMIT");
 
@@ -1637,7 +1637,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
                 @{@"title":@"สูง · เน้นภาพสวย", @"value":@"high"},
                 @{@"title":@"กำหนดเอง", @"value":@"custom"}]},
             @{@"key":@"framerate", @"title":@"จำกัด FPS", @"options":@[
-                @{@"title":@"60 FPS", @"value":@"60"}, @{@"title":@"30 FPS", @"value":@"30"}]},
+                @{@"title":@"60 FPS · ลื่นไหล", @"value":@"60"}, @{@"title":@"45 FPS · ประหยัดแบต", @"value":@"45"}, @{@"title":@"30 FPS · ประหยัดแบตสูงสุด", @"value":@"30"}]},
             @{@"key":@"thermal_protection", @"title":@"ระบบป้องกันความร้อนอัตโนมัติ", @"options":@[
                 @{@"title":@"เปิด · ลดภาระเมื่อเครื่องร้อน", @"value":@YES},
                 @{@"title":@"ปิด · ใช้ค่ากราฟิกตามปกติ", @"value":@NO}]},
@@ -1836,7 +1836,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
                 @{@"title":@"สูง · เน้นภาพสวย", @"value":@"high"},
                 @{@"title":@"กำหนดเอง", @"value":@"custom"}]},
             @{@"key":@"framerate", @"title":@"จำกัด FPS", @"options":@[
-                @{@"title":@"60 FPS", @"value":@"60"}, @{@"title":@"30 FPS", @"value":@"30"}]},
+                @{@"title":@"60 FPS · ลื่นไหล", @"value":@"60"}, @{@"title":@"45 FPS · ประหยัดแบต", @"value":@"45"}, @{@"title":@"30 FPS · ประหยัดแบตสูงสุด", @"value":@"30"}]},
             @{@"key":@"thermal_protection", @"title":@"ระบบป้องกันความร้อนอัตโนมัติ", @"options":@[
                 @{@"title":@"เปิด · ลดภาระเมื่อเครื่องร้อน", @"value":@YES},
                 @{@"title":@"ปิด · ใช้ค่ากราฟิกตามปกติ", @"value":@NO}]},
