@@ -89,9 +89,20 @@ namespace
                     UInt32 frames, AudioBufferList* buffers)
     {
         if (!buffers || buffers->mNumberBuffers < 1) return noErr;
-        float* out = static_cast<float*>(buffers->mBuffers[0].mData);
-        const uint32_t wanted = std::min<uint32_t>(frames, buffers->mBuffers[0].mDataByteSize /
+        AudioBuffer& output = buffers->mBuffers[0];
+        float* out = static_cast<float*>(output.mData);
+        if (!out)
+        {
+            if (flags) *flags |= kAudioUnitRenderAction_OutputIsSilence;
+            return noErr;
+        }
+        const uint32_t wanted = std::min<uint32_t>(frames, output.mDataByteSize /
                                                                (kOutChannels * sizeof(float)));
+        if (!wanted)
+        {
+            if (flags) *flags |= kAudioUnitRenderAction_OutputIsSilence;
+            return noErr;
+        }
         if (g_muted.load(std::memory_order_relaxed))
         {
             std::memset(out, 0, size_t(wanted) * kOutChannels * sizeof(float));
@@ -111,6 +122,7 @@ namespace
         {
             std::memset(out + size_t(got) * kOutChannels, 0, size_t(wanted - got) * kOutChannels * sizeof(float));
             g_underruns.fetch_add(1, std::memory_order_relaxed);
+            if (!got && flags) *flags |= kAudioUnitRenderAction_OutputIsSilence;
         }
         return noErr;
     }
@@ -247,10 +259,14 @@ void android::audio::Write(const float* samples, uint32_t frames)
     uint32_t nonZeroInput = 0, nonZeroOutput = 0;
     for (uint32_t i = 0; i < frames; i++)
     {
-        const float* in = samples + size_t(i) * kGuestChannels;
+        const float* source = samples + size_t(i) * kGuestChannels;
+        float in[kGuestChannels];
         for (uint32_t c = 0; c < kGuestChannels; c++)
         {
-            const float v = std::isfinite(in[c]) ? std::abs(in[c]) : 0.0f;
+            // Never let a corrupt XMA/PCM sample propagate NaN or infinity
+            // into the RemoteIO ring and poison an entire output callback.
+            in[c] = std::isfinite(source[c]) ? source[c] : 0.0f;
+            const float v = std::abs(in[c]);
             inputPeak = std::max(inputPeak, v);
             channelPeak[c] = std::max(channelPeak[c], v);
             if (v > 1.0e-6f) { nonZeroInput++; channelNonZero[c]++; }
