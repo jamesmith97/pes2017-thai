@@ -49,13 +49,14 @@ PPC_FUNC(__imp__XAudioGetVoiceCategoryVolume)
     ctx.r3.u64 = X_ERROR_SUCCESS;
 }
 
-// The mixer only fetches a category's volume when this says it changed, and
-// its object starts out zeroed, so the first query has to report every
-// category changed or every voice is scaled by zero for the whole run.
+// Report every category as changed on each query. The mixer may create or
+// initialise music voices after its first render-driver callback; a one-shot
+// initial mask leaves any category first observed later at its zero-initialised
+// volume indefinitely. The dashboard is absent, so the paired volume import
+// returns 1.0f for every category.
 PPC_FUNC(__imp__XAudioGetVoiceCategoryVolumeChangeMask)
 {
-    static std::atomic<uint32_t> queries{ 0 };
-    if (auto* out = GuestPtr<be32>(ctx.r4.u32)) *out = queries++ == 0 ? 0xFFFFFFFFu : 0;
+    if (auto* out = GuestPtr<be32>(ctx.r4.u32)) *out = 0xFFFFFFFFu;
     ctx.r3.u64 = X_ERROR_SUCCESS;
 }
 
