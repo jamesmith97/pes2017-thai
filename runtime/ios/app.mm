@@ -862,7 +862,6 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     PESGameView* _game;
     PESTouchControls* _touch;
     UILabel* _status;
-    UILabel* _fps;          // Legacy FPS-only setting label
     PESThermalHUD* _thermalHUD;
     double _fpsShown;
     CADisplayLink* _tick;
@@ -1126,17 +1125,6 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     // before this view controller registered its observer.
     [_downloadManager publishCurrentState];
 
-    if ([NSUserDefaults.standardUserDefaults boolForKey:@"show_fps"]) {
-        _fps = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, 74, 22)];
-        _fps.font = [UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightBold];
-        _fps.textColor = UIColor.whiteColor;
-        _fps.textAlignment = NSTextAlignmentCenter;
-        _fps.backgroundColor = [UIColor colorWithWhite:0 alpha:0.45];
-        _fps.layer.cornerRadius = 6;
-        _fps.layer.masksToBounds = YES;
-        _fps.userInteractionEnabled = NO;
-        [_game addSubview:_fps];
-    }
     _thermalHUD = [[PESThermalHUD alloc] initWithFrame:CGRectMake(0, 0, 138, 30)];
     _thermalHUD.hidden = YES;
     _thermalHUD.userInteractionEnabled = NO;
@@ -1168,9 +1156,6 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 
     _poster.frame = bounds;
     _posterShade.frame = bounds;
-    _fps.frame = CGRectMake([NSUserDefaults.standardUserDefaults boolForKey:@"fps_top_right"]
-                            ? w - safe.right - 82.0 * scale : safe.left + 8.0 * scale,
-                            edgeTop, 74.0 * scale, 22.0 * scale);
     _thermalHUD.frame = CGRectMake([NSUserDefaults.standardUserDefaults boolForKey:@"fps_top_right"]
         ? w - safe.right - 146.0 * scale : safe.left + 8.0 * scale,
         edgeTop + 2.0 * scale, 138.0 * scale, 30.0 * scale);
@@ -1961,17 +1946,6 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     if ([key isEqualToString:@"haptics"] || [key isEqualToString:@"manual_pass"] ||
         [key isEqualToString:@"full_pad"] || [key isEqualToString:@"button_type"])
         [_touch reloadSettings];
-    if ([key isEqualToString:@"show_fps"]) {
-        const BOOL show = [defaults boolForKey:@"show_fps"];
-        if (show && !_fps) {
-            _fps = [[UILabel alloc] initWithFrame:CGRectZero];
-            _fps.font = [UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightBold];
-            _fps.textColor = UIColor.whiteColor; _fps.textAlignment = NSTextAlignmentCenter;
-            _fps.backgroundColor = [UIColor colorWithWhite:0 alpha:0.45];
-            _fps.layer.cornerRadius = 6; _fps.layer.masksToBounds = YES; _fps.userInteractionEnabled = NO;
-            [_game addSubview:_fps];
-        } else if (!show && _fps) { [_fps removeFromSuperview]; _fps = nil; }
-    }
     if ([key isEqualToString:@"hud_fps_size"] || [key isEqualToString:@"hud_thermal_thickness"])
         [_thermalHUD applySettings];
     if ([key isEqualToString:@"fps_top_right"] || [key isEqualToString:@"show_fps"] ||
@@ -2295,7 +2269,6 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 - (void)tick
 {
     [self pollControllers];
-    if (_fps) _fps.hidden = YES; // FPS is now shown in the combined telemetry HUD.
     if (_thermalHUD) _thermalHUD.hidden = !(g_started.load() && [NSUserDefaults.standardUserDefaults boolForKey:@"show_fps"]);
     if (_thermalHUD && g_started.load() && CACurrentMediaTime() - _fpsShown > 0.5)
     {
