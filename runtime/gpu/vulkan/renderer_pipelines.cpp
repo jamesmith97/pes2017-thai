@@ -619,8 +619,8 @@ namespace vk::renderer::detail
                 }
                 else if (RenderActive())
                 {
-                    // Base 200 ms + half the compile time so a 500 ms compile
-                    // gives 450 ms of recovery rather than hammering immediately.
+                    // Base 25 ms + a quarter of the compile time, giving longer
+                    // recovery after a slow compile without starving menu warmup.
                     // 25 ms: about 245 saved PES pipelines then compile in the
                     // minute of menus before a match, where 200 ms each left
                     // most of the intro to compile on demand (players missing,
