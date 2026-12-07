@@ -234,20 +234,20 @@
 			<key>Key</key>
 			<string>framerate</string>
 			<key>Title</key>
-			<string>Frame rate</string>
+			<string>FPS + Frame Generation</string>
 			<key>Titles</key>
 			<array>
-				<string>60 fps</string>
-				<string>45 fps (battery saver)</string>
-				<string>30 fps</string>
+				<string>30 FPS + FrameGen (60Hz target)</string>
+				<string>45 FPS + FrameGen (90Hz target)</string>
+				<string>60 FPS + FrameGen (120Hz target)</string>
 			</array>
 			<key>Type</key>
 			<string>PSMultiValueSpecifier</string>
 			<key>Values</key>
 			<array>
-				<string>60</string>
-				<string>45</string>
 				<string>30</string>
+				<string>45</string>
+				<string>60</string>
 			</array>
 		</dict>
 		<dict>
