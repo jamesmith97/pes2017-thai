@@ -357,7 +357,7 @@ namespace
             [d setBool:YES forKey:@"full_pad"];
             [d setBool:YES forKey:@"pes17_full_pad_default_v1"];
         }
-        [d registerDefaults:@{ @"resolution": @"native", @"widescreen": @YES, @"framerate": @"60", @"thermal_protection": @YES,
+        [d registerDefaults:@{ @"resolution": @"native", @"widescreen": @YES, @"framerate": @"60", @"frame_generation": @NO, @"thermal_protection": @YES,
                                @"manual_pass": @NO, @"full_pad": @YES, @"haptics": @YES,
                                @"backups_kept": @"5", @"astc": @YES, @"gesture_ms": @"500", @"swipe_distance": @"medium",
                                @"msaa": @YES, @"aniso": @"16", @"fsr_sharpness": @"0.2", @"colour": @"natural",
@@ -462,10 +462,11 @@ namespace
             rate = @"60";
             [d setObject:rate forKey:@"framerate"];
         }
-        // Frame generation is used only to convert 30 real FPS into 60 displayed
-        // frames on the fixed 60 Hz iOS presentation clock. At 60 FPS, render
-        // native frames and avoid allocating/running interpolation resources.
-        if ([rate isEqualToString:@"30"])
+        // Frame Generation is a separate user switch. It only runs in 30 FPS
+        // mode; at native 60 FPS it is forcibly disabled to avoid unnecessary
+        // interpolation work and frame pacing conflicts.
+        const bool frameGeneration = [d boolForKey:@"frame_generation"] && [rate isEqualToString:@"30"];
+        if (frameGeneration)
             setenv("PES17_FRAMEGEN", "1", 1);
         else
             unsetenv("PES17_FRAMEGEN");
@@ -474,7 +475,7 @@ namespace
         else
             unsetenv("PES17_FPS_LIMIT");
         LOGI("ios: FPS mode %s; frame generation %s; display target 60 Hz", rate.UTF8String,
-             [rate isEqualToString:@"30"] ? "on (30-to-60)" : "off (native 60)");
+             frameGeneration ? "on (30-to-60)" : "off");
 
         // Thermal load is handled by the renderer's live controller. Do not
         // force a lower scene-scale ceiling or overwrite FPS/MSAA/crowd choices
