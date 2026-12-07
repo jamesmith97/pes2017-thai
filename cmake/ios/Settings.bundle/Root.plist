@@ -238,7 +238,6 @@
 			<key>Titles</key>
 			<array>
 				<string>30 FPS + FrameGen (60Hz target)</string>
-				<string>45 FPS + FrameGen (90Hz target)</string>
 				<string>60 FPS + FrameGen (120Hz target)</string>
 			</array>
 			<key>Type</key>
@@ -246,7 +245,6 @@
 			<key>Values</key>
 			<array>
 				<string>30</string>
-				<string>45</string>
 				<string>60</string>
 			</array>
 		</dict>
