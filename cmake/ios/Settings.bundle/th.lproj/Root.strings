@@ -79,3 +79,8 @@
 "Thermal protection" = "การป้องกันความร้อน";
 "Automatically reduces rendering load when iPhone thermal state rises, and gradually restores the selected quality after cooling. Uses iOS thermal status, not a fabricated temperature reading." = "ลดภาระการเรนเดอร์โดยอัตโนมัติเมื่อสถานะความร้อนของ iPhone สูงขึ้น และค่อย ๆ คืนคุณภาพที่เลือกเมื่อเครื่องเย็นลง โดยใช้สถานะความร้อนจาก iOS ไม่ได้ใช้ตัวเลขอุณหภูมิที่คาดเดาขึ้นเอง";
 "Automatic thermal protection" = "ระบบป้องกันความร้อนอัตโนมัติ";
+
+"FPS + Frame Generation" = "FPS + สร้างเฟรมเพิ่ม";
+"30 FPS + FrameGen (60Hz target)" = "30 FPS + สร้างเฟรมเพิ่ม (เป้าหมาย 60Hz)";
+"45 FPS + FrameGen (90Hz target)" = "45 FPS + สร้างเฟรมเพิ่ม (เป้าหมาย 90Hz)";
+"60 FPS + FrameGen (120Hz target)" = "60 FPS + สร้างเฟรมเพิ่ม (เป้าหมาย 120Hz)";
