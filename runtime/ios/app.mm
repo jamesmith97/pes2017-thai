@@ -457,16 +457,16 @@ namespace
         // Repair stale or manually edited preferences instead of silently
         // running uncapped when an unknown value was persisted.
         NSString* rate = [d stringForKey:@"framerate"] ?: @"60";
-        if (![rate isEqualToString:@"30"] && ![rate isEqualToString:@"45"] && ![rate isEqualToString:@"60"])
+        if (![rate isEqualToString:@"30"] && ![rate isEqualToString:@"60"])
         {
             rate = @"60";
             [d setObject:rate forKey:@"framerate"];
         }
-        // All three selectable modes explicitly request frame generation.
+        // Both selectable modes explicitly request frame generation.
         // Clear it first with the other optional switches so a stale value can
         // never enable interpolation after settings change or on an old profile.
         setenv("PES17_FRAMEGEN", "1", 1);
-        if ([rate isEqualToString:@"30"] || [rate isEqualToString:@"45"])
+        if ([rate isEqualToString:@"30"])
             setenv("PES17_FPS_LIMIT", rate.UTF8String, 1);
         else
             unsetenv("PES17_FPS_LIMIT");
@@ -1679,7 +1679,6 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
                 @{@"title":@"กำหนดเอง", @"value":@"custom"}]},
             @{@"key":@"framerate", @"title":@"FPS + Frame Generation", @"options":@[
                 @{@"title":@"30 FPS + FrameGen · เป้าหมาย 60Hz", @"value":@"30"},
-                @{@"title":@"45 FPS + FrameGen · เป้าหมาย 90Hz", @"value":@"45"},
                 @{@"title":@"60 FPS + FrameGen · เป้าหมาย 120Hz", @"value":@"60"}]},
             @{@"key":@"thermal_protection", @"title":@"ระบบป้องกันความร้อนอัตโนมัติ", @"options":@[
                 @{@"title":@"เปิด · ลดภาระเมื่อเครื่องร้อน", @"value":@YES},
