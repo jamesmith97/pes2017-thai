@@ -462,15 +462,19 @@ namespace
             rate = @"60";
             [d setObject:rate forKey:@"framerate"];
         }
-        // Both selectable modes explicitly request frame generation.
-        // Clear it first with the other optional switches so a stale value can
-        // never enable interpolation after settings change or on an old profile.
-        setenv("PES17_FRAMEGEN", "1", 1);
+        // Frame generation is used only to convert 30 real FPS into 60 displayed
+        // frames on the fixed 60 Hz iOS presentation clock. At 60 FPS, render
+        // native frames and avoid allocating/running interpolation resources.
+        if ([rate isEqualToString:@"30"])
+            setenv("PES17_FRAMEGEN", "1", 1);
+        else
+            unsetenv("PES17_FRAMEGEN");
         if ([rate isEqualToString:@"30"])
             setenv("PES17_FPS_LIMIT", rate.UTF8String, 1);
         else
             unsetenv("PES17_FPS_LIMIT");
-        LOGI("ios: frame generation requested; real FPS limit %s", rate.UTF8String);
+        LOGI("ios: FPS mode %s; frame generation %s; display target 60 Hz", rate.UTF8String,
+             [rate isEqualToString:@"30"] ? "on (30-to-60)" : "off (native 60)");
 
         // Thermal load is handled by the renderer's live controller. Do not
         // force a lower scene-scale ceiling or overwrite FPS/MSAA/crowd choices
@@ -1679,7 +1683,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
                 @{@"title":@"กำหนดเอง", @"value":@"custom"}]},
             @{@"key":@"framerate", @"title":@"FPS + Frame Generation", @"options":@[
                 @{@"title":@"30 FPS + FrameGen · เป้าหมาย 60Hz", @"value":@"30"},
-                @{@"title":@"60 FPS + FrameGen · เป้าหมาย 120Hz", @"value":@"60"}]},
+                @{@"title":@"60 FPS · Native 60Hz", @"value":@"60"}]},
             @{@"key":@"thermal_protection", @"title":@"ระบบป้องกันความร้อนอัตโนมัติ", @"options":@[
                 @{@"title":@"เปิด · ลดภาระเมื่อเครื่องร้อน", @"value":@YES},
                 @{@"title":@"ปิด · ใช้ค่ากราฟิกตามปกติ", @"value":@NO}]},
