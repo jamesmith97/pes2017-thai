@@ -1,0 +1,32 @@
+name: Clean old PES2017 IPA artifacts
+
+on:
+  push:
+    branches:
+      - fix/ios-xma-all-store-hooks
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Keep newest IPA artifact only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          artifacts=$(gh api --paginate "repos/$GH_REPO/actions/artifacts?per_page=100" --jq '[.artifacts[] | select(.name == "PES2017v1.3.1-ipa")] | sort_by(.created_at) | reverse')
+          count=$(jq 'length' <<< "$artifacts")
+          echo "Found $count IPA artifacts"
+          if [ "$count" -le 1 ]; then
+            echo "Nothing to clean"
+            exit 0
+          fi
+          jq -r '.[1:][].id' <<< "$artifacts" | while read -r artifact_id; do
+            gh api -X DELETE "repos/$GH_REPO/actions/artifacts/$artifact_id"
+            echo "Deleted old IPA artifact $artifact_id"
+          done
