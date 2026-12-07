@@ -347,7 +347,7 @@ namespace
         const char* optionalKeys[] = { "PES17_UPSCALER", "PES17_SCALE", "PES17_FPS_LIMIT",
                                          "PES17_DYNAMIC_SCALE", "PES17_HEAT_SCALE", "PES17_LOAD_SCALE", "PES17_SCENE_SCALE", "PES17_NO_CROWD",
                                          "PES17_NO_MSAA", "PES17_MSAA", "PES17_BC_ASTC",
-                                         "PES17_TEXTURE_STORE", "PES17_TEXTURE_STORE_MB", "PES17_ASPECT" };
+                                         "PES17_TEXTURE_STORE", "PES17_TEXTURE_STORE_MB", "PES17_ASPECT", "PES17_FRAMEGEN" };
         for (const char* key : optionalKeys) unsetenv(key);
         // Settings.bundle's DefaultValues only reach NSUserDefaults once the
         // page has been opened, so the same defaults are registered here.
@@ -462,10 +462,15 @@ namespace
             rate = @"60";
             [d setObject:rate forKey:@"framerate"];
         }
+        // All three selectable modes explicitly request frame generation.
+        // Clear it first with the other optional switches so a stale value can
+        // never enable interpolation after settings change or on an old profile.
+        setenv("PES17_FRAMEGEN", "1", 1);
         if ([rate isEqualToString:@"30"] || [rate isEqualToString:@"45"])
-            setenv("PES17_FPS_LIMIT", rate.UTF8String, 0);
+            setenv("PES17_FPS_LIMIT", rate.UTF8String, 1);
         else
             unsetenv("PES17_FPS_LIMIT");
+        LOGI("ios: frame generation requested; real FPS limit %s", rate.UTF8String);
 
         // Thermal load is handled by the renderer's live controller. Do not
         // force a lower scene-scale ceiling or overwrite FPS/MSAA/crowd choices
@@ -1672,8 +1677,10 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
                 @{@"title":@"กลาง · สมดุล", @"value":@"medium"},
                 @{@"title":@"สูง · เน้นภาพสวย", @"value":@"high"},
                 @{@"title":@"กำหนดเอง", @"value":@"custom"}]},
-            @{@"key":@"framerate", @"title":@"จำกัด FPS", @"options":@[
-                @{@"title":@"60 FPS · ลื่นไหล", @"value":@"60"}, @{@"title":@"45 FPS · ประหยัดแบต", @"value":@"45"}, @{@"title":@"30 FPS · ประหยัดแบตสูงสุด", @"value":@"30"}]},
+            @{@"key":@"framerate", @"title":@"FPS + Frame Generation", @"options":@[
+                @{@"title":@"30 FPS + FrameGen · เป้าหมาย 60Hz", @"value":@"30"},
+                @{@"title":@"45 FPS + FrameGen · เป้าหมาย 90Hz", @"value":@"45"},
+                @{@"title":@"60 FPS + FrameGen · เป้าหมาย 120Hz", @"value":@"60"}]},
             @{@"key":@"thermal_protection", @"title":@"ระบบป้องกันความร้อนอัตโนมัติ", @"options":@[
                 @{@"title":@"เปิด · ลดภาระเมื่อเครื่องร้อน", @"value":@YES},
                 @{@"title":@"ปิด · ใช้ค่ากราฟิกตามปกติ", @"value":@NO}]},
