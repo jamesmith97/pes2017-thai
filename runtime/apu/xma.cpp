@@ -964,6 +964,8 @@ namespace
     std::mutex g_allocation;
     bool g_ready = false;
     std::atomic<uint32_t> g_kicks{ 0 }, g_locks{ 0 }, g_clears{ 0 }, g_unknownStores{ 0 }, g_lockAllStores{ 0 };
+    std::atomic<uint32_t> g_contextAllocCalls{ 0 }, g_contextReleaseCalls{ 0 };
+    std::atomic<uint32_t> g_registerWrites[0x6AA]{};
     uint32_t g_peakAllocated = 0;
 
     uint32_t* Register(uint32_t index)
@@ -1019,6 +1021,7 @@ void apu::xma::Initialise()
 
 uint32_t apu::xma::AllocateContext()
 {
+    g_contextAllocCalls++;
     if (!g_ready) return 0;
     std::lock_guard<std::mutex> guard(g_allocation);
     uint32_t inUse = 0;
@@ -1040,6 +1043,7 @@ uint32_t apu::xma::AllocateContext()
 
 void apu::xma::ReleaseContext(uint32_t guestAddress)
 {
+    g_contextReleaseCalls++;
     int id = ContextId(guestAddress);
     if (id < 0) { LOGW("xma: release of %08X, which is not a context", guestAddress); return; }
     g_contexts[id].Release();
@@ -1063,6 +1067,7 @@ void apu::xma::RegisterStore(uint32_t address, uint32_t value)
 {
     if (!g_ready) return;
     const uint32_t r = (address & 0xFFFFu) / 4;
+    if (r < 0x6AA) g_registerWrites[r]++;
     static std::atomic<uint32_t> firstStores{ 0 };
     const uint32_t storeNumber = firstStores.fetch_add(1, std::memory_order_relaxed);
     if (storeNumber < 24 || Trace())
@@ -1158,8 +1163,30 @@ void apu::xma::Report()
         std::lock_guard<std::mutex> guard(g_allocation);
         peak = g_peakAllocated;
     }
-    LOGI("xma: %u kicks, %u locks, %u clears, %u lock-all stores; %llu frames decoded on %u contexts (peak %u allocated); PCM nonzero samples %llu, peak %u/32767; %u errors",
+    LOGI("xma: API create %u release %u; %u kicks, %u locks, %u clears, %u lock-all stores; %llu frames decoded on %u contexts (peak %u allocated); PCM nonzero samples %llu, peak %u/32767; %u errors",
+         g_contextAllocCalls.load(), g_contextReleaseCalls.load(),
          g_kicks.load(), g_locks.load(), g_clears.load(), g_lockAllStores.load(),
          (unsigned long long)frames, used, peak,
          (unsigned long long)nonZeroSamples, decodedPeak, g_errors.load());
+    static auto lastRegisterReport = std::chrono::steady_clock::time_point{};
+    const auto reportNow = std::chrono::steady_clock::now();
+    if (lastRegisterReport.time_since_epoch().count() == 0 ||
+        reportNow - lastRegisterReport >= std::chrono::seconds(10))
+    {
+        lastRegisterReport = reportNow;
+        for (uint32_t first = 0x600; first < 0x6AA; first += 16)
+        {
+            char counts[256]{};
+            size_t usedChars = 0;
+            for (uint32_t reg = first; reg < std::min(first + 16, 0x6AAu); ++reg)
+            {
+                const uint32_t count = g_registerWrites[reg].load(std::memory_order_relaxed);
+                if (!count) continue;
+                const int written = std::snprintf(counts + usedChars, sizeof(counts) - usedChars,
+                                                  " %03X:%u", reg, count);
+                if (written > 0) usedChars = std::min(sizeof(counts) - 1, usedChars + size_t(written));
+            }
+            if (usedChars) LOGI("xma: register write counts%s", counts);
+        }
+    }
 }
