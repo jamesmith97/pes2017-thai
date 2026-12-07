@@ -234,11 +234,11 @@
 			<key>Key</key>
 			<string>framerate</string>
 			<key>Title</key>
-			<string>FPS + Frame Generation</string>
+			<string>Frame rate</string>
 			<key>Titles</key>
 			<array>
-				<string>30 FPS + FrameGen (60Hz target)</string>
-				<string>60 FPS (native 60Hz)</string>
+				<string>30 FPS</string>
+				<string>60 FPS</string>
 			</array>
 			<key>Type</key>
 			<string>PSMultiValueSpecifier</string>
@@ -247,6 +247,16 @@
 				<string>30</string>
 				<string>60</string>
 			</array>
+		<dict>
+			<key>DefaultValue</key>
+			<false/>
+			<key>Key</key>
+			<string>frame_generation</string>
+			<key>Title</key>
+			<string>Frame Generation</string>
+			<key>Type</key>
+			<string>PSToggleSwitchSpecifier</string>
+		</dict>
 		</dict>
 		<dict>
 			<key>DefaultValue</key>
