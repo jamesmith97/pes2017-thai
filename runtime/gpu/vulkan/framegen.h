@@ -43,7 +43,7 @@ namespace vk::framegen
     // A null `real` means frame generation cannot run (the caller shows `source` as before).
     Result Record(VkDevice device, VkPhysicalDevice physical, VkCommandBuffer commands,
                   VkImage source, uint32_t width, uint32_t height, int64_t nowNs, double displayPeriodNs,
-                  uint64_t serial = 0);
+                  uint64_t serial = 0, bool generate = true);
 
     // Forgets the history, so the next frame is shown without a made one before it.
     void Reset();
