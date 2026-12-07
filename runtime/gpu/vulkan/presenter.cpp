@@ -1097,10 +1097,10 @@ namespace
         const bool framegenWanted = picture && vk::framegen::Wanted(fpsLimit, g.periodNs);
         if (framegenWanted)
         {
-            // 45 real FPS on 60 Hz needs one interpolation for every two
-            // real-frame intervals: 3 real frames + 1 made frame = 4 presents.
+            // 45 real FPS on 60 Hz needs 15 generated frames per second:
+            // one interpolation per three real-frame intervals (3 real + 1 made).
             // Keep recording every real frame so motion history remains continuous.
-            const bool generateThisInterval = fpsLimit != 45 || (shown.serial % 2 == 0);
+            const bool generateThisInterval = fpsLimit != 45 || (shown.serial % 3 == 0);
             generated = vk::framegen::Record(g.device, g.physical, frame.commands, shown.image,
                                              shown.width, shown.height, Nanoseconds(), g.periodNs,
                                              shown.serial, generateThisInterval);
