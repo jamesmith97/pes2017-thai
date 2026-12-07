@@ -1,4 +1,4 @@
-name: Clean old PES2017 IPA artifacts
+name: Clean obsolete PES2017 build artifacts
 
 on:
   push:
@@ -13,20 +13,22 @@ jobs:
   cleanup:
     runs-on: ubuntu-latest
     steps:
-      - name: Keep newest IPA artifact only
+      - name: Keep newest artifact of each type
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         shell: bash
         run: |
-          artifacts=$(gh api --paginate "repos/$GH_REPO/actions/artifacts?per_page=100" --jq '[.artifacts[] | select(.name == "PES2017v1.3.1-ipa")] | sort_by(.created_at) | reverse')
-          count=$(jq 'length' <<< "$artifacts")
-          echo "Found $count IPA artifacts"
-          if [ "$count" -le 1 ]; then
-            echo "Nothing to clean"
-            exit 0
-          fi
-          jq -r '.[1:][].id' <<< "$artifacts" | while read -r artifact_id; do
+          artifacts=$(gh api --paginate "repos/$GH_REPO/actions/artifacts?per_page=100" --jq '[.artifacts[]] | sort_by(.created_at) | reverse')
+          echo "Artifacts found: $(jq 'length' <<< "$artifacts")"
+          # Keep the newest artifact for each name. This preserves the latest IPA,
+          # latest source-audit report and latest ISO-audit report; remove only older duplicates.
+          jq -r '
+            group_by(.name)[] |
+            sort_by(.created_at) | reverse |
+            .[1:][] | [.id, .name, .created_at] | @tsv
+          ' <<< "$artifacts" | while IFS=$'\\t' read -r artifact_id artifact_name created_at; do
+            [ -z "$artifact_id" ] && continue
             gh api -X DELETE "repos/$GH_REPO/actions/artifacts/$artifact_id"
-            echo "Deleted old IPA artifact $artifact_id"
+            echo "Deleted obsolete artifact: $artifact_name ($artifact_id, $created_at)"
           done
