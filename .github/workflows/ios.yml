@@ -13,6 +13,10 @@ on:
         required: false
   # Builds are manual only; do not start IPA builds on source edits.
 
+permissions:
+  actions: write
+  contents: read
+
 concurrency:
   group: ios-${{ github.ref }}
   cancel-in-progress: true
@@ -447,7 +451,26 @@ jobs:
         with:
           name: PES2017v${{ env.IPA_VERSION }}-ipa
           path: ${{ env.IPA_NAME }}
-          retention-days: 7
+          retention-days: 2
+
+
+      - name: Keep only this run's IPA artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          current_run="$GITHUB_RUN_ID"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" \
+            --jq '.artifacts[] | select(.name == "PES2017v1.3.1-ipa") | [.id, .workflow_run.id] | @tsv' \
+            | while IFS=        if: failure()
+        run: |
+          tail -40 logs-recomp.txt 2>/dev/null || true
+          tail -40 logs-cmake.txt 2>/dev/null || true
+\\t' read -r artifact_id artifact_run; do
+                if [ "$artifact_run" != "$current_run" ]; then
+                  gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact_id"
+                  echo "Deleted old IPA artifact $artifact_id from run $artifact_run"
+                fi
+              done
 
       - name: Logs on failure
         if: failure()
