@@ -453,7 +453,7 @@ namespace
         setenv("PES17_GAMMA", [brightness isEqualToString:@"darker"] ? "1.12" : [brightness isEqualToString:@"brighter"] ? "0.88" : "1", 0);
         setenv("PES17_BALL_SCALE", ([d stringForKey:@"ball_size"] ?: @"1").UTF8String, 0);
 
-        // Only expose and honour the two supported frame-rate modes.
+        // Only expose and honour the three supported frame-rate modes (30/45/60).
         // Repair stale or manually edited preferences instead of silently
         // running uncapped when an unknown value was persisted.
         NSString* rate = [d stringForKey:@"framerate"] ?: @"60";
