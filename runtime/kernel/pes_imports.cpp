@@ -671,12 +671,6 @@ PPC_FUNC(__imp__XamShowKeyboardUI)
 
 // XamInputGetKeystrokeEx is in keystroke.cpp.
 
-PPC_FUNC(__imp__XAudioGetSpeakerConfig)
-{
-    if (ctx.r3.u32) Store32(ctx.r3.u32, 0x00010001);
-    ctx.r3.u64 = X_ERROR_SUCCESS;
-}
-
 PPC_FUNC(__imp__VdSetDisplayModeOverride) { ctx.r3.u64 = X_STATUS_SUCCESS; }
 
 // NtQueryDirectoryFile is in files.cpp.
