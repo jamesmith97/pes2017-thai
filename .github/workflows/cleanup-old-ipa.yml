@@ -28,7 +28,7 @@ jobs:
             group_by(.name)[] |
             sort_by(.created_at) | reverse |
             .[1:][] | [.id, .name, .created_at] | @tsv
-          ' <<< "$artifacts" | while IFS=$'\\t' read -r artifact_id artifact_name created_at; do
+          ' <<< "$artifacts" | while IFS=$'\t' read -r artifact_id artifact_name created_at; do
             [ -z "$artifact_id" ] && continue
             gh api -X DELETE "repos/$GH_REPO/actions/artifacts/$artifact_id"
             echo "Deleted obsolete artifact: $artifact_name ($artifact_id, $created_at)"
