@@ -361,7 +361,7 @@ namespace
                                @"manual_pass": @NO, @"full_pad": @YES, @"haptics": @YES,
                                @"backups_kept": @"5", @"astc": @YES, @"gesture_ms": @"500", @"swipe_distance": @"medium",
                                @"msaa": @YES, @"aniso": @"16", @"fsr_sharpness": @"0.2", @"colour": @"natural",
-                               @"brightness": @"normal", @"ball_size": @"1", @"show_fps": @YES, @"fps_top_right": @NO, @"hud_fps_size": @13, @"hud_thermal_thickness": @5,
+                               @"brightness": @"normal", @"ball_size": @"1", @"show_fps": @YES, @"fps_top_right": @NO, @"hud_fps_size": @8, @"hud_thermal_thickness": @5,
                                @"opacity": @"0.8", @"set_piece_button": @YES, @"pause_on_leave": @YES,
                                @"finder": @NO, @"auto_labels": @YES, @"dynamic_res": @NO, @"crowd": @YES, @"quality_preset": @"medium",
                                @"ring_always": @YES, @"stick_fixed": @NO, @"my_team": @"home", @"button_type": @"type1" }];
@@ -834,7 +834,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     CGFloat scale = MIN(width / 220.0, height / 68.0);
     NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
     CGFloat preferredFPS = [d objectForKey:@"hud_fps_size"] ? [d doubleForKey:@"hud_fps_size"] : 11.0;
-    self.fpsLabel.font = [UIFont monospacedDigitSystemFontOfSize:MIN(20.0, MAX(15.0, preferredFPS + 7.0)) * scale weight:UIFontWeightBold];
+    self.fpsLabel.font = [UIFont monospacedDigitSystemFontOfSize:MIN(18.0, MAX(10.0, preferredFPS + 5.0)) * scale weight:UIFontWeightBold];
     self.frameTimeLabel.font = [UIFont monospacedDigitSystemFontOfSize:15.0 * scale weight:UIFontWeightMedium];
     self.memoryLabel.font = [UIFont monospacedDigitSystemFontOfSize:12.0 * scale weight:UIFontWeightSemibold];
     self.availableLabel.font = [UIFont monospacedDigitSystemFontOfSize:12.0 * scale weight:UIFontWeightMedium];
