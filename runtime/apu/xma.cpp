@@ -27,6 +27,7 @@ extern "C" {
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
+#include <cstdio>
 #include <cstring>
 #include <mutex>
 
