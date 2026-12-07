@@ -11,7 +11,9 @@ on:
         description: "Recompiler profile (safe, balanced, aggressive)"
         default: balanced
         required: false
-  # Builds are manual only; do not start IPA builds on source edits.
+  # Build this FPS branch automatically after the workflow is enabled here.
+  push:
+    branches: [feature/fps-framegen-modes]
 
 permissions:
   actions: write
@@ -46,7 +48,7 @@ jobs:
             refs/heads/feature/ios-launcher-ui|refs/heads/feature/ios-launcher-settings|refs/heads/fix/ios-disable-live-activity-extension|refs/heads/fix/ios-bgm-diagnostics-settings-hud|refs/heads/fix/ios-xma-all-store-hooks|refs/heads/feature/fps-framegen-modes)
               ;;
             *)
-              echo "::error::Run this workflow from feature/ios-launcher-ui, feature/ios-launcher-settings, fix/ios-disable-live-activity-extension, fix/ios-bgm-diagnostics-settings-hud, or fix/ios-xma-all-store-hooks."
+              echo "::error::Unsupported iOS build branch: $GITHUB_REF"
               exit 1
               ;;
           esac
