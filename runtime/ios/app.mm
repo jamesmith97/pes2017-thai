@@ -1883,7 +1883,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
                 @{@"title":@"กำหนดเอง", @"value":@"custom"}]},
             @{@"key":@"framerate", @"title":@"FPS + Frame Generation", @"options":@[
                 @{@"title":@"30 FPS + FrameGen · เป้าหมาย 60Hz", @"value":@"30"},
-                @{@"title":@"60 FPS + FrameGen · เป้าหมาย 120Hz", @"value":@"60"}]},
+                @{@"title":@"60 FPS · Native 60Hz", @"value":@"60"}]},
             @{@"key":@"thermal_protection", @"title":@"ระบบป้องกันความร้อนอัตโนมัติ", @"options":@[
                 @{@"title":@"เปิด · ลดภาระเมื่อเครื่องร้อน", @"value":@YES},
                 @{@"title":@"ปิด · ใช้ค่ากราฟิกตามปกติ", @"value":@NO}]},
