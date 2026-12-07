@@ -174,7 +174,31 @@ namespace
             ctx.r13.u32 = pcr;
             ctx.r3.u32 = a0;
             ctx.fpscr.loadFromHost();
+
+            // One-shot forensic snapshot: the title callback is recompiled guest
+            // code, so record both the render-driver argument and the object it
+            // points at before/after the first invocation. This distinguishes a
+            // bad context wrapper or an unstarted mixer from an empty voice graph.
+            static std::atomic<bool> firstSnapshot{ false };
+            const bool snapshot = !firstSnapshot.exchange(true, std::memory_order_relaxed);
+            uint32_t wrapperWords[4]{}, objectWords[8]{};
+            if (snapshot)
+            {
+                if (auto* p = GuestPtr<be32>(a0))
+                    for (uint32_t i = 0; i < 4; ++i) wrapperWords[i] = p[i];
+                const uint32_t object = wrapperWords[0];
+                if (object)
+                    if (auto* p = GuestPtr<be32>(object))
+                        for (uint32_t i = 0; i < 8; ++i) objectWords[i] = p[i];
+                LOGI("audio: callback forensic pre fn %08X arg %08X wrapper [%08X %08X %08X %08X] object %08X words [%08X %08X %08X %08X %08X %08X %08X %08X]",
+                     address, a0, wrapperWords[0], wrapperWords[1], wrapperWords[2], wrapperWords[3],
+                     object, objectWords[0], objectWords[1], objectWords[2], objectWords[3],
+                     objectWords[4], objectWords[5], objectWords[6], objectWords[7]);
+            }
             fn(ctx, guest::Base());
+            if (snapshot)
+                LOGI("audio: callback forensic post fn %08X arg %08X r3 %08X r4 %08X r5 %08X r6 %08X",
+                     address, a0, ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32);
         }
     };
 
