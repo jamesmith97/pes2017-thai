@@ -466,7 +466,7 @@ namespace
         // Treat that mode as one atomic choice: a stale persisted frame_generation=NO
         // from older builds must not silently turn interpolation back off.
         // Native 60 FPS always disables interpolation.
-        const bool frameGeneration = [rate isEqualToString:@"30"];
+        const bool frameGeneration = [rate isEqualToString:@"30"] || [rate isEqualToString:@"45"];
         if (frameGeneration)
             setenv("PES17_FRAMEGEN", "1", 1);
         else
@@ -476,7 +476,7 @@ namespace
         else
             unsetenv("PES17_FPS_LIMIT");
         LOGI("ios: FPS mode %s; frame generation %s; display target 60 Hz", rate.UTF8String,
-             frameGeneration ? "on (30-to-60)" : "off");
+             frameGeneration ? ([rate isEqualToString:@"30"] ? "on (30-to-60)" : "on (45-to-60)") : "off");
 
         // Thermal load is handled by the renderer's live controller. Do not
         // force a lower scene-scale ceiling or overwrite FPS/MSAA/crowd choices
@@ -1695,6 +1695,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
             @{@"key":@"fps_top_right", @"title":@"ตำแหน่งตัวเลข FPS", @"options":@[
                 @{@"title":@"มุมซ้ายบน", @"value":@NO}, @{@"title":@"มุมขวาบน", @"value":@YES}]},
             @{@"key":@"hud_fps_size", @"title":@"ขนาดตัวอักษร FPS", @"options":@[
+                @{@"title":@"เล็กมาก 6", @"value":@6}, @{@"title":@"เล็ก 8", @"value":@8},
                 @{@"title":@"เล็ก 10", @"value":@10}, @{@"title":@"ปกติ 11", @"value":@11},
                 @{@"title":@"ใหญ่ 12", @"value":@12}, @{@"title":@"ใหญ่สุด 13", @"value":@13}]},
             @{@"key":@"hud_thermal_thickness", @"title":@"ความหนาแถบความร้อน", @"options":@[
