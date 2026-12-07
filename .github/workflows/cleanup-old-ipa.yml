@@ -1,6 +1,7 @@
 name: Clean obsolete PES2017 build artifacts
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - fix/ios-xma-all-store-hooks
