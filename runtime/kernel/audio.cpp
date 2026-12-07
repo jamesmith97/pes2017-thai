@@ -17,6 +17,15 @@ namespace
     constexpr uint32_t X_E_INVALIDARG = 0x80070057;
 }
 
+// XAudioGetSpeakerConfig(uint32_t* speakerConfig)
+// Report the Xbox 360 5.1 speaker layout used by the title's six-channel
+// render mixer. The import's sole argument is the output pointer in r3.
+PPC_FUNC(__imp__XAudioGetSpeakerConfig)
+{
+    if (auto* out = GuestPtr<be32>(ctx.r3.u32)) *out = 0x00010001u;
+    ctx.r3.u64 = X_ERROR_SUCCESS;
+}
+
 // XAudioRegisterRenderDriverClient(const struct { callback; context; }* client, uint32_t* driverOut)
 PPC_FUNC(__imp__XAudioRegisterRenderDriverClient)
 {
