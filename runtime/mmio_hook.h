@@ -46,18 +46,9 @@ extern "C" void pes17_xma_register_store_width(uint32_t address, uint64_t value,
             pes17_xma_register_store_width(pes17_ea, pes17_value, 8);        \
     } while (0)
 
-#define PPC_MM_STORE_U32(x, y)                                              \
-    do {                                                                    \
-        const uint32_t pes17_ea = (x);                                        \
-        const uint32_t pes17_value = (y);                                     \
-        PPC_STORE_U32(pes17_ea, pes17_value);                                   \
-        if (PES17_XMA_MMIO_WINDOW(pes17_ea)) {                                  \
-            if ((pes17_ea & 3u) == 0)                                          \
-                pes17_xma_register_store(pes17_ea, pes17_value);               \
-            else                                                              \
-                pes17_xma_register_store_width(pes17_ea, pes17_value, 4);      \
-        } \
-    } while (0)
+// PPC_STORE_U32 already observes all dword writes in the XMA window.
+// Keep the MMIO spelling as an alias so a marked store is dispatched once.
+#define PPC_MM_STORE_U32(x, y) PPC_STORE_U32(x, y)
 
 // Diagnostics: a stored +/-infinity, which a title computing 1/0 leaves where
 // it was meant to leave a scale. Armed at run time (`touch .../files/trap_inf`),
@@ -65,14 +56,42 @@ extern "C" void pes17_xma_register_store_width(uint32_t address, uint64_t value,
 #ifdef PES_TRAP_INF
 extern "C" void pes_trap_inf_store(uint32_t address, uint32_t value);
 extern "C" volatile int pes_trap_inf_armed;
+#endif
+
+// Intercept every guest stw-family dword store, not only the subset the
+// recompiler classifies as MMIO (a store followed by eieio). XMA's command
+// window is ordinary mapped memory, and the title also reaches it through
+// indexed/update stores that compile to PPC_STORE_U32. The normal guest write
+// still happens first; only aligned dwords dispatch a hardware command.
+#undef PPC_STORE_U32
+#ifdef PES_TRAP_INF
 #define PPC_STORE_U32(x, y)                                                 \
     do {                                                                    \
-        const uint32_t pt_ea = (x);                                         \
-        const uint32_t pt_v = (y);                                          \
+        const uint32_t pes17_ea = (x);                                      \
+        const uint32_t pes17_value = (y);                                   \
         if (__builtin_expect(pes_trap_inf_armed &&                          \
-                             (pt_v & 0x7FFFFFFFu) == 0x7F800000u, 0))       \
-            pes_trap_inf_store(pt_ea, pt_v);                                \
-        *(volatile uint32_t*)(base + pt_ea) = __builtin_bswap32(pt_v);      \
+                             (pes17_value & 0x7FFFFFFFu) == 0x7F800000u, 0))\
+            pes_trap_inf_store(pes17_ea, pes17_value);                      \
+        *(volatile uint32_t*)(base + pes17_ea) = __builtin_bswap32(pes17_value); \
+        if (PES17_XMA_MMIO_WINDOW(pes17_ea)) {                               \
+            if ((pes17_ea & 3u) == 0)                                       \
+                pes17_xma_register_store(pes17_ea, pes17_value);            \
+            else                                                           \
+                pes17_xma_register_store_width(pes17_ea, pes17_value, 4);   \
+        }                                                                   \
+    } while (0)
+#else
+#define PPC_STORE_U32(x, y)                                                 \
+    do {                                                                    \
+        const uint32_t pes17_ea = (x);                                      \
+        const uint32_t pes17_value = (y);                                   \
+        *(volatile uint32_t*)(base + pes17_ea) = __builtin_bswap32(pes17_value); \
+        if (PES17_XMA_MMIO_WINDOW(pes17_ea)) {                               \
+            if ((pes17_ea & 3u) == 0)                                       \
+                pes17_xma_register_store(pes17_ea, pes17_value);            \
+            else                                                           \
+                pes17_xma_register_store_width(pes17_ea, pes17_value, 4);   \
+        }                                                                   \
     } while (0)
 #endif
 
