@@ -352,8 +352,7 @@ namespace
 
 bool vk::framegen::Wanted(uint32_t limit, double displayPeriodNs)
 {
-    static const bool asked = env::Flag("PES17_FRAMEGEN");
-    if (!asked || (g.tried && !g.ready)) return false;
+    if (!env::Flag("PES17_FRAMEGEN") || (g.tried && !g.ready)) return false;
 #ifdef PES17_ANDROID
     // `files/framegen_off`: live, looked at twice a second, for A/B runs.
     static std::atomic<uint32_t> looked{ 0 };
@@ -371,8 +370,7 @@ bool vk::framegen::Wanted(uint32_t limit, double displayPeriodNs)
 
 bool vk::framegen::WantsBall()
 {
-    static const bool asked = env::Flag("PES17_FRAMEGEN");
-    return asked;
+    return env::Flag("PES17_FRAMEGEN");
 }
 
 void vk::framegen::NoteBall(uint64_t serial, bool seen, float x, float y, float radius)
