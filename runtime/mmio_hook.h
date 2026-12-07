@@ -1,12 +1,11 @@
 #pragma once
 // Force-included into every recompiled translation unit (see CMakeLists.txt).
 //
-// The recompiler emits PPC_MM_STORE_* for a store it can tell is aimed at a
-// hardware register -- one followed by eieio. In this runtime those registers
-// are ordinary memory, so the store still lands there (the title reads some of
-// them back), and the XMA decoder's window is additionally reported to the
-// runtime: its kick, lock and clear registers are commands, not state, and
-// nothing could poll a bit mask for a second write of the same value.
+// The recompiler emits PPC_MM_STORE_* when eieio immediately follows a store,
+// but update-form instructions such as STWU/STWUX emit PPC_STORE_U32 directly.
+// XMA's window is ordinary mapped memory, not a device callback, so every
+// dword store must be checked. Its kick, lock and clear registers are commands,
+// not state: polling a bit mask would miss a second write of the same value.
 //
 // Values passed to the diagnostic callback are in the recompiler's guest-store
 // representation, before the normal memory-store byte swap. Only aligned
