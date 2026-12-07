@@ -360,12 +360,13 @@ bool vk::framegen::Wanted(uint32_t limit, double displayPeriodNs)
     if (looked++ % 30 == 0) off = access((android::GetPaths().external + "/framegen_off").c_str(), F_OK) == 0;
     if (off) return false;
 #endif
-    // A made frame for every real one doubles the rate, so the title has to be at half the display's:
-    // faster and the made frames only delay the real ones, slower (30 on a 120 Hz screen) and the
-    // made frame gets one blank of the four, which looks worse than none.
+    // 30 FPS uses one generated frame per real frame (2x). At 45 FPS on a
+    // 60 Hz display, generate on alternating real-frame intervals (3:4 cadence).
     if (!limit || displayPeriodNs <= 0) return false;
     const double blanks = 1e9 / double(limit) / displayPeriodNs;
-    return blanks >= 1.9 && blanks <= 2.1;
+    if (limit == 30) return blanks >= 1.9 && blanks <= 2.1;
+    if (limit == 45) return blanks >= 1.28 && blanks <= 1.39;
+    return false;
 }
 
 bool vk::framegen::WantsBall()
@@ -390,7 +391,7 @@ void vk::framegen::NoteBall(uint64_t serial, bool seen, float x, float y, float 
 
 vk::framegen::Result vk::framegen::Record(VkDevice device, VkPhysicalDevice physical, VkCommandBuffer commands,
                                           VkImage source, uint32_t width, uint32_t height, int64_t nowNs,
-                                          double displayPeriodNs, uint64_t serial)
+                                          double displayPeriodNs, uint64_t serial, bool generate)
 {
     const Ball ball = BallOf(serial);
     const Ball previousBall = g.previousBall;
@@ -470,6 +471,8 @@ vk::framegen::Result vk::framegen::Record(VkDevice device, VkPhysicalDevice phys
         }
         g.fieldValid = true;
 
+        if (generate)
+        {
         const Level& fine = g.levels[0];
         Transition(commands, previous, VK_IMAGE_LAYOUT_GENERAL);
         Discard(commands, g.made, VK_IMAGE_LAYOUT_GENERAL);
@@ -489,6 +492,7 @@ vk::framegen::Result vk::framegen::Record(VkDevice device, VkPhysicalDevice phys
         Transition(commands, g.made, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
         result.made = g.made.image;
         g.made_.fetch_add(1, std::memory_order_relaxed);
+        }
     }
     else g.fieldValid = false;
 
