@@ -43,7 +43,7 @@ jobs:
           echo "Compile-only ref: $GITHUB_REF"
           echo "Commit: $GITHUB_SHA"
           case "$GITHUB_REF" in
-            refs/heads/feature/ios-launcher-settings|refs/heads/fix/ios-download-stack-overflow|refs/heads/fix/ios-bgm-diagnostics-settings-hud) ;;
+            refs/heads/feature/ios-launcher-settings|refs/heads/feature/fps-framegen-modes|refs/heads/fix/ios-download-stack-overflow|refs/heads/fix/ios-bgm-diagnostics-settings-hud) ;;
             *) echo "::error::Unsupported compile ref: $GITHUB_REF"; exit 1 ;;
           esac
           test -f runtime/ios/app.mm
