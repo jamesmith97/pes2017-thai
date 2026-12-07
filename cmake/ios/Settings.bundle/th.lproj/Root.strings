@@ -82,4 +82,4 @@
 
 "FPS + Frame Generation" = "FPS + สร้างเฟรมเพิ่ม";
 "30 FPS + FrameGen (60Hz target)" = "30 FPS + สร้างเฟรมเพิ่ม (เป้าหมาย 60Hz)";
-"60 FPS + FrameGen (120Hz target)" = "60 FPS + สร้างเฟรมเพิ่ม (เป้าหมาย 120Hz)";
+"60 FPS (native 60Hz)" = "60 FPS (แสดงผลจริง 60Hz ไม่สร้างเฟรมเพิ่ม)";
