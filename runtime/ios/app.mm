@@ -462,10 +462,11 @@ namespace
             rate = @"60";
             [d setObject:rate forKey:@"framerate"];
         }
-        // Frame Generation is a separate user switch. It only runs in 30 FPS
-        // mode; at native 60 FPS it is forcibly disabled to avoid unnecessary
-        // interpolation work and frame pacing conflicts.
-        const bool frameGeneration = [d boolForKey:@"frame_generation"] && [rate isEqualToString:@"30"];
+        // The FPS selector is explicitly labelled “30 FPS + Frame Generation”.
+        // Treat that mode as one atomic choice: a stale persisted frame_generation=NO
+        // from older builds must not silently turn interpolation back off.
+        // Native 60 FPS always disables interpolation.
+        const bool frameGeneration = [rate isEqualToString:@"30"];
         if (frameGeneration)
             setenv("PES17_FRAMEGEN", "1", 1);
         else
