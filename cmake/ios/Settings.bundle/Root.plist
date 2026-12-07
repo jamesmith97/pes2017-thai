@@ -237,7 +237,8 @@
 			<string>Frame rate</string>
 			<key>Titles</key>
 			<array>
-				<string>30 FPS</string>
+				<string>30 FPS + Frame Generation</string>
+				<string>45 FPS</string>
 				<string>60 FPS</string>
 			</array>
 			<key>Type</key>
@@ -245,6 +246,7 @@
 			<key>Values</key>
 			<array>
 				<string>30</string>
+				<string>45</string>
 				<string>60</string>
 			</array>
 		</dict>
