@@ -238,7 +238,7 @@
 			<key>Titles</key>
 			<array>
 				<string>30 FPS + FrameGen (60Hz target)</string>
-				<string>60 FPS + FrameGen (120Hz target)</string>
+				<string>60 FPS (native 60Hz)</string>
 			</array>
 			<key>Type</key>
 			<string>PSMultiValueSpecifier</string>
