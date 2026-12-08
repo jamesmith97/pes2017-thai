@@ -1050,6 +1050,198 @@ void apu::xma::ReleaseContext(uint32_t guestAddress)
     g_contexts[id].Release();
 }
 
+// XMA* kernel imports. Xenia's xboxkrnl_audio_xma implementation documents
+// the 56-byte XMA_CONTEXT_INIT layout and the expected create/initialize/valid/
+// enable/read-offset sequence. Keeping these operations here ensures both the
+// API path and direct MMIO path use the same context storage and decoder.
+bool apu::xma::InitializeContext(uint32_t guestAddress, uint32_t initAddress)
+{
+    const int id = ContextId(guestAddress);
+    auto* init = GuestPtr<be32>(initAddress);
+    if (id < 0 || !init || !g_contexts[id].allocated.load(std::memory_order_acquire))
+        return false;
+    std::lock_guard<std::mutex> guard(g_contexts[id].lock);
+    ContextData data{};
+    const uint32_t in0 = uint32_t(init[0]), in1 = uint32_t(init[2]), out = uint32_t(init[5]);
+    data.input_buffer_0_ptr = in0 ? kernel::ToPhysical(in0) : 0;
+    data.input_buffer_0_packet_count = uint32_t(init[1]) & 0xFFF;
+    data.input_buffer_1_ptr = in1 ? kernel::ToPhysical(in1) : 0;
+    data.input_buffer_1_packet_count = uint32_t(init[3]) & 0xFFF;
+    data.input_buffer_read_offset = uint32_t(init[4]) & 0x03FFFFFF;
+    data.output_buffer_ptr = out ? kernel::ToPhysical(out) : 0;
+    data.output_buffer_block_count = uint32_t(init[6]) & 0x1F;
+    data.work_buffer_ptr = uint32_t(init[7]) ? kernel::ToPhysical(uint32_t(init[7])) : 0;
+    data.subframe_decode_count = uint32_t(init[8]) & 0xF;
+    data.is_stereo = uint32_t(init[9]) >= 1;
+    data.sample_rate = uint32_t(init[10]) & 0x3;
+    const uint32_t loop = initAddress + 44;
+    data.loop_start = uint32_t(*GuestPtr<be32>(loop)) & 0x03FFFFFF;
+    data.loop_end = uint32_t(*GuestPtr<be32>(loop + 4)) & 0x03FFFFFF;
+    const uint8_t* loopBytes = guest::Base() + loop + 8;
+    data.loop_count = loopBytes[0];
+    data.loop_subframe_end = loopBytes[1] & 0x7;
+    data.loop_subframe_skip = loopBytes[2] & 0x7;
+    data.Store(GuestPtr<uint8_t>(guestAddress));
+    g_contexts[id].remainingSubframes_ = 0;
+    g_contexts[id].loopFrameOutputLimit_ = 0;
+    g_contexts[id].loopStartSkipPending_ = false;
+    // XMAInitializeContext resets the hardware context before it is enabled.
+    const uint32_t mask = 1u << (uint32_t(id) & 31);
+    RegisterStore(kWindow + 0x1A80 + (uint32_t(id) >> 5) * 4, mask);
+    return true;
+}
+
+bool apu::xma::SetInputBuffer(uint32_t guestAddress, uint32_t index, uint32_t buffer, uint32_t packets)
+{
+    const int id = ContextId(guestAddress);
+    if (id < 0 || index > 1 || !g_contexts[id].allocated.load(std::memory_order_acquire)) return false;
+    std::lock_guard<std::mutex> guard(g_contexts[id].lock);
+    uint8_t* p = GuestPtr<uint8_t>(guestAddress);
+    ContextData data; data.Load(p);
+    const uint32_t physical = buffer ? kernel::ToPhysical(buffer) : 0;
+    if (index == 0) { data.input_buffer_0_ptr = physical; data.input_buffer_0_packet_count = packets & 0xFFF; }
+    else { data.input_buffer_1_ptr = physical; data.input_buffer_1_packet_count = packets & 0xFFF; }
+    data.Store(p);
+    return true;
+}
+
+bool apu::xma::SetInputBufferValid(uint32_t guestAddress, uint32_t index, bool valid)
+{
+    const int id = ContextId(guestAddress);
+    if (id < 0 || index > 1) return false;
+    std::lock_guard<std::mutex> guard(g_contexts[id].lock);
+    uint8_t* p = GuestPtr<uint8_t>(guestAddress);
+    ContextData data; data.Load(p);
+    if (index == 0) data.input_buffer_0_valid = valid;
+    else data.input_buffer_1_valid = valid;
+    data.Store(p);
+    return true;
+}
+
+bool apu::xma::IsInputBufferValid(uint32_t guestAddress, uint32_t index)
+{
+    const int id = ContextId(guestAddress);
+    if (id < 0 || index > 1) return false;
+    std::lock_guard<std::mutex> guard(g_contexts[id].lock);
+    ContextData data; data.Load(GuestPtr<uint8_t>(guestAddress));
+    return data.IsInputBufferValid(index);
+}
+
+bool apu::xma::SetOutputBufferValid(uint32_t guestAddress, bool valid)
+{
+    const int id = ContextId(guestAddress);
+    if (id < 0) return false;
+    std::lock_guard<std::mutex> guard(g_contexts[id].lock);
+    uint8_t* p = GuestPtr<uint8_t>(guestAddress);
+    ContextData data; data.Load(p); data.output_buffer_valid = valid; data.Store(p);
+    return true;
+}
+
+bool apu::xma::IsOutputBufferValid(uint32_t guestAddress)
+{
+    const int id = ContextId(guestAddress);
+    if (id < 0) return false;
+    std::lock_guard<std::mutex> guard(g_contexts[id].lock);
+    ContextData data; data.Load(GuestPtr<uint8_t>(guestAddress));
+    return data.output_buffer_valid;
+}
+
+bool apu::xma::SetInputBufferReadOffset(uint32_t guestAddress, uint32_t offset)
+{
+    const int id = ContextId(guestAddress);
+    if (id < 0) return false;
+    std::lock_guard<std::mutex> guard(g_contexts[id].lock);
+    uint8_t* p = GuestPtr<uint8_t>(guestAddress);
+    ContextData data; data.Load(p); data.input_buffer_read_offset = offset & 0x03FFFFFF; data.Store(p);
+    return true;
+}
+
+uint32_t apu::xma::GetInputBufferReadOffset(uint32_t guestAddress)
+{
+    const int id = ContextId(guestAddress);
+    if (id < 0) return 0;
+    std::lock_guard<std::mutex> guard(g_contexts[id].lock);
+    ContextData data; data.Load(GuestPtr<uint8_t>(guestAddress));
+    return data.input_buffer_read_offset;
+}
+
+bool apu::xma::SetOutputBufferReadOffset(uint32_t guestAddress, uint32_t offset)
+{
+    const int id = ContextId(guestAddress);
+    if (id < 0) return false;
+    std::lock_guard<std::mutex> guard(g_contexts[id].lock);
+    uint8_t* p = GuestPtr<uint8_t>(guestAddress);
+    ContextData data; data.Load(p); data.output_buffer_read_offset = offset & 0x1F; data.Store(p);
+    return true;
+}
+
+uint32_t apu::xma::GetOutputBufferReadOffset(uint32_t guestAddress)
+{
+    const int id = ContextId(guestAddress);
+    if (id < 0) return 0;
+    std::lock_guard<std::mutex> guard(g_contexts[id].lock);
+    ContextData data; data.Load(GuestPtr<uint8_t>(guestAddress));
+    return data.output_buffer_read_offset;
+}
+
+uint32_t apu::xma::GetOutputBufferWriteOffset(uint32_t guestAddress)
+{
+    const int id = ContextId(guestAddress);
+    if (id < 0) return 0;
+    std::lock_guard<std::mutex> guard(g_contexts[id].lock);
+    ContextData data; data.Load(GuestPtr<uint8_t>(guestAddress));
+    return data.output_buffer_write_offset;
+}
+
+uint32_t apu::xma::GetPacketMetadata(uint32_t guestAddress)
+{
+    const int id = ContextId(guestAddress);
+    if (id < 0) return 0;
+    std::lock_guard<std::mutex> guard(g_contexts[id].lock);
+    ContextData data; data.Load(GuestPtr<uint8_t>(guestAddress));
+    return data.packet_metadata;
+}
+
+bool apu::xma::SetLoopData(uint32_t guestAddress, uint32_t loopAddress)
+{
+    const int id = ContextId(guestAddress);
+    if (id < 0 || !GuestPtr<uint8_t>(loopAddress)) return false;
+    std::lock_guard<std::mutex> guard(g_contexts[id].lock);
+    uint8_t* p = GuestPtr<uint8_t>(guestAddress);
+    ContextData data; data.Load(p);
+    data.loop_start = uint32_t(*GuestPtr<be32>(loopAddress)) & 0x03FFFFFF;
+    data.loop_end = uint32_t(*GuestPtr<be32>(loopAddress + 4)) & 0x03FFFFFF;
+    const uint8_t* b = guest::Base() + loopAddress + 8;
+    data.loop_count = b[0]; data.loop_subframe_end = b[1] & 7; data.loop_subframe_skip = b[2] & 7;
+    data.Store(p);
+    return true;
+}
+
+bool apu::xma::EnableContext(uint32_t guestAddress)
+{
+    const int id = ContextId(guestAddress);
+    if (id < 0) return false;
+    RegisterStore(kWindow + 0x1940 + (uint32_t(id) >> 5) * 4, 1u << (uint32_t(id) & 31));
+    return true;
+}
+
+bool apu::xma::DisableContext(uint32_t guestAddress)
+{
+    const int id = ContextId(guestAddress);
+    if (id < 0) return false;
+    RegisterStore(kWindow + 0x1A40 + (uint32_t(id) >> 5) * 4, 1u << (uint32_t(id) & 31));
+    return true;
+}
+
+bool apu::xma::BlockWhileInUse(uint32_t guestAddress)
+{
+    const int id = ContextId(guestAddress);
+    if (id < 0) return false;
+    std::lock_guard<std::mutex> guard(g_contexts[id].lock);
+    ContextData data; data.Load(GuestPtr<uint8_t>(guestAddress));
+    return !data.IsAnyInputBufferValid();
+}
+
 namespace
 {
     // The kick, lock and clear registers are ten words of bits, one per context.
