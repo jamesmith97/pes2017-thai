@@ -82,3 +82,103 @@ PPC_FUNC(__imp__XMAReleaseContext)
     apu::xma::ReleaseContext(ctx.r3.u32);
     ctx.r3.u64 = 0;
 }
+
+// XMA context API used by Xbox titles that do not configure contexts solely
+// through direct memory writes. These imports mirror Xenia's xboxkrnl_audio_xma
+// ABI and feed the same decoder/register path as the recompiled XAudio2 code.
+PPC_FUNC(__imp__XMAInitializeContext)
+{
+    ctx.r3.u64 = apu::xma::InitializeContext(ctx.r3.u32, ctx.r4.u32) ? X_ERROR_SUCCESS : X_E_INVALIDARG;
+}
+
+PPC_FUNC(__imp__XMASetInputBuffer0)
+{
+    ctx.r3.u64 = apu::xma::SetInputBuffer(ctx.r3.u32, 0, ctx.r4.u32, ctx.r5.u32) ? X_ERROR_SUCCESS : X_E_INVALIDARG;
+}
+
+PPC_FUNC(__imp__XMASetInputBuffer1)
+{
+    ctx.r3.u64 = apu::xma::SetInputBuffer(ctx.r3.u32, 1, ctx.r4.u32, ctx.r5.u32) ? X_ERROR_SUCCESS : X_E_INVALIDARG;
+}
+
+PPC_FUNC(__imp__XMAIsInputBuffer0Valid)
+{
+    ctx.r3.u64 = apu::xma::IsInputBufferValid(ctx.r3.u32, 0) ? 1u : 0u;
+}
+
+PPC_FUNC(__imp__XMAIsInputBuffer1Valid)
+{
+    ctx.r3.u64 = apu::xma::IsInputBufferValid(ctx.r3.u32, 1) ? 1u : 0u;
+}
+
+PPC_FUNC(__imp__XMASetInputBuffer0Valid)
+{
+    ctx.r3.u64 = apu::xma::SetInputBufferValid(ctx.r3.u32, 0, true) ? X_ERROR_SUCCESS : X_E_INVALIDARG;
+}
+
+PPC_FUNC(__imp__XMASetInputBuffer1Valid)
+{
+    ctx.r3.u64 = apu::xma::SetInputBufferValid(ctx.r3.u32, 1, true) ? X_ERROR_SUCCESS : X_E_INVALIDARG;
+}
+
+PPC_FUNC(__imp__XMAIsOutputBufferValid)
+{
+    ctx.r3.u64 = apu::xma::IsOutputBufferValid(ctx.r3.u32) ? 1u : 0u;
+}
+
+PPC_FUNC(__imp__XMASetOutputBufferValid)
+{
+    ctx.r3.u64 = apu::xma::SetOutputBufferValid(ctx.r3.u32, true) ? X_ERROR_SUCCESS : X_E_INVALIDARG;
+}
+
+PPC_FUNC(__imp__XMAGetInputBufferReadOffset)
+{
+    ctx.r3.u64 = apu::xma::GetInputBufferReadOffset(ctx.r3.u32);
+}
+
+PPC_FUNC(__imp__XMASetInputBufferReadOffset)
+{
+    ctx.r3.u64 = apu::xma::SetInputBufferReadOffset(ctx.r3.u32, ctx.r4.u32) ? X_ERROR_SUCCESS : X_E_INVALIDARG;
+}
+
+PPC_FUNC(__imp__XMAGetOutputBufferReadOffset)
+{
+    ctx.r3.u64 = apu::xma::GetOutputBufferReadOffset(ctx.r3.u32);
+}
+
+PPC_FUNC(__imp__XMASetOutputBufferReadOffset)
+{
+    ctx.r3.u64 = apu::xma::SetOutputBufferReadOffset(ctx.r3.u32, ctx.r4.u32) ? X_ERROR_SUCCESS : X_E_INVALIDARG;
+}
+
+PPC_FUNC(__imp__XMAGetOutputBufferWriteOffset)
+{
+    ctx.r3.u64 = apu::xma::GetOutputBufferWriteOffset(ctx.r3.u32);
+}
+
+PPC_FUNC(__imp__XMAGetPacketMetadata)
+{
+    ctx.r3.u64 = apu::xma::GetPacketMetadata(ctx.r3.u32);
+}
+
+PPC_FUNC(__imp__XMASetLoopData)
+{
+    ctx.r3.u64 = apu::xma::SetLoopData(ctx.r3.u32, ctx.r4.u32) ? X_ERROR_SUCCESS : X_E_INVALIDARG;
+}
+
+PPC_FUNC(__imp__XMAEnableContext)
+{
+    ctx.r3.u64 = apu::xma::EnableContext(ctx.r3.u32) ? X_ERROR_SUCCESS : X_E_INVALIDARG;
+}
+
+PPC_FUNC(__imp__XMADisableContext)
+{
+    const uint32_t context = ctx.r3.u32;
+    if (!apu::xma::DisableContext(context)) { ctx.r3.u64 = X_E_INVALIDARG; return; }
+    ctx.r3.u64 = (!ctx.r4.u32 || apu::xma::BlockWhileInUse(context)) ? X_ERROR_SUCCESS : 1u;
+}
+
+PPC_FUNC(__imp__XMABlockWhileInUse)
+{
+    ctx.r3.u64 = apu::xma::BlockWhileInUse(ctx.r3.u32) ? X_ERROR_SUCCESS : 1u;
+}
