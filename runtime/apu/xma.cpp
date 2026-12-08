@@ -1253,9 +1253,12 @@ bool apu::xma::BlockWhileInUse(uint32_t guestAddress)
 {
     const int id = ContextId(guestAddress);
     if (id < 0) return false;
-    std::lock_guard<std::mutex> guard(g_contexts[id].lock);
-    ContextData data; data.Load(GuestPtr<uint8_t>(guestAddress));
-    return !data.IsAnyInputBufferValid();
+    // This port decodes synchronously on the guest thread that kicks a context;
+    // there is no separate XMA worker whose in-flight operation must be waited
+    // out. Drain any immediately available work, then the context lock acquired
+    // by Work guarantees no decoder operation is still touching its buffers.
+    g_contexts[id].Work();
+    return true;
 }
 
 namespace
