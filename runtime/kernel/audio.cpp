@@ -173,9 +173,10 @@ PPC_FUNC(__imp__XMAEnableContext)
 
 PPC_FUNC(__imp__XMADisableContext)
 {
-    const uint32_t context = ctx.r3.u32;
-    if (!apu::xma::DisableContext(context)) { ctx.r3.u64 = X_E_INVALIDARG; return; }
-    ctx.r3.u64 = (!ctx.r4.u32 || apu::xma::BlockWhileInUse(context)) ? X_ERROR_SUCCESS : 1u;
+    // DisableContext takes the per-context decoder lock. Decoding is synchronous
+    // on the kicking thread, so returning from that lock is the completed block.
+    if (!apu::xma::DisableContext(ctx.r3.u32)) { ctx.r3.u64 = X_E_INVALIDARG; return; }
+    ctx.r3.u64 = X_ERROR_SUCCESS;
 }
 
 PPC_FUNC(__imp__XMABlockWhileInUse)
