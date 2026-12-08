@@ -363,10 +363,24 @@ PPC_FUNC(__imp__XamShowSigninUI)
 // (userIndex, contentType, contentFlags, bytesNeeded, deviceIdOut, overlapped)
 PPC_FUNC(__imp__XamShowDeviceSelectorUI)
 {
+    // Xbox 360 ABI: the fourth argument is a 64-bit byte count in r6:r7,
+    // so the output device pointer and XOVERLAPPED are r8 and r9.
+    // Treating r7/r8 as those pointers writes an XOVERLAPPED over the device
+    // ID output (and can corrupt the title's adjacent UI/state structures).
+    const uint32_t deviceIdAddress = ctx.r8.u32;
+    const uint32_t overlapped = ctx.r9.u32;
+    LOGK("content: XamShowDeviceSelectorUI user %u type %u flags %08X bytes %08X:%08X deviceOut %08X overlapped %08X",
+         ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32, ctx.r7.u32,
+         deviceIdAddress, overlapped);
+    if (!deviceIdAddress || !overlapped)
+    {
+        LOGW("content: XamShowDeviceSelectorUI requires device output and overlapped pointers");
+        ctx.r3.u64 = X_ERROR_INVALID_PARAMETER;
+        return;
+    }
+
     // The hard disk, as the content layer in content.cpp reports it.
-    if (auto* deviceId = GuestPtr<be32>(ctx.r7.u32)) *deviceId = kSaveDeviceId;
-    const uint32_t overlapped = ctx.r8.u32;
-    if (!overlapped) { ctx.r3.u64 = X_ERROR_SUCCESS; return; }
+    *GuestPtr<be32>(deviceIdAddress) = kSaveDeviceId;
     CompleteOverlapped(overlapped, X_ERROR_SUCCESS);
     ctx.r3.u64 = X_ERROR_IO_PENDING;
 }
