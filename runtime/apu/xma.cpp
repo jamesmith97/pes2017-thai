@@ -350,6 +350,16 @@ namespace
             if (av_) avcodec_flush_buffers(av_);
         }
 
+        // Reset decoder-private cursors after the guest context has been
+        // reinitialised. Caller holds lock.
+        void ResetDecodeState()
+        {
+            remainingSubframes_ = 0;
+            loopFrameOutputLimit_ = 0;
+            loopStartSkipPending_ = false;
+            if (av_) avcodec_flush_buffers(av_);
+        }
+
         // Runs the context until its input is spent or its output ring is full.
         bool Work()
         {
@@ -1083,9 +1093,7 @@ bool apu::xma::InitializeContext(uint32_t guestAddress, uint32_t initAddress)
     data.loop_subframe_end = loopBytes[1] & 0x7;
     data.loop_subframe_skip = loopBytes[2] & 0x7;
     data.Store(GuestPtr<uint8_t>(guestAddress));
-    g_contexts[id].remainingSubframes_ = 0;
-    g_contexts[id].loopFrameOutputLimit_ = 0;
-    g_contexts[id].loopStartSkipPending_ = false;
+    g_contexts[id].ResetDecodeState();
     }
     // XMAInitializeContext resets the hardware context before it is enabled.
     // Dispatch after releasing the context mutex: CLEAR takes that same lock.
