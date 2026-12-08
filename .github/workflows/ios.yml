@@ -3,6 +3,9 @@
 name: iOS build
 
 on:
+  push:
+    branches:
+      - fix/ios-xma-all-store-hooks
   # IPA builds are explicitly manual only. Source changes must never trigger a
   # multi-hour build while the launcher and ISO pipeline are still under audit.
   workflow_dispatch:
