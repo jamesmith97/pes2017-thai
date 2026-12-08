@@ -977,6 +977,11 @@ namespace
     bool g_ready = false;
     std::atomic<uint32_t> g_kicks{ 0 }, g_locks{ 0 }, g_clears{ 0 }, g_unknownStores{ 0 }, g_lockAllStores{ 0 };
     std::atomic<uint32_t> g_contextAllocCalls{ 0 }, g_contextReleaseCalls{ 0 };
+    // API lifecycle counters distinguish a missing guest import from a context
+    // that is created but never initialized, fed, marked valid, or enabled.
+    std::atomic<uint32_t> g_initializeCalls{ 0 }, g_inputBufferCalls{ 0 };
+    std::atomic<uint32_t> g_inputValidCalls{ 0 }, g_outputValidCalls{ 0 };
+    std::atomic<uint32_t> g_enableCalls{ 0 }, g_disableCalls{ 0 };
     std::atomic<uint32_t> g_registerWrites[0x6AA]{};
     uint32_t g_peakAllocated = 0;
 
@@ -1067,6 +1072,7 @@ void apu::xma::ReleaseContext(uint32_t guestAddress)
 // API path and direct MMIO path use the same context storage and decoder.
 bool apu::xma::InitializeContext(uint32_t guestAddress, uint32_t initAddress)
 {
+    g_initializeCalls++;
     const int id = ContextId(guestAddress);
     auto* init = GuestPtr<be32>(initAddress);
     if (id < 0 || !init || !g_contexts[id].allocated.load(std::memory_order_acquire))
@@ -1105,6 +1111,7 @@ bool apu::xma::InitializeContext(uint32_t guestAddress, uint32_t initAddress)
 
 bool apu::xma::SetInputBuffer(uint32_t guestAddress, uint32_t index, uint32_t buffer, uint32_t packets)
 {
+    g_inputBufferCalls++;
     const int id = ContextId(guestAddress);
     if (id < 0 || index > 1 || !g_contexts[id].allocated.load(std::memory_order_acquire)) return false;
     std::lock_guard<std::mutex> guard(g_contexts[id].lock);
@@ -1119,6 +1126,7 @@ bool apu::xma::SetInputBuffer(uint32_t guestAddress, uint32_t index, uint32_t bu
 
 bool apu::xma::SetInputBufferValid(uint32_t guestAddress, uint32_t index, bool valid)
 {
+    g_inputValidCalls++;
     const int id = ContextId(guestAddress);
     if (id < 0 || index > 1) return false;
     std::lock_guard<std::mutex> guard(g_contexts[id].lock);
@@ -1141,6 +1149,7 @@ bool apu::xma::IsInputBufferValid(uint32_t guestAddress, uint32_t index)
 
 bool apu::xma::SetOutputBufferValid(uint32_t guestAddress, bool valid)
 {
+    g_outputValidCalls++;
     const int id = ContextId(guestAddress);
     if (id < 0) return false;
     std::lock_guard<std::mutex> guard(g_contexts[id].lock);
@@ -1236,6 +1245,7 @@ bool apu::xma::SetLoopData(uint32_t guestAddress, uint32_t loopAddress)
 
 bool apu::xma::EnableContext(uint32_t guestAddress)
 {
+    g_enableCalls++;
     const int id = ContextId(guestAddress);
     if (id < 0) return false;
     RegisterStore(kWindow + 0x1940 + (uint32_t(id) >> 5) * 4, 1u << (uint32_t(id) & 31));
@@ -1244,6 +1254,7 @@ bool apu::xma::EnableContext(uint32_t guestAddress)
 
 bool apu::xma::DisableContext(uint32_t guestAddress)
 {
+    g_disableCalls++;
     const int id = ContextId(guestAddress);
     if (id < 0) return false;
     RegisterStore(kWindow + 0x1A40 + (uint32_t(id) >> 5) * 4, 1u << (uint32_t(id) & 31));
@@ -1376,8 +1387,10 @@ void apu::xma::Report()
         std::lock_guard<std::mutex> guard(g_allocation);
         peak = g_peakAllocated;
     }
-    LOGI("xma: API create %u release %u; %u kicks, %u locks, %u clears, %u lock-all stores; %llu frames decoded on %u contexts (peak %u allocated); PCM nonzero samples %llu, peak %u/32767; %u errors",
+    LOGI("xma: API create %u release %u init %u input-buffer %u input-valid %u output-valid %u enable %u disable %u; %u kicks, %u locks, %u clears, %u lock-all stores; %llu frames decoded on %u contexts (peak %u allocated); PCM nonzero samples %llu, peak %u/32767; %u errors",
          g_contextAllocCalls.load(), g_contextReleaseCalls.load(),
+         g_initializeCalls.load(), g_inputBufferCalls.load(), g_inputValidCalls.load(),
+         g_outputValidCalls.load(), g_enableCalls.load(), g_disableCalls.load(),
          g_kicks.load(), g_locks.load(), g_clears.load(), g_lockAllStores.load(),
          (unsigned long long)frames, used, peak,
          (unsigned long long)nonZeroSamples, decodedPeak, g_errors.load());
