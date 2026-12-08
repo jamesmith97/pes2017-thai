@@ -1220,10 +1220,15 @@ bool apu::xma::SetLoopData(uint32_t guestAddress, uint32_t loopAddress)
     std::lock_guard<std::mutex> guard(g_contexts[id].lock);
     uint8_t* p = GuestPtr<uint8_t>(guestAddress);
     ContextData data; data.Load(p);
-    data.loop_start = uint32_t(*GuestPtr<be32>(loopAddress)) & 0x03FFFFFF;
-    data.loop_end = uint32_t(*GuestPtr<be32>(loopAddress + 4)) & 0x03FFFFFF;
-    const uint8_t* b = guest::Base() + loopAddress + 8;
-    data.loop_count = b[0]; data.loop_subframe_end = b[1] & 7; data.loop_subframe_skip = b[2] & 7;
+    // XMASetLoopData receives an XMA_CONTEXT_DATA pointer, not the compact
+    // 12-byte initializer loop block. Read the loop fields at their real
+    // context offsets/bit positions.
+    ContextData loop; loop.Load(GuestPtr<uint8_t>(loopAddress));
+    data.loop_start = loop.loop_start;
+    data.loop_end = loop.loop_end;
+    data.loop_count = loop.loop_count;
+    data.loop_subframe_end = loop.loop_subframe_end;
+    data.loop_subframe_skip = loop.loop_subframe_skip;
     data.Store(p);
     return true;
 }
