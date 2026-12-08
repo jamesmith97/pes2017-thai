@@ -1060,6 +1060,7 @@ bool apu::xma::InitializeContext(uint32_t guestAddress, uint32_t initAddress)
     auto* init = GuestPtr<be32>(initAddress);
     if (id < 0 || !init || !g_contexts[id].allocated.load(std::memory_order_acquire))
         return false;
+    {
     std::lock_guard<std::mutex> guard(g_contexts[id].lock);
     ContextData data{};
     const uint32_t in0 = uint32_t(init[0]), in1 = uint32_t(init[2]), out = uint32_t(init[5]);
@@ -1085,7 +1086,9 @@ bool apu::xma::InitializeContext(uint32_t guestAddress, uint32_t initAddress)
     g_contexts[id].remainingSubframes_ = 0;
     g_contexts[id].loopFrameOutputLimit_ = 0;
     g_contexts[id].loopStartSkipPending_ = false;
+    }
     // XMAInitializeContext resets the hardware context before it is enabled.
+    // Dispatch after releasing the context mutex: CLEAR takes that same lock.
     const uint32_t mask = 1u << (uint32_t(id) & 31);
     RegisterStore(kWindow + 0x1A80 + (uint32_t(id) >> 5) * 4, mask);
     return true;
