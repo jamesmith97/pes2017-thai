@@ -84,6 +84,12 @@ namespace
     std::atomic<uint64_t> g_writes{ 0 };
     std::atomic<uint64_t> g_droppedWrites{ 0 };
     std::atomic<float> g_outputPeak{ 0.0f };
+    // Separate render-side counters: Write() only proves samples were queued,
+    // while these prove what RemoteIO actually copied to its output buffer.
+    std::atomic<float> g_renderPeakForLog{ 0.0f };
+    std::atomic<uint64_t> g_renderedFramesForLog{ 0 };
+    std::atomic<uint64_t> g_mutedFramesForLog{ 0 };
+    std::atomic<uint64_t> g_renderCallbacksForLog{ 0 };
 
     OSStatus Render(void*, AudioUnitRenderActionFlags* flags, const AudioTimeStamp*, UInt32,
                     UInt32 frames, AudioBufferList* buffers)
@@ -103,8 +109,10 @@ namespace
             if (flags) *flags |= kAudioUnitRenderAction_OutputIsSilence;
             return noErr;
         }
+        g_renderCallbacksForLog.fetch_add(1, std::memory_order_relaxed);
         if (g_muted.load(std::memory_order_relaxed))
         {
+            g_mutedFramesForLog.fetch_add(wanted, std::memory_order_relaxed);
             std::memset(out, 0, size_t(wanted) * kOutChannels * sizeof(float));
             float discard[64 * kOutChannels];
             uint32_t remaining = wanted;
@@ -131,6 +139,12 @@ namespace
                    !g_outputPeak.compare_exchange_weak(previousPeak, renderPeak,
                                                        std::memory_order_release,
                                                        std::memory_order_relaxed)) {}
+            float loggedPeak = g_renderPeakForLog.load(std::memory_order_relaxed);
+            while (loggedPeak < renderPeak &&
+                   !g_renderPeakForLog.compare_exchange_weak(loggedPeak, renderPeak,
+                                                              std::memory_order_release,
+                                                              std::memory_order_relaxed)) {}
+            g_renderedFramesForLog.fetch_add(got, std::memory_order_relaxed);
         }
         if (got < wanted)
         {
@@ -301,12 +315,17 @@ void android::audio::Write(const float* samples, uint32_t frames)
     const auto now = std::chrono::steady_clock::now();
     if (writeNumber <= 16 || now - lastDiagnostic >= std::chrono::seconds(2)) {
         lastDiagnostic = now;
-        LOGI("audio: iOS sink #%llu 5.1 peak %.6f nz %u/%u [FL %.4f/%u FR %.4f/%u FC %.4f/%u LFE %.4f/%u BL %.4f/%u BR %.4f/%u]; stereo %.6f nz %u/%u; queued %u, underruns %llu, dropped %llu",
+        LOGI("audio: iOS sink #%llu 5.1 peak %.6f nz %u/%u [FL %.4f/%u FR %.4f/%u FC %.4f/%u LFE %.4f/%u BL %.4f/%u BR %.4f/%u]; stereo %.6f nz %u/%u; render %.6f/%llu frames muted %llu callbacks %llu; queued %u, underruns %llu, dropped %llu",
              (unsigned long long)writeNumber, inputPeak, nonZeroInput, frames * kGuestChannels,
              channelPeak[0], channelNonZero[0], channelPeak[1], channelNonZero[1],
              channelPeak[2], channelNonZero[2], channelPeak[3], channelNonZero[3],
              channelPeak[4], channelNonZero[4], channelPeak[5], channelNonZero[5],
-             outputPeak, nonZeroOutput, frames, g_ring.Held() / kFrameSamples,
+             outputPeak, nonZeroOutput, frames,
+             g_renderPeakForLog.exchange(0.0f, std::memory_order_acq_rel),
+             (unsigned long long)g_renderedFramesForLog.exchange(0, std::memory_order_acq_rel),
+             (unsigned long long)g_mutedFramesForLog.exchange(0, std::memory_order_acq_rel),
+             (unsigned long long)g_renderCallbacksForLog.exchange(0, std::memory_order_acq_rel),
+             g_ring.Held() / kFrameSamples,
              (unsigned long long)g_underruns.load(std::memory_order_relaxed),
              (unsigned long long)g_droppedWrites.load(std::memory_order_relaxed));
     }
