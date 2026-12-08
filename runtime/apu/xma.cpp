@@ -478,7 +478,8 @@ namespace
             data->input_buffer_0_valid = 0;
             data->input_buffer_1_valid = 0;
             data->output_buffer_valid = 0;
-            data->input_buffer_read_offset = kBitsPerPacketHeader;
+            // Match the hardware/Xenia clear semantics: preserve the input
+            // cursor and stream configuration supplied by XMAInitializeContext.
             data->output_buffer_read_offset = 0;
             data->output_buffer_write_offset = 0;
             remainingSubframes_ = 0;
