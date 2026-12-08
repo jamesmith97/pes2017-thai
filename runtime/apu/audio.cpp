@@ -148,13 +148,13 @@ namespace
     // code and reads its thread id out of r13 like any other.
     struct GuestCaller
     {
-        uint32_t stackBase = 0, stackTop = 0, pcr = 0;
+        uint32_t stackBase = 0, stackTop = 0, pcr = 0, threadId = 0;
 
         bool Prepare()
         {
             stackBase = kernel::AllocateGuest(kStackSize, 0x1000);
-            const uint32_t id = kernel::NewThreadId();
-            pcr = kernel::CreateThreadBlock(id);
+            threadId = kernel::NewThreadId();
+            pcr = kernel::CreateThreadBlock(threadId);
             if (!stackBase || !pcr) return false;
             stackTop = (stackBase + kStackSize - 0x100) & ~0xFu;
             return true;
@@ -207,6 +207,7 @@ namespace
         crash::RegisterThread("audio worker");
         GuestCaller caller;
         if (!caller.Prepare()) { LOGE("audio: could not set up the worker's guest state"); return; }
+        kernel::BindHostGuestThread(caller.threadId, caller.pcr, caller.stackBase, kStackSize);
         OpenOutput();
 
         Clock::time_point lastPump = Clock::now();
