@@ -1,16 +1,11 @@
 # ChatGPT project instructions — PES 2017 iOS
 
-## Mandatory approval before every build
+## Builds (owner's decision, 2026-12-10)
 
-- NEVER start, dispatch, rerun, or otherwise trigger an iOS/IPA build until the user has explicitly approved that specific build in the current conversation.
-- Before building, summarize the exact source branch and commit, the intended changes included, the build profile/configuration, and the expected output. Then ask: "ยืนยันให้ Build IPA จาก commit นี้หรือไม่?"
-- Wait for a clear affirmative response (for example, "ยืนยัน", "อนุมัติ", or "Build ได้") before triggering the workflow.
-- A general request to continue development, edit code, inspect the repository, or prepare a release is NOT approval to build.
-- Approval for one build does not authorize later builds. Ask again before every new build, rerun, or rebuild.
-- If the user has not approved, only inspect, edit, test statically, and commit source changes. Do not trigger a build.
-- Keep feature-branch builds manual via workflow_dispatch. Do not add feature branches to automatic push triggers.
-- Exception approved by the owner on 2026-12-10: `claude/project-thread-ruaa7d` builds an IPA automatically on every push (ios.yml `push` trigger). A push to that branch is therefore a build, and needs no separate build confirmation.
-- Preserve the existing main/production workflow unless the user explicitly approves changing it.
+- Agents may start iOS/IPA builds on their own, without asking first, whenever a change is ready to test on the phone. No per-build confirmation is needed.
+- `claude/project-thread-ruaa7d` builds automatically on every push (ios.yml `push` trigger; docs-only pushes are skipped). Other branches can be built with workflow_dispatch.
+- After every build, report the source branch and commit, what the build contains, whether it succeeded (check the run's result), and the link to its release.
+- Do not change the main/production workflow's triggers unless the owner asks.
 
 ## Safe development workflow
 
