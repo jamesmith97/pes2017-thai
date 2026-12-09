@@ -692,6 +692,24 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     }
     return nil;
 }
+- (void)webView:(WKWebView*)webView decidePolicyForNavigationAction:(WKNavigationAction*)navigationAction
+ decisionHandler:(void (^)(WKNavigationActionPolicy))decisionHandler {
+    // A link with the HTML download attribute (Pixeldrain's Download button) is
+    // dropped by WKWebView unless the delegate takes it as a WKDownload. Load
+    // it as an ordinary navigation instead, so the response check below sees
+    // the file and hands it to the background download manager.
+    if (@available(iOS 14.5, *)) {
+        if (navigationAction.shouldPerformDownload) {
+            LOGI("download page: download link to %s%s", navigationAction.request.URL.host.UTF8String ?: "?",
+                 navigationAction.request.URL.path.UTF8String ?: "");
+            decisionHandler(WKNavigationActionPolicyCancel);
+            NSMutableURLRequest *request = [navigationAction.request mutableCopy];
+            dispatch_async(dispatch_get_main_queue(), ^{ [webView loadRequest:request]; });
+            return;
+        }
+    }
+    decisionHandler(WKNavigationActionPolicyAllow);
+}
 - (void)webView:(WKWebView*)webView decidePolicyForNavigationResponse:(WKNavigationResponse*)navigationResponse decisionHandler:(void (^)(WKNavigationResponsePolicy))decisionHandler {
     NSURLResponse* response = navigationResponse.response;
     NSString* mime = response.MIMEType.lowercaseString ?: @"";

@@ -65,6 +65,23 @@ static const char *PESLogURL(NSURL *url) {
     return [NSString stringWithFormat:@"%@%@", url.host ?: @"?", url.path ?: @""].UTF8String ?: "?";
 }
 
+// Free space as iOS counts it for something the user asked for: Settings'
+// "available" figure, which includes purgeable space iOS frees on demand.
+// NSFileSystemFreeSize leaves that out and on a full-ish phone can read
+// several GB lower, which stopped multi-GB downloads that would have fit.
+static unsigned long long PESAvailableBytes(NSError **error) {
+    NSURL *documents = [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory
+                                                            inDomains:NSUserDomainMask].firstObject;
+    NSNumber *important = nil;
+    if (documents) [documents getResourceValue:&important forKey:NSURLVolumeAvailableCapacityForImportantUsageKey error:nil];
+    NSString *cachePath = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject;
+    NSDictionary *attrs = [NSFileManager.defaultManager attributesOfFileSystemForPath:cachePath error:error];
+    const unsigned long long plain = [attrs[NSFileSystemFreeSize] unsignedLongLongValue];
+    const unsigned long long best = MAX(plain, important.unsignedLongLongValue);
+    if (best > 0 && error) *error = nil;
+    return best;
+}
+
 static NSString * const PESDownloadErrorDomain = @"com.jpc.pes2017.download";
 NSNotificationName const PESDownloadStateDidChangeNotification = @"PESDownloadStateDidChangeNotification";
 static constexpr uint64_t kMaximumDownloadBytes = 20ull * 1024ull * 1024ull * 1024ull;
@@ -353,9 +370,7 @@ static NSURL *PESResumeDataURL(void) {
                     return;
                 }
                 NSError *spaceError = nil;
-                NSString *cachePath = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject;
-                NSDictionary *attrs = [NSFileManager.defaultManager attributesOfFileSystemForPath:cachePath error:&spaceError];
-                unsigned long long freeBytes = [attrs[NSFileSystemFreeSize] unsignedLongLongValue];
+                unsigned long long freeBytes = PESAvailableBytes(&spaceError);
                 if (spaceError || freeBytes < (512ull * 1024ull * 1024ull)) {
                     [self finish:nil digest:nil error:[self error:2 text:@"พื้นที่ว่างในเครื่องไม่เพียงพอสำหรับเริ่มดาวน์โหลด"]];
                     return;
@@ -502,9 +517,7 @@ static NSURL *PESResumeDataURL(void) {
     }
     {
         NSError *spaceError = nil;
-        NSString *cachePath = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject;
-        NSDictionary *space = [NSFileManager.defaultManager attributesOfFileSystemForPath:cachePath error:&spaceError];
-        unsigned long long freeBytes = [space[NSFileSystemFreeSize] unsignedLongLongValue];
+        unsigned long long freeBytes = PESAvailableBytes(&spaceError);
         // Keep at least 512 MB free for iOS and the launcher after the transfer.
         // Some providers omit Content-Length; in that case stop before the
         // download consumes the device's remaining safety reserve.
@@ -513,7 +526,10 @@ static NSURL *PESResumeDataURL(void) {
         unsigned long long required = remaining + (512ull * 1024ull * 1024ull);
         if (spaceError || freeBytes < required) {
             [downloadTask cancel];
-            [self finish:nil digest:nil error:[self error:10 text:@"พื้นที่ว่างไม่พอสำหรับดาวน์โหลดไฟล์และสำรองพื้นที่ระบบอย่างน้อย 512 MB"]];
+            LOGW("download: %.2f GB free, %.2f GB needed", freeBytes / 1e9, required / 1e9);
+            [self finish:nil digest:nil error:[self error:10 text:[NSString stringWithFormat:
+                @"พื้นที่ว่างไม่พอ: ต้องใช้ %.1f GB (ไฟล์ที่เหลือ + สำรองระบบ 512 MB) แต่เครื่องว่าง %.1f GB",
+                required / 1e9, freeBytes / 1e9]]];
             return;
         }
     }
