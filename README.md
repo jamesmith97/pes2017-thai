@@ -213,7 +213,7 @@ The more detailed **touch-control** options (button mapping, swipe actions, gest
 | **Ball size** | Normal, Large, Larger, Huge: easier to follow on a phone screen | Normal |
 | **Widescreen** | Fills the whole iPhone screen instead of 16:9 | On |
 | **Compressed textures** | Converts textures to a format the iPhone's GPU reads natively and keeps them (up to 512 MB) for faster loading and less memory. Turn off if a texture ever looks wrong. | On |
-| **Frame rate** | 60 fps · 30 fps + frame generation (shows 60 while the phone does about half the work: cooler, better battery, slightly softer motion) | 60 |
+| **Frame rate** | 60 fps · 30 fps (least heat and battery) · 30 fps + frame generation (shows 60 while the phone does about half the work: cooler, better battery, slightly softer motion) | 60 |
 | **Show frame rate** | An fps counter in the top-left corner | Off |
 
 ### Touch controls

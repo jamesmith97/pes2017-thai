@@ -238,6 +238,7 @@
 			<key>Titles</key>
 			<array>
 				<string>60 fps</string>
+				<string>30 fps (battery saver)</string>
 				<string>30 fps + frame generation</string>
 			</array>
 			<key>Type</key>
@@ -246,6 +247,7 @@
 			<array>
 				<string>60</string>
 				<string>30</string>
+				<string>30fg</string>
 			</array>
 		</dict>
 		<dict>

@@ -458,30 +458,28 @@ namespace
         // Repair stale or manually edited preferences instead of silently
         // running uncapped when an unknown value was persisted.
         NSString* rate = [d stringForKey:@"framerate"] ?: @"60";
-        // Two modes: 30 = the title capped at 30 with a generated frame between
-        // each pair (shown at 60 Hz), 60 = native 60 without generation. The
-        // old 45 fps choice is migrated to 30 + frame generation.
+        // Three modes: 60 native; 30 = the title capped at 30 and shown as
+        // drawn (least heat and battery); 30fg = capped at 30 with a generated
+        // frame between each pair, shown at 60 Hz. The old 45 becomes 30.
         if ([rate isEqualToString:@"45"])
         {
             rate = @"30";
             [d setObject:rate forKey:@"framerate"];
         }
-        if (![rate isEqualToString:@"30"] && ![rate isEqualToString:@"60"])
+        if (![rate isEqualToString:@"30"] && ![rate isEqualToString:@"30fg"] && ![rate isEqualToString:@"60"])
         {
             rate = @"60";
             [d setObject:rate forKey:@"framerate"];
         }
-        const bool frameGeneration = [rate isEqualToString:@"30"];
-        if (frameGeneration)
-        {
-            setenv("PES17_FPS_LIMIT", "30", 1);
-            setenv("PES17_FRAMEGEN", "1", 1);
-        }
-        else
-        {
+        const bool frameGeneration = [rate isEqualToString:@"30fg"];
+        if ([rate isEqualToString:@"60"])
             unsetenv("PES17_FPS_LIMIT");
+        else
+            setenv("PES17_FPS_LIMIT", "30", 1);
+        if (frameGeneration)
+            setenv("PES17_FRAMEGEN", "1", 1);
+        else
             unsetenv("PES17_FRAMEGEN");
-        }
         LOGI("ios: frame rate %s, frame generation %s", rate.UTF8String,
              frameGeneration ? "on (30 to 60)" : "off");
 
@@ -1731,7 +1729,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
                 @{@"title":@"กำหนดเอง", @"value":@"custom"}]},
             @{@"key":@"framerate", @"title":@"อัตราเฟรม", @"options":@[
                 @{@"title":@"60 FPS · ลื่นไหล", @"value":@"60"},
-                @{@"title":@"30 FPS + สร้างเฟรมเพิ่ม · แสดงผล 60 ประหยัดแบต", @"value":@"30"}]},
+                @{@"title":@"30 FPS · ประหยัดแบต เย็นที่สุด", @"value":@"30"},
+                @{@"title":@"30 FPS + สร้างเฟรมเพิ่ม · ภาพลื่นแบบ 60", @"value":@"30fg"}]},
             @{@"key":@"thermal_protection", @"title":@"ระบบป้องกันความร้อนอัตโนมัติ", @"options":@[
                 @{@"title":@"เปิด · ลดภาระเมื่อเครื่องร้อน", @"value":@YES},
                 @{@"title":@"ปิด · ใช้ค่ากราฟิกตามปกติ", @"value":@NO}]},
@@ -1937,7 +1936,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
                 @{@"title":@"กำหนดเอง", @"value":@"custom"}]},
             @{@"key":@"framerate", @"title":@"อัตราเฟรม", @"options":@[
                 @{@"title":@"60 FPS · ลื่นไหล", @"value":@"60"},
-                @{@"title":@"30 FPS + สร้างเฟรมเพิ่ม · แสดงผล 60 ประหยัดแบต", @"value":@"30"}]},
+                @{@"title":@"30 FPS · ประหยัดแบต เย็นที่สุด", @"value":@"30"},
+                @{@"title":@"30 FPS + สร้างเฟรมเพิ่ม · ภาพลื่นแบบ 60", @"value":@"30fg"}]},
             @{@"key":@"thermal_protection", @"title":@"ระบบป้องกันความร้อนอัตโนมัติ", @"options":@[
                 @{@"title":@"เปิด · ลดภาระเมื่อเครื่องร้อน", @"value":@YES},
                 @{@"title":@"ปิด · ใช้ค่ากราฟิกตามปกติ", @"value":@NO}]},

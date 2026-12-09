@@ -32,6 +32,7 @@
 "Widescreen" = "จอกว้าง";
 "Compressed textures" = "พื้นผิวแบบบีบอัด";
 "Frame rate" = "อัตราเฟรม";
+"30 fps (battery saver)" = "30 fps (ประหยัดแบต)";
 "30 fps + frame generation" = "30 fps + สร้างเฟรมเพิ่ม";
 "Show frame rate" = "แสดงอัตราเฟรม";
 "Touch controls" = "ปุ่มสัมผัส";
