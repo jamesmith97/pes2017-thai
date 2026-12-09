@@ -11,7 +11,15 @@ on:
         description: "Recompiler profile (safe, balanced, aggressive)"
         default: balanced
         required: false
-  # Builds are manual only; do not start IPA builds on source edits.
+  # The owner asked (2026-12-10) for an IPA on every push to the branch being
+  # tested on the phone. Docs-only pushes do not build. Other branches, main
+  # included, stay manual.
+  push:
+    branches:
+      - claude/project-thread-ruaa7d
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
 
 permissions:
   actions: write

@@ -9,6 +9,7 @@
 - Approval for one build does not authorize later builds. Ask again before every new build, rerun, or rebuild.
 - If the user has not approved, only inspect, edit, test statically, and commit source changes. Do not trigger a build.
 - Keep feature-branch builds manual via workflow_dispatch. Do not add feature branches to automatic push triggers.
+- Exception approved by the owner on 2026-12-10: `claude/project-thread-ruaa7d` builds an IPA automatically on every push (ios.yml `push` trigger). A push to that branch is therefore a build, and needs no separate build confirmation.
 - Preserve the existing main/production workflow unless the user explicitly approves changing it.
 
 ## Safe development workflow
