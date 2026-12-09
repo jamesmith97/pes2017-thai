@@ -347,7 +347,7 @@ namespace
         const char* optionalKeys[] = { "PES17_UPSCALER", "PES17_SCALE", "PES17_FPS_LIMIT",
                                          "PES17_DYNAMIC_SCALE", "PES17_HEAT_SCALE", "PES17_LOAD_SCALE", "PES17_SCENE_SCALE", "PES17_NO_CROWD",
                                          "PES17_NO_MSAA", "PES17_MSAA", "PES17_BC_ASTC",
-                                         "PES17_TEXTURE_STORE", "PES17_TEXTURE_STORE_MB", "PES17_ASPECT" };
+                                         "PES17_TEXTURE_STORE", "PES17_TEXTURE_STORE_MB", "PES17_ASPECT", "PES17_FRAMEGEN" };
         for (const char* key : optionalKeys) unsetenv(key);
         // Settings.bundle's DefaultValues only reach NSUserDefaults once the
         // page has been opened, so the same defaults are registered here.
@@ -458,15 +458,32 @@ namespace
         // Repair stale or manually edited preferences instead of silently
         // running uncapped when an unknown value was persisted.
         NSString* rate = [d stringForKey:@"framerate"] ?: @"60";
-        if (![rate isEqualToString:@"30"] && ![rate isEqualToString:@"45"] && ![rate isEqualToString:@"60"])
+        // Two modes: 30 = the title capped at 30 with a generated frame between
+        // each pair (shown at 60 Hz), 60 = native 60 without generation. The
+        // old 45 fps choice is migrated to 30 + frame generation.
+        if ([rate isEqualToString:@"45"])
+        {
+            rate = @"30";
+            [d setObject:rate forKey:@"framerate"];
+        }
+        if (![rate isEqualToString:@"30"] && ![rate isEqualToString:@"60"])
         {
             rate = @"60";
             [d setObject:rate forKey:@"framerate"];
         }
-        if ([rate isEqualToString:@"30"] || [rate isEqualToString:@"45"])
-            setenv("PES17_FPS_LIMIT", rate.UTF8String, 0);
+        const bool frameGeneration = [rate isEqualToString:@"30"];
+        if (frameGeneration)
+        {
+            setenv("PES17_FPS_LIMIT", "30", 1);
+            setenv("PES17_FRAMEGEN", "1", 1);
+        }
         else
+        {
             unsetenv("PES17_FPS_LIMIT");
+            unsetenv("PES17_FRAMEGEN");
+        }
+        LOGI("ios: frame rate %s, frame generation %s", rate.UTF8String,
+             frameGeneration ? "on (30 to 60)" : "off");
 
         // Thermal load is handled by the renderer's live controller. Do not
         // force a lower scene-scale ceiling or overwrite FPS/MSAA/crowd choices
@@ -1689,8 +1706,9 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
                 @{@"title":@"กลาง · สมดุล", @"value":@"medium"},
                 @{@"title":@"สูง · เน้นภาพสวย", @"value":@"high"},
                 @{@"title":@"กำหนดเอง", @"value":@"custom"}]},
-            @{@"key":@"framerate", @"title":@"จำกัด FPS", @"options":@[
-                @{@"title":@"60 FPS · ลื่นไหล", @"value":@"60"}, @{@"title":@"45 FPS · ประหยัดแบต", @"value":@"45"}, @{@"title":@"30 FPS · ประหยัดแบตสูงสุด", @"value":@"30"}]},
+            @{@"key":@"framerate", @"title":@"อัตราเฟรม", @"options":@[
+                @{@"title":@"60 FPS · ลื่นไหล", @"value":@"60"},
+                @{@"title":@"30 FPS + สร้างเฟรมเพิ่ม · แสดงผล 60 ประหยัดแบต", @"value":@"30"}]},
             @{@"key":@"thermal_protection", @"title":@"ระบบป้องกันความร้อนอัตโนมัติ", @"options":@[
                 @{@"title":@"เปิด · ลดภาระเมื่อเครื่องร้อน", @"value":@YES},
                 @{@"title":@"ปิด · ใช้ค่ากราฟิกตามปกติ", @"value":@NO}]},
@@ -1894,8 +1912,9 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
                 @{@"title":@"กลาง · สมดุล", @"value":@"medium"},
                 @{@"title":@"สูง · เน้นภาพสวย", @"value":@"high"},
                 @{@"title":@"กำหนดเอง", @"value":@"custom"}]},
-            @{@"key":@"framerate", @"title":@"จำกัด FPS", @"options":@[
-                @{@"title":@"60 FPS · ลื่นไหล", @"value":@"60"}, @{@"title":@"45 FPS · ประหยัดแบต", @"value":@"45"}, @{@"title":@"30 FPS · ประหยัดแบตสูงสุด", @"value":@"30"}]},
+            @{@"key":@"framerate", @"title":@"อัตราเฟรม", @"options":@[
+                @{@"title":@"60 FPS · ลื่นไหล", @"value":@"60"},
+                @{@"title":@"30 FPS + สร้างเฟรมเพิ่ม · แสดงผล 60 ประหยัดแบต", @"value":@"30"}]},
             @{@"key":@"thermal_protection", @"title":@"ระบบป้องกันความร้อนอัตโนมัติ", @"options":@[
                 @{@"title":@"เปิด · ลดภาระเมื่อเครื่องร้อน", @"value":@YES},
                 @{@"title":@"ปิด · ใช้ค่ากราฟิกตามปกติ", @"value":@NO}]},

@@ -238,15 +238,13 @@
 			<key>Titles</key>
 			<array>
 				<string>60 fps</string>
-				<string>45 fps (battery saver)</string>
-				<string>30 fps</string>
+				<string>30 fps + frame generation</string>
 			</array>
 			<key>Type</key>
 			<string>PSMultiValueSpecifier</string>
 			<key>Values</key>
 			<array>
 				<string>60</string>
-				<string>45</string>
 				<string>30</string>
 			</array>
 		</dict>
