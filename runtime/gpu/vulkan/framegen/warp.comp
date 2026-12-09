@@ -48,7 +48,13 @@ layout(push_constant) uniform Constants
 const float kStillBias = 0.15;
 // Ends differing by less than the first (sum over RGB) are averaged, by more than the second the
 // previous frame's is taken, and between the two it is a blend of both.
-const float kAgree = 0.15, kDisagree = 0.35;
+// Tighter than the pitch needs: on a phone, players' legs and arms landed in the blend band and
+// showed as two half-strength copies; held whole at 30 they read as one player.
+const float kAgree = 0.10, kDisagree = 0.22;
+// The disagreement is judged over a small cross as well as the pixel: a limb's edge rarely
+// disagrees on every pixel, and the ones that happened to agree were averaged into a ghost
+// beside the held limb.
+const float kSpread = 3.0;
 // The fine vector only follows the camera when it is within this many pixels of the coarse one.
 const float kFollowsCamera = 6.0;
 
@@ -75,8 +81,15 @@ void main()
     float best = Try(centre, v);
     vec3 a = g_a, b = g_b;
     const float still = Try(centre, vec2(0.0)) + kStillBias;
-    if (still < best) { best = still; a = g_a; b = g_b; }
-    float hold = smoothstep(kAgree, kDisagree, best);
+    vec2 used = v;
+    if (still < best) { best = still; a = g_a; b = g_b; used = vec2(0.0); }
+    float worst = best;
+    if (pc.menu < 0.5)
+    {
+        worst = max(worst, max(max(Try(centre + vec2(kSpread, 0.0), used), Try(centre - vec2(kSpread, 0.0), used)),
+                               max(Try(centre + vec2(0.0, kSpread), used), Try(centre - vec2(0.0, kSpread), used))));
+    }
+    float hold = smoothstep(kAgree, kDisagree, worst);
     vec3 held = a;
 
     const vec2 camera = texture(coarseField, centre * pc.coarseTexel).xy * pc.coarseScale;
