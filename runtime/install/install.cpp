@@ -381,6 +381,10 @@ namespace
             if (fs::is_regular_file(to, ec) && fs::file_size(to, ec) == file->size)
             {
                 if (file->size == 0) continue;
+                // From the network, comparing would download the file again. A
+                // file only gets its name once every byte is written (.part,
+                // then rename), so the right size means a finished copy.
+                if (source->Remote()) continue;
                 bool match = true;
                 std::ifstream in(to, std::ios::binary);
                 for (uint64_t at = 0; at < file->size; at += kCompareChunkBytes)
@@ -408,6 +412,16 @@ namespace
             }
             copy.push_back(file);
             needed += file->size;
+            // What an interrupted network install already wrote is kept and
+            // carried on from (below), so it needs no room again.
+            if (source->Remote())
+            {
+                fs::path partial = to;
+                partial += ".part";
+                const uint64_t have = fs::is_regular_file(partial, ec) ? fs::file_size(partial, ec) : 0;
+                if (!ec && have < file->size) needed -= have;
+                ec.clear();
+            }
         }
         {
             std::lock_guard lock(progress.lock);
@@ -509,16 +523,35 @@ namespace
                 }
             } cleaner{ partial };
 
-            std::ofstream out(partial, std::ios::binary | std::ios::trunc);
+            // A network install keeps a partial file when it stops (a dropped
+            // connection, the app sent away) and the next attempt appends to
+            // it, so a 2 GB archive is not fetched from the start again.
+            uint64_t resumeAt = 0;
+            if (source->Remote())
+            {
+                cleaner.disarmed = true;
+                std::error_code partError;
+                if (fs::is_regular_file(partial, partError))
+                {
+                    const uint64_t have = fs::file_size(partial, partError);
+                    if (!partError && have <= file->size) resumeAt = have;
+                }
+                if (resumeAt)
+                    LOGI("install: resuming %s at %llu of %llu bytes", file->name.c_str(),
+                         (unsigned long long)resumeAt, (unsigned long long)file->size);
+            }
+            std::ofstream out(partial, std::ios::binary | (resumeAt ? std::ios::app : std::ios::trunc));
             if (!out) { error = "Cannot write " + Utf8(fs::absolute(partial)); return false; }
-            for (uint64_t at = 0; at < file->size;)
+            for (uint64_t at = resumeAt; at < file->size;)
             {
                 if (progress.cancel) { out.close(); error = "cancelled"; return false; }
                 const size_t take = size_t(std::min<uint64_t>(buffer.size(), file->size - at));
                 if (!source->Read(*file, at, buffer.data(), take))
                 {
                     out.close();
-                    error = "Could not read " + file->name + " from " + Utf8(from) + ".";
+                    error = source->Remote()
+                        ? "Could not download " + file->name + ". Check the connection and try again: what was downloaded is kept."
+                        : "Could not read " + file->name + " from " + Utf8(from) + ".";
                     return false;
                 }
                 out.write(reinterpret_cast<const char*>(buffer.data()), std::streamsize(take));

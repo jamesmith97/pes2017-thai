@@ -32,6 +32,7 @@
 #include "l10n.h"
 #import "touch.h"
 #import "download.h"
+#import "remote_image.h"
 
 #include <pthread.h>
 #include <unistd.h>
@@ -1579,11 +1580,100 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     __weak typeof(self) weakSelf = self;
     popup.onDirectURL = ^(NSURL* directURL, NSDictionary<NSString *, NSString *> *headers) {
         __strong typeof(weakSelf) self = weakSelf;
-        if (self) [self startGameDownload:directURL headers:headers];
+        if (self) [self streamOrDownloadGame:directURL headers:headers];
     };
     [self presentViewController:popup animated:YES completion:^{
         [popup loadShareURL:url];
     }];
+}
+
+// Install as it downloads when the server can send parts of the file: the
+// image is read in ranges and only the game's files are written, so the
+// phone needs room for the installed game (about 7 GB) rather than the image
+// and the game together (about 16 GB). The app has to stay open for it. A
+// server that cannot send ranges gets the ordinary background download.
+- (void)streamOrDownloadGame:(NSURL*)url headers:(NSDictionary<NSString *, NSString *> *)headers
+{
+    if (g_started.load() || g_installing.load()) return;
+    _launcher.hidden = NO;
+    _status.text = @"กำลังตรวจว่าเซิร์ฟเวอร์รองรับการติดตั้งระหว่างดาวน์โหลดไหม…";
+    _downloadMainButton.enabled = NO;
+    _downloadURLButton.enabled = NO;
+    _downloadBackupButton.enabled = NO;
+    NSDictionary<NSString *, NSString *> *sent = headers ?: @{};
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        uint64_t size = 0;
+        std::string why;
+        const bool ranges = ios::remote::Probe(url, sent, size, why);
+        if (ranges)
+            LOGI("ios: %s sends ranges (%.2f GB): installing while downloading", url.host.UTF8String ?: "?", size / 1e9);
+        else
+            LOGI("ios: %s cannot send ranges (%s): downloading the image first", url.host.UTF8String ?: "?", why.c_str());
+        const std::string name = ranges ? ios::remote::Register(url, sent, size) : std::string();
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self) return;
+            if (ranges) [self installStreaming:name];
+            else [self startGameDownload:url headers:sent];
+        });
+    });
+}
+
+- (void)installStreaming:(const std::string&)name
+{
+    if (g_started.load() || g_installing.load()) return;
+    g_installFailed.store(false);
+    g_installing.store(true);
+    {
+        std::lock_guard lock(g_installLock);
+        g_installText = "กำลังดาวน์โหลดและติดตั้งไปพร้อมกัน · เปิดแอปค้างไว้จนเสร็จ";
+    }
+    _status.text = @"กำลังดาวน์โหลดและติดตั้งไปพร้อมกัน · เปิดแอปค้างไว้จนเสร็จ (จอจะไม่ดับเอง)";
+    _downloadProgress.progress = 0.0f;
+    _downloadStatus.hidden = NO;
+    _downloadStatus.text = @"กำลังเริ่ม…";
+    [_downloadPanel bringSubviewToFront:_downloadStatus];
+    [UIApplication.sharedApplication setIdleTimerDisabled:YES];
+    // A few seconds more if the player switches away: enough to finish the
+    // piece being written. The rest carries on from there next time.
+    __block UIBackgroundTaskIdentifier backgroundTask = UIBackgroundTaskInvalid;
+    backgroundTask = [UIApplication.sharedApplication
+        beginBackgroundTaskWithName:@"PES2017 install" expirationHandler:^{
+            install::CancelInstall();
+            [UIApplication.sharedApplication endBackgroundTask:backgroundTask];
+            backgroundTask = UIBackgroundTaskInvalid;
+        }];
+    void (^endBackground)(void) = ^{
+        if (backgroundTask == UIBackgroundTaskInvalid) return;
+        [UIApplication.sharedApplication endBackgroundTask:backgroundTask];
+        backgroundTask = UIBackgroundTaskInvalid;
+    };
+    __strong typeof(self) strongSelf = self;
+    std::thread([name, strongSelf, endBackground] {
+        std::string errorText;
+        const bool ok = install::InstallFrom(name, errorText, &InstallReport, nullptr);
+        if (!ok)
+        {
+            std::lock_guard lock(g_installLock);
+            g_installText = errorText == "cancelled"
+                ? std::string("หยุดติดตั้งเพราะออกจากแอป · กดดาวน์โหลดลิงก์เดิมอีกครั้งเพื่อทำต่อจากที่ค้างไว้")
+                : std::string("ดาวน์โหลดและติดตั้งไม่สำเร็จ: ") + errorText +
+                  " · กดดาวน์โหลดอีกครั้งเพื่อทำต่อจากที่ค้างไว้";
+        }
+        g_installing.store(false);
+        if (!ok) g_installFailed.store(true);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [UIApplication.sharedApplication setIdleTimerDisabled:NO];
+            endBackground();
+            strongSelf->_status.text = ok ? @"ดาวน์โหลดและติดตั้งเกมสำเร็จ · กดเริ่มเกมได้เลย"
+                                          : [NSString stringWithUTF8String:g_installText.c_str()];
+            strongSelf->_downloadMainButton.enabled = YES;
+            strongSelf->_downloadURLButton.enabled = YES;
+            strongSelf->_downloadBackupButton.enabled = YES;
+            [strongSelf startWhenFilesAreThere];
+        });
+    }).detach();
 }
 
 - (void)startGameDownload:(NSURL*)url
@@ -2541,6 +2631,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     // Saves are written relative to the working directory (jni.cpp does the same).
     if (chdir(paths.external.c_str()) != 0) LOGW("ios: could not change directory to the documents");
     install::SetGameFolder(g_gameFolder);
+    ios::remote::Install();
 
     // Patches dropped into Documents/patches since the last start: content
     // packages (an edit save) become saves, anything else goes to game/mods

@@ -20,7 +20,7 @@ namespace
     // XDVDFS. The volume descriptor is in sector 32 of the game partition,
     // which starts at one of a few offsets depending on how the disc was dumped
     // (a full dump carries the video partition first).
-    class Image final : public install::Source
+    class FileAccess final : public install::RandomAccess
     {
     public:
         bool Open(const fs::path& path, std::string& error)
@@ -30,8 +30,35 @@ namespace
             file_.seekg(0, std::ios::end);
             const auto endPos = file_.tellg();
             if (endPos <= 0) { error = "empty disc image"; return false; }
-            imageSize_ = uint64_t(endPos);
+            size_ = uint64_t(endPos);
             file_.seekg(0, std::ios::beg);
+            return true;
+        }
+        uint64_t Size() const override { return size_; }
+        bool ReadAt(uint64_t at, void* out, size_t size) override
+        {
+            if (at > size_ || size > size_ - at) return false;
+            file_.clear();
+            file_.seekg(std::streamoff(at));
+            file_.read(static_cast<char*>(out), std::streamsize(size));
+            return size_t(file_.gcount()) == size;
+        }
+
+    private:
+        std::ifstream file_;
+        uint64_t size_ = 0;
+    };
+
+    install::RemoteOpener g_remoteOpener = nullptr;
+
+    class Image final : public install::Source
+    {
+    public:
+        bool Open(std::unique_ptr<install::RandomAccess> bytes, std::string& error)
+        {
+            bytes_ = std::move(bytes);
+            imageSize_ = bytes_->Size();
+            if (imageSize_ == 0) { error = "empty disc image"; return false; }
 
             bool foundVolume = false;
             for (uint64_t base : { 0x0ull, 0xFD90000ull, 0x2080000ull, 0x18300000ull, 0x18310000ull })
@@ -76,6 +103,7 @@ namespace
         }
 
         const std::vector<File>& Files() const override { return files_; }
+        bool Remote() const override { return bytes_ && bytes_->Remote(); }
 
         bool Read(const File& file, uint64_t offset, void* out, size_t size) override
         {
@@ -91,10 +119,7 @@ namespace
         bool ReadAt(uint64_t at, void* out, size_t size)
         {
             if (at > imageSize_ || size > imageSize_ - at) return false;
-            file_.clear();
-            file_.seekg(std::streamoff(at));
-            file_.read(static_cast<char*>(out), std::streamsize(size));
-            return size_t(file_.gcount()) == size;
+            return bytes_->ReadAt(at, out, size);
         }
 
         // XDVDFS directory entries form independent B-trees. Walk nested
@@ -219,7 +244,7 @@ namespace
                           Le32(volume_.data() + 0x18), "", 0);
         }
 
-        std::ifstream file_;
+        std::unique_ptr<install::RandomAccess> bytes_;
         uint64_t base_ = 0;
         uint64_t imageSize_ = 0;
         std::vector<File> files_;
@@ -306,8 +331,20 @@ bool install::Source::ReadAll(const File& file, std::vector<uint8_t>& out)
     return Read(file, 0, out.data(), out.size());
 }
 
+void install::SetRemoteOpener(RemoteOpener opener) { g_remoteOpener = opener; }
+
 std::unique_ptr<install::Source> install::Source::Open(const fs::path& path, std::string& error)
 {
+    const std::string name = Utf8(path);
+    if (name.compare(0, 7, "remote:") == 0)
+    {
+        if (!g_remoteOpener) { error = "this build cannot install from the network"; return nullptr; }
+        auto bytes = g_remoteOpener(name, error);
+        if (!bytes) return nullptr;
+        auto image = std::make_unique<Image>();
+        if (!image->Open(std::move(bytes), error)) return nullptr;
+        return image;
+    }
     std::error_code ec;
     if (fs::is_directory(path, ec))
     {
@@ -316,7 +353,9 @@ std::unique_ptr<install::Source> install::Source::Open(const fs::path& path, std
         return folder;
     }
     if (!fs::is_regular_file(path, ec)) { error = Utf8(path) + " is neither a disc image nor a folder"; return nullptr; }
+    auto file = std::make_unique<FileAccess>();
+    if (!file->Open(path, error)) return nullptr;
     auto image = std::make_unique<Image>();
-    if (!image->Open(path, error)) return nullptr;
+    if (!image->Open(std::move(file), error)) return nullptr;
     return image;
 }

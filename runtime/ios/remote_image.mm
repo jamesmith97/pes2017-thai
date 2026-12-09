@@ -1,0 +1,278 @@
+#import "remote_image.h"
+
+#include "../../launcher/disc.h"
+#include "../log.h"
+
+#include <algorithm>
+#include <chrono>
+#include <condition_variable>
+#include <cstring>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <thread>
+#include <vector>
+
+// The installer reads each file front to back in 8 MB pieces, so the reader
+// fetches 16 MB blocks and keeps the next two coming while one is used:
+// three requests in flight, enough to fill a home connection, about 64 MB
+// of memory at most.
+namespace
+{
+    constexpr uint64_t kBlock = 16ull << 20;
+    constexpr int kReadAhead = 2;
+    constexpr size_t kKeepBlocks = 4;
+    constexpr int kAttempts = 6;
+
+    struct Target
+    {
+        NSURL* url = nil;
+        NSDictionary<NSString*, NSString*>* headers = nil;
+        uint64_t size = 0;
+    };
+
+    std::mutex g_targetsLock;
+    std::map<std::string, Target> g_targets;
+    int g_nextTarget = 1;
+
+    NSURLSession* Session()
+    {
+        static NSURLSession* session = [] {
+            NSURLSessionConfiguration* config = NSURLSessionConfiguration.ephemeralSessionConfiguration;
+            config.timeoutIntervalForRequest = 60;
+            config.timeoutIntervalForResource = 600;
+            config.HTTPMaximumConnectionsPerHost = 4;
+            config.requestCachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
+            config.URLCache = nil;
+            return [NSURLSession sessionWithConfiguration:config];
+        }();
+        return session;
+    }
+
+    NSMutableURLRequest* RangeRequest(NSURL* url, NSDictionary<NSString*, NSString*>* headers,
+                                      uint64_t from, uint64_t to)
+    {
+        NSMutableURLRequest* request = [NSMutableURLRequest requestWithURL:url];
+        for (NSString* key in headers) [request setValue:headers[key] forHTTPHeaderField:key];
+        [request setValue:[NSString stringWithFormat:@"bytes=%llu-%llu", from, to] forHTTPHeaderField:@"Range"];
+        // A compressed answer would not be the bytes asked for.
+        [request setValue:@"identity" forHTTPHeaderField:@"Accept-Encoding"];
+        return request;
+    }
+
+    // "bytes 0-0/9345646592" -> 9345646592, or 0.
+    uint64_t TotalFromContentRange(NSString* value)
+    {
+        NSRange slash = [value rangeOfString:@"/" options:NSBackwardsSearch];
+        if (slash.location == NSNotFound) return 0;
+        NSString* total = [value substringFromIndex:slash.location + 1];
+        return strtoull(total.UTF8String, nullptr, 10);
+    }
+
+    // One range, synchronously, with its status checked. False with `why`.
+    bool Fetch(NSURL* url, NSDictionary<NSString*, NSString*>* headers, uint64_t from, uint64_t to,
+               std::vector<uint8_t>& out, uint64_t* total, std::string& why)
+    {
+        __block NSData* body = nil;
+        __block NSHTTPURLResponse* response = nil;
+        __block NSError* failure = nil;
+        dispatch_semaphore_t done = dispatch_semaphore_create(0);
+        NSURLSessionDataTask* task = [Session() dataTaskWithRequest:RangeRequest(url, headers, from, to)
+            completionHandler:^(NSData* data, NSURLResponse* answer, NSError* error) {
+                body = data;
+                response = [answer isKindOfClass:NSHTTPURLResponse.class] ? (NSHTTPURLResponse*)answer : nil;
+                failure = error;
+                dispatch_semaphore_signal(done);
+            }];
+        [task resume];
+        dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
+        if (failure) { why = failure.localizedDescription.UTF8String ?: "network error"; return false; }
+        if (!response) { why = "no HTTP answer"; return false; }
+        if (response.statusCode != 206)
+        {
+            why = "HTTP " + std::to_string(response.statusCode) +
+                  (response.statusCode == 200 ? " (the server ignores ranges)" : "");
+            return false;
+        }
+        const uint64_t want = to - from + 1;
+        if (body.length != want)
+        {
+            why = "got " + std::to_string(body.length) + " of " + std::to_string(want) + " bytes";
+            return false;
+        }
+        if (total)
+        {
+            NSString* range = response.allHeaderFields[@"Content-Range"];
+            *total = range ? TotalFromContentRange(range) : 0;
+        }
+        out.assign(static_cast<const uint8_t*>(body.bytes), static_cast<const uint8_t*>(body.bytes) + body.length);
+        return true;
+    }
+
+    class HttpAccess final : public install::RandomAccess
+    {
+    public:
+        explicit HttpAccess(const Target& target) : target_(target) {}
+
+        ~HttpAccess() override
+        {
+            std::unique_lock lock(lock_);
+            closing_ = true;
+            // Fetches in flight hold a pointer to this; wait them out.
+            changed_.wait(lock, [this] { return inFlight_ == 0; });
+        }
+
+        uint64_t Size() const override { return target_.size; }
+        bool Remote() const override { return true; }
+
+        bool ReadAt(uint64_t at, void* out, size_t size) override
+        {
+            if (at > target_.size || size > target_.size - at) return false;
+            auto* to = static_cast<uint8_t*>(out);
+            while (size)
+            {
+                const uint64_t index = at / kBlock;
+                std::shared_ptr<const std::vector<uint8_t>> block = Block(index);
+                if (!block) return false;
+                const uint64_t inBlock = at - index * kBlock;
+                const size_t take = size_t(std::min<uint64_t>(size, block->size() - inBlock));
+                std::memcpy(to, block->data() + inBlock, take);
+                to += take; at += take; size -= take;
+            }
+            return true;
+        }
+
+    private:
+        struct Slot
+        {
+            std::shared_ptr<const std::vector<uint8_t>> data;
+            bool fetching = false;
+            bool failed = false;
+            uint64_t used = 0;
+        };
+
+        uint64_t Blocks() const { return (target_.size + kBlock - 1) / kBlock; }
+
+        std::shared_ptr<const std::vector<uint8_t>> Block(uint64_t index)
+        {
+            std::unique_lock lock(lock_);
+            for (int ahead = 0; ahead <= kReadAhead; ++ahead)
+                if (index + ahead < Blocks()) StartLocked(index + ahead);
+            Slot& slot = slots_[index];
+            changed_.wait(lock, [&] { return !slot.fetching; });
+            if (!slot.data)
+            {
+                // A block that failed all its attempts in the background gets
+                // one more round here before the installer is told.
+                slot.failed = false;
+                StartLocked(index);
+                changed_.wait(lock, [&] { return !slot.fetching; });
+                if (!slot.data) return nullptr;
+            }
+            slot.used = ++clock_;
+            auto data = slot.data;
+            DropOldLocked(index);
+            return data;
+        }
+
+        void StartLocked(uint64_t index)
+        {
+            Slot& slot = slots_[index];
+            if (slot.data || slot.fetching || slot.failed || closing_) return;
+            slot.fetching = true;
+            ++inFlight_;
+            const uint64_t from = index * kBlock;
+            const uint64_t to = std::min(target_.size, from + kBlock) - 1;
+            std::thread([this, index, from, to] {
+                std::vector<uint8_t> bytes;
+                std::string why;
+                bool ok = false;
+                for (int attempt = 0; attempt < kAttempts && !ok; ++attempt)
+                {
+                    if (attempt)
+                    {
+                        LOGW("remote: block %llu, attempt %d failed: %s", (unsigned long long)index, attempt,
+                             why.c_str());
+                        std::this_thread::sleep_for(std::chrono::seconds(1 << std::min(attempt, 4)));
+                    }
+                    @autoreleasepool { ok = Fetch(target_.url, target_.headers, from, to, bytes, nullptr, why); }
+                }
+                if (!ok)
+                    LOGW("remote: block %llu gave up: %s", (unsigned long long)index, why.c_str());
+                std::lock_guard lock(lock_);
+                Slot& slot = slots_[index];
+                slot.fetching = false;
+                if (ok) slot.data = std::make_shared<const std::vector<uint8_t>>(std::move(bytes));
+                else slot.failed = true;
+                --inFlight_;
+                changed_.notify_all();
+            }).detach();
+        }
+
+        // Keeps the newest few blocks and the ones still on their way.
+        void DropOldLocked(uint64_t current)
+        {
+            size_t held = 0;
+            for (const auto& [index, slot] : slots_) if (slot.data) ++held;
+            while (held > kKeepBlocks)
+            {
+                auto oldest = slots_.end();
+                for (auto it = slots_.begin(); it != slots_.end(); ++it)
+                    if (it->second.data && it->first != current && it->first <= current &&
+                        (oldest == slots_.end() || it->second.used < oldest->second.used))
+                        oldest = it;
+                if (oldest == slots_.end()) break;
+                slots_.erase(oldest);
+                --held;
+            }
+        }
+
+        Target target_;
+        std::mutex lock_;
+        std::condition_variable changed_;
+        std::map<uint64_t, Slot> slots_;
+        uint64_t clock_ = 0;
+        int inFlight_ = 0;
+        bool closing_ = false;
+    };
+
+    std::unique_ptr<install::RandomAccess> Open(const std::string& name, std::string& error)
+    {
+        Target target;
+        {
+            std::lock_guard lock(g_targetsLock);
+            auto it = g_targets.find(name);
+            if (it == g_targets.end()) { error = "the download link is no longer known; open it again"; return nullptr; }
+            target = it->second;
+        }
+        LOGI("remote: reading %s%s in ranges, %.2f GB", target.url.host.UTF8String ?: "?",
+             target.url.path.UTF8String ?: "", double(target.size) / 1e9);
+        return std::make_unique<HttpAccess>(target);
+    }
+}
+
+bool ios::remote::Probe(NSURL* url, NSDictionary<NSString*, NSString*>* headers, uint64_t& size, std::string& why)
+{
+    std::vector<uint8_t> first;
+    uint64_t total = 0;
+    @autoreleasepool
+    {
+        if (!Fetch(url, headers, 0, 0, first, &total, why)) return false;
+    }
+    if (total == 0) { why = "no total size in Content-Range"; return false; }
+    size = total;
+    return true;
+}
+
+std::string ios::remote::Register(NSURL* url, NSDictionary<NSString*, NSString*>* headers, uint64_t size)
+{
+    std::lock_guard lock(g_targetsLock);
+    const std::string name = "remote:" + std::to_string(g_nextTarget++);
+    g_targets[name] = Target{ url, [headers copy] ?: @{}, size };
+    return name;
+}
+
+void ios::remote::Install()
+{
+    install::SetRemoteOpener(&Open);
+}
