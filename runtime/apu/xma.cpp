@@ -342,8 +342,11 @@ namespace
             uint8_t* contextPtr = GuestPtr<uint8_t>(guestPtr);
             ContextData data; data.Load(contextPtr);
             const ContextData initial = data;
-            XMATRACE("context %u kicked: in0 %08X x%u%s in1 %08X x%u%s out %08X x%u blocks%s, offset %u",
-                     id, data.input_buffer_0_ptr, data.input_buffer_0_packet_count,
+            static std::atomic<uint32_t> firstKicks{ 0 };
+            const uint32_t kickNumber = firstKicks.fetch_add(1, std::memory_order_relaxed);
+            if (Trace() || kickNumber < 16)
+                LOGI("xma: context %u kick #%u; in0 %08X x%u%s in1 %08X x%u%s out %08X x%u blocks%s offset %u",
+                     id, kickNumber + 1, data.input_buffer_0_ptr, data.input_buffer_0_packet_count,
                      data.input_buffer_0_valid ? " valid" : "", data.input_buffer_1_ptr,
                      data.input_buffer_1_packet_count, data.input_buffer_1_valid ? " valid" : "",
                      data.output_buffer_ptr, data.output_buffer_block_count,
@@ -693,8 +696,6 @@ namespace
                 const uint32_t loopEnd = std::max(kBitsPerPacketHeader, data->loop_end);
                 isLoopEndFrame = data->input_buffer_read_offset == loopEnd;
             }
-            UpdateLoopStatus(data);
-
             if (!data->output_buffer_block_count)
             {
                 XMAERR("context %u: an output ring of zero blocks", id);
@@ -776,6 +777,7 @@ namespace
             xmaFrame_.fill(0);
             const uint32_t paddingStart = uint32_t(uint8_t(stream.Copy(xmaFrame_.data() + 1, info.currentFrameSize)));
             PreparePacket(info.currentFrameSize, paddingStart);
+            rawFrame_.fill(0);
             if (PrepareDecoder(int(data->sample_rate), bool(data->is_stereo)) && DecodePacket())
             {
                 framesDecoded++;
@@ -788,6 +790,23 @@ namespace
                     if (skip < remainingSubframes_) remainingSubframes_ = uint8_t(remainingSubframes_ - skip);
                     loopStartSkipPending_ = false;
                 }
+                // XMA output_buffer_padding is also used as a decode-position
+                // skip. Discard the leading subframes before exposing PCM.
+                if (data->output_buffer_padding)
+                {
+                    const uint8_t skip = uint8_t(data->output_buffer_padding << data->is_stereo);
+                    if (skip < remainingSubframes_)
+                        remainingSubframes_ = uint8_t(remainingSubframes_ - skip);
+                    data->output_buffer_padding = 0;
+                }
+            }
+
+            // Decode the loop-end frame first, then jump back to loop_start.
+            // Updating the offset before decoding skips the final loop frame.
+            if (isLoopEndFrame)
+            {
+                UpdateLoopStatus(data);
+                return;
             }
 
             if (!info.IsLastFrameInPacket())
@@ -918,6 +937,11 @@ uint32_t apu::xma::AllocateContext()
         }
     }
     g_peakAllocated = std::max(g_peakAllocated, inUse);
+    static std::atomic<uint32_t> allocations{ 0 };
+    const uint32_t n = allocations.fetch_add(1, std::memory_order_relaxed);
+    if (n < 32 || !found)
+        LOGI("xma: context allocation #%u -> %08X (in use %u/%u)",
+             n + 1, found, inUse, kContextCount);
     if (!found) LOGW("xma: all %u contexts are in use", kContextCount);
     return found;
 }
@@ -947,8 +971,19 @@ void apu::xma::RegisterStore(uint32_t address, uint32_t value)
 {
     if (!g_ready) return;
     const uint32_t r = (address & 0xFFFFu) / 4;
+    static std::atomic<uint32_t> firstStores{ 0 };
+    const uint32_t storeNumber = firstStores.fetch_add(1, std::memory_order_relaxed);
+    if (storeNumber < 24 || Trace())
+        LOGI("xma: MMIO store #%u address %08X register %04X value %08X",
+             storeNumber + 1, address, r, value);
     if (r >= kRegKick0 && r < kRegKick0 + 10)
     {
+        // Keep a short trace of real kick writes: the first MMIO stores are
+        // usually lock-all setup traffic and otherwise hide the first voices.
+        static std::atomic<uint32_t> firstKickStores{ 0 };
+        const uint32_t n = firstKickStores.fetch_add(1, std::memory_order_relaxed);
+        if (n < 32 || Trace())
+            LOGI("xma: KICK store #%u register %04X mask %08X", n + 1, r, value);
         // Decoded here and now, so the title sees the results when the store
         // returns.
         g_kicks++;
@@ -988,12 +1023,21 @@ extern "C" void pes17_xma_register_store(uint32_t address, uint32_t value)
 
 void apu::xma::Report()
 {
-    if constexpr (!diag::kOn) return;
     if (!g_ready) return;
     uint64_t frames = 0;
     uint32_t used = 0;
-    for (auto& c : g_contexts) { frames += c.framesDecoded; if (c.kicks) used++; }
+    for (auto& c : g_contexts)
+    {
+        std::lock_guard<std::mutex> guard(c.lock);
+        frames += c.framesDecoded;
+        if (c.kicks) used++;
+    }
+    uint32_t peak = 0;
+    {
+        std::lock_guard<std::mutex> guard(g_allocation);
+        peak = g_peakAllocated;
+    }
     LOGI("xma: %u kicks, %u locks, %u clears, %u lock-all stores; %llu frames decoded on %u contexts (peak %u allocated); %u errors",
          g_kicks.load(), g_locks.load(), g_clears.load(), g_lockAllStores.load(),
-         (unsigned long long)frames, used, g_peakAllocated, g_errors.load());
+         (unsigned long long)frames, used, peak, g_errors.load());
 }

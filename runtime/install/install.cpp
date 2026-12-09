@@ -224,8 +224,20 @@ namespace
 
     bool Install(const fs::path& from, Progress& progress, std::string& error)
     {
+        auto setPhase = [&](const char* phase) {
+            std::lock_guard lock(progress.lock);
+            progress.file = phase;
+            progress.done = 0;
+            progress.total = 0;
+        };
+        setPhase("กำลังเปิดไฟล์เกมและเตรียมตัวติดตั้ง");
+        const auto installStarted = std::chrono::steady_clock::now();
+        LOGI("install: phase=open-source begin path=%s", Utf8(from).c_str());
         auto source = install::Source::Open(from, error);
         if (!source) return false;
+        LOGI("install: phase=open-source complete files=%zu elapsed_ms=%lld", source->Files().size(),
+             (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - installStarted).count());
+        setPhase("กำลังตรวจสอบไฟล์และความถูกต้องของเกม");
 
         // Validate relative paths before using them on the destination filesystem.
         // iOS is commonly case-insensitive: reject duplicate paths and file/directory
@@ -331,10 +343,32 @@ namespace
         fs::create_directories(folder, ec);
         if (ec) { error = "Cannot create " + Utf8(fs::absolute(folder)) + ": " + ec.message(); return false; }
 
+        setPhase("กำลังตรวจสอบไฟล์เดิมเพื่อหลีกเลี่ยงการคัดลอกซ้ำ");
+        const auto scanStarted = std::chrono::steady_clock::now();
+        {
+            std::lock_guard lock(progress.lock);
+            // Preflight may compare only files already present at the destination.
+            // Its denominator is not known up front; report an indeterminate phase
+            // rather than showing a misleading percentage based on all source bytes.
+            progress.done = 0;
+            progress.total = 0;
+            progress.file = "กำลังเริ่มตรวจสอบไฟล์เดิม";
+        }
+        // Reuse bounded buffers across all files. The old implementation
+        // allocated two 64 KiB buffers for every destination file; large game
+        // images can contain thousands of entries. A 1 MiB compare window
+        // reduces random-read/seek overhead without increasing memory sharply.
+        constexpr size_t kCompareChunkBytes = 1u << 20;
+        std::vector<char> compareDisk(kCompareChunkBytes), compareSource(kCompareChunkBytes);
         uint64_t needed = 0;
         std::vector<const install::Source::File*> copy;
         for (const auto* file : files)
         {
+            if (progress.cancel) { error = "cancelled"; return false; }
+            {
+                std::lock_guard lock(progress.lock);
+                progress.file = "ตรวจสอบไฟล์เดิม: " + file->name;
+            }
             const fs::path relative = install::FromUtf8(file->name);
             const fs::path to = (folder / relative).lexically_normal();
             const fs::path within = to.lexically_relative(folder.lexically_normal());
@@ -349,16 +383,20 @@ namespace
                 if (file->size == 0) continue;
                 bool match = true;
                 std::ifstream in(to, std::ios::binary);
-                std::vector<char> bufDisk(64 << 10), bufSrc(64 << 10);
-                for (uint64_t at = 0; at < file->size; at += bufDisk.size())
+                for (uint64_t at = 0; at < file->size; at += kCompareChunkBytes)
                 {
-                    const size_t checkLen = size_t(std::min<uint64_t>(bufDisk.size(), file->size - at));
-                    if (!in.read(bufDisk.data(), checkLen) || size_t(in.gcount()) != checkLen ||
-                        !source->Read(*file, at, bufSrc.data(), checkLen) ||
-                        std::memcmp(bufDisk.data(), bufSrc.data(), checkLen) != 0)
+                    if (progress.cancel) { in.close(); error = "cancelled"; return false; }
+                    const size_t checkLen = size_t(std::min<uint64_t>(kCompareChunkBytes, file->size - at));
+                    if (!in.read(compareDisk.data(), checkLen) || size_t(in.gcount()) != checkLen ||
+                        !source->Read(*file, at, compareSource.data(), checkLen) ||
+                        std::memcmp(compareDisk.data(), compareSource.data(), checkLen) != 0)
                     {
                         match = false;
                         break;
+                    }
+                    {
+                        std::lock_guard lock(progress.lock);
+                        progress.done += checkLen;
                     }
                 }
                 if (match) continue;
@@ -373,8 +411,13 @@ namespace
         }
         {
             std::lock_guard lock(progress.lock);
+            progress.file = "กำลังเตรียมพื้นที่และรายการไฟล์ติดตั้ง";
+            progress.done = 0;
             progress.total = needed;
         }
+        LOGI("install: phase=preflight complete files_to_copy=%zu bytes=%llu elapsed_ms=%lld",
+             copy.size(), (unsigned long long)needed,
+             (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - scanStarted).count());
         // Keep a safety reserve for filesystem metadata, the install guard,
         // temporary files and iOS activity while copying large CPK archives.
         // A failed free-space query is not permission to proceed blindly.
@@ -409,6 +452,8 @@ namespace
             if (!guard) { error = "Cannot create install guard " + Utf8(installGuard); return false; }
         }
 
+        setPhase("กำลังติดตั้งไฟล์เกม");
+        LOGI("install: phase=copy begin files=%zu bytes=%llu", copy.size(), (unsigned long long)needed);
         std::vector<uint8_t> buffer(8 << 20);
         for (const auto* file : copy)
         {
@@ -497,6 +542,9 @@ namespace
         // and atomically renamed into place.
         fs::remove(installGuard, ec);
         if (ec) { error = "Cannot finalize installation: " + ec.message(); return false; }
+        LOGI("install: phase=complete elapsed_ms=%lld files=%zu bytes=%llu",
+             (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - installStarted).count(),
+             copy.size(), (unsigned long long)needed);
         return true;
     }
 

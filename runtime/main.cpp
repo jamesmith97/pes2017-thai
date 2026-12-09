@@ -39,6 +39,10 @@
 static void ReportAll()
 {
     report::Write();
+    // Audio/XMA counters are essential when diagnosing silent music on device,
+    // and are cheap snapshots; keep them in ordinary crash/deadline reports.
+    apu::xma::Report();
+    apu::audio::Report();
     if constexpr (!diag::kOn) return;
     kernel::ReportUnimplemented();
     kernel::ReportMissingFiles();
@@ -47,8 +51,6 @@ static void ReportAll()
     player::Report();
     engine::ReportPredicateWaits();
     pacing::Write();
-    apu::xma::Report();
-    apu::audio::Report();
 }
 
 void crash::OnFault() { ReportAll(); }

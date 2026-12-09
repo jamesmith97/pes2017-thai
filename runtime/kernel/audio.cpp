@@ -55,15 +55,23 @@ PPC_FUNC(__imp__XAudioGetVoiceCategoryVolume)
 PPC_FUNC(__imp__XAudioGetVoiceCategoryVolumeChangeMask)
 {
     static std::atomic<uint32_t> queries{ 0 };
-    if (auto* out = GuestPtr<be32>(ctx.r4.u32)) *out = queries++ == 0 ? 0xFFFFFFFFu : 0;
+    const uint32_t query = queries.fetch_add(1, std::memory_order_relaxed);
+    const uint32_t mask = query == 0 ? 0xFFFFFFFFu : 0;
+    if (auto* out = GuestPtr<be32>(ctx.r4.u32)) *out = mask;
+    if (query < 16)
+        LOGI("audio: category volume change-mask query #%u -> %08X", query + 1, mask);
     ctx.r3.u64 = X_ERROR_SUCCESS;
 }
 
 // XMACreateContext(void** contextOut)
 PPC_FUNC(__imp__XMACreateContext)
 {
+    static std::atomic<uint32_t> creates{ 0 };
     uint32_t context = apu::xma::AllocateContext();
     if (auto* out = GuestPtr<be32>(ctx.r3.u32)) *out = context;
+    const uint32_t n = creates.fetch_add(1, std::memory_order_relaxed);
+    if (n < 32)
+        LOGI("xma: XMACreateContext #%u -> %08X", n + 1, context);
     ctx.r3.u64 = context ? X_STATUS_SUCCESS : X_STATUS_NO_MEMORY;
 }
 

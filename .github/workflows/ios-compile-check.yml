@@ -43,7 +43,7 @@ jobs:
           echo "Compile-only ref: $GITHUB_REF"
           echo "Commit: $GITHUB_SHA"
           case "$GITHUB_REF" in
-            refs/heads/feature/ios-launcher-settings|refs/heads/fix/ios-download-stack-overflow) ;;
+            refs/heads/feature/ios-launcher-settings|refs/heads/fix/ios-download-stack-overflow|refs/heads/fix/ios-disable-live-activity-extension) ;;
             *) echo "::error::Unsupported compile ref: $GITHUB_REF"; exit 1 ;;
           esac
           test -f runtime/ios/app.mm
@@ -96,23 +96,6 @@ jobs:
           test -f "$dir/libavcodec/avcodec.c"
           echo "FETCHCONTENT_SOURCE_DIR_FFMPEG_XMA=$dir" >> "$GITHUB_ENV"
 
-      - name: Build Live Activity framework required by iOS CMake
-        run: |
-          cd runtime/ios/liveactivity
-          xcodegen generate --spec project.yml
-          cd "$GITHUB_WORKSPACE"
-          xcodebuild -project runtime/ios/liveactivity/PESLiveActivity.xcodeproj \
-            -scheme PESDownloadActivity \
-            -configuration Release \
-            -sdk iphoneos \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath "$GITHUB_WORKSPACE/build-liveactivity" \
-            CODE_SIGNING_ALLOWED=NO build
-          products="$GITHUB_WORKSPACE/build-liveactivity/Build/Products/Release-iphoneos"
-          test -d "$products/PESLiveActivity.framework"
-          test -f "$products/PESLiveActivity.framework/Headers/PESLiveActivity-Swift.h"
-          echo "PES_LIVE_ACTIVITY_FRAMEWORK_DIR=$products" >> "$GITHUB_ENV"
-
       - name: Recompile PowerPC game code
         run: |
           GAME="$GITHUB_WORKSPACE/../GAME" RECOMPILE_ONLY=1 ./build.sh
@@ -131,7 +114,6 @@ jobs:
             -DCMAKE_OBJCXX_COMPILER_LAUNCHER=ccache \
             -DPES17_DIAGNOSTICS=OFF \
             -DPES17_VULKAN_INCLUDE="$MOLTENVK_INCLUDE" \
-            -DPES_LIVE_ACTIVITY_FRAMEWORK_DIR="$PES_LIVE_ACTIVITY_FRAMEWORK_DIR" \
             -DFETCHCONTENT_SOURCE_DIR_FFMPEG_XMA="$FETCHCONTENT_SOURCE_DIR_FFMPEG_XMA"
 
       - name: Compile runtime objects

@@ -79,6 +79,8 @@ namespace
     std::atomic<bool> g_open{ false };
     std::atomic<bool> g_muted{ false };
     std::atomic<uint64_t> g_underruns{ 0 };
+    std::atomic<uint64_t> g_writes{ 0 };
+    std::atomic<uint64_t> g_droppedWrites{ 0 };
 
     OSStatus Render(void*, AudioUnitRenderActionFlags* flags, const AudioTimeStamp*, UInt32,
                     UInt32 frames, AudioBufferList* buffers)
@@ -191,7 +193,10 @@ void android::audio::Close()
     std::lock_guard lock(g_unitLock);
     g_open.store(false, std::memory_order_release);
     CloseLocked();
-    LOGI("audio: stopped after %llu underruns", (unsigned long long)g_underruns.load());
+    LOGI("audio: stopped; writes %llu, dropped writes %llu, underruns %llu",
+         (unsigned long long)g_writes.load(),
+         (unsigned long long)g_droppedWrites.load(),
+         (unsigned long long)g_underruns.load());
 }
 
 bool android::audio::IsOpen() { return g_open.load(std::memory_order_acquire); }
@@ -206,18 +211,33 @@ uint32_t android::audio::QueuedFrames()
 void android::audio::Write(const float* samples, uint32_t frames)
 {
     if (!samples || !frames || !IsOpen()) return;
-    if (g_ring.Free() < frames) return;
+    if (g_ring.Free() < frames) { g_droppedWrites.fetch_add(1, std::memory_order_relaxed); return; }
+    const uint64_t writeNumber = g_writes.fetch_add(1, std::memory_order_relaxed) + 1;
     constexpr float kCentre = 0.7071f, kSurround = 0.7071f, kLfe = 0.5f;
     static thread_local std::vector<float> stereo;
     stereo.resize(size_t(frames) * kOutChannels);
+    float inputPeak = 0.0f, outputPeak = 0.0f;
+    uint32_t nonZeroInput = 0, nonZeroOutput = 0;
     for (uint32_t i = 0; i < frames; i++)
     {
         const float* in = samples + size_t(i) * kGuestChannels;
+        for (uint32_t c = 0; c < kGuestChannels; c++)
+        {
+            const float v = std::isfinite(in[c]) ? std::abs(in[c]) : 0.0f;
+            inputPeak = std::max(inputPeak, v);
+            if (v > 1.0e-6f) nonZeroInput++;
+        }
         const float left = in[0] + kCentre * in[2] + kLfe * in[3] + kSurround * in[4];
         const float right = in[1] + kCentre * in[2] + kLfe * in[3] + kSurround * in[5];
         stereo[i * 2] = std::clamp(left, -1.0f, 1.0f);
         stereo[i * 2 + 1] = std::clamp(right, -1.0f, 1.0f);
+        outputPeak = std::max(outputPeak, std::max(std::abs(stereo[i * 2]), std::abs(stereo[i * 2 + 1])));
+        if (std::abs(stereo[i * 2]) > 1.0e-6f || std::abs(stereo[i * 2 + 1]) > 1.0e-6f) nonZeroOutput++;
     }
+    if (writeNumber <= 16)
+        LOGI("audio: iOS sink batch %llu input peak %.6f nonzero %u/%u; stereo peak %.6f nonzero %u/%u",
+             (unsigned long long)writeNumber, inputPeak, nonZeroInput, frames * kGuestChannels,
+             outputPeak, nonZeroOutput, frames);
     g_ring.Push(stereo.data(), frames);
 }
 #endif  // PES17_ANDROID && PES17_IOS
