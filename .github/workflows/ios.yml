@@ -182,7 +182,7 @@ jobs:
         env:
           RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           RELEASE_REPO: ${{ secrets.RELEASE_REPO }}
-          KEY_FILES: ${{ hashFiles('config/PES.toml', 'config/pes_switch_tables.toml', 'config/pes_switch_extra.toml', 'tools/xexdump.py', 'tools/trim_switch_tables.py', 'tools/fix_switch_regs.py', 'tools/find_missed_switches.py', 'tools/find_helpers.py', 'tools/fixbounds.py', 'tools/fix_ladders.py', 'tools/genshared.py', 'tools/gen_kernel_stubs.py', 'tools/title.py', 'tools/tomlblock.py', 'third_party/XenonRecomp/**', 'build.sh', 'CMakeLists.txt', 'cmake/ios.cmake', 'runtime/mmio_hook.h', 'runtime/guest_memory.h') }}
+          KEY_FILES: ${{ hashFiles('config/PES.toml', 'config/pes_switch_tables.toml', 'config/pes_switch_extra.toml', 'tools/xexdump.py', 'tools/trim_switch_tables.py', 'tools/fix_switch_regs.py', 'tools/find_missed_switches.py', 'tools/find_helpers.py', 'tools/fixbounds.py', 'tools/fix_ladders.py', 'tools/genshared.py', 'tools/gen_kernel_stubs.py', 'tools/title.py', 'tools/tomlblock.py', 'third_party/XenonRecomp/**', 'build.sh', 'CMakeLists.txt', 'cmake/ios.cmake', 'runtime/mmio_hook.h', 'runtime/guest_memory.h', 'runtime/kernel/*.cpp', 'runtime/kernel/*.h') }}
         run: |
           xcode=$(xcodebuild -version | tr -d ' \n')
           key=$(printf '%s' "v1|$XEX_SHA|$PROFILE|$KEY_FILES|$xcode|O2-NDEBUG-diagOFF" | shasum -a 256 | cut -c1-20)
@@ -228,7 +228,7 @@ jobs:
             ppc
             pes
             config/pes_switch_tables.toml
-          key: ppc-${{ env.XEX_SHA }}-${{ env.PROFILE }}-${{ hashFiles('config/PES.toml', 'config/pes_switch_tables.toml', 'config/pes_switch_extra.toml', 'tools/xexdump.py', 'tools/trim_switch_tables.py', 'tools/fix_switch_regs.py', 'tools/find_missed_switches.py', 'tools/find_helpers.py', 'tools/fixbounds.py', 'tools/fix_ladders.py', 'tools/genshared.py', 'tools/gen_kernel_stubs.py', 'tools/title.py', 'tools/tomlblock.py', 'third_party/XenonRecomp/XenonRecomp/**', 'third_party/XenonRecomp/XenonUtils/**', 'build.sh') }}
+          key: ppc-${{ env.XEX_SHA }}-${{ env.PROFILE }}-${{ hashFiles('config/PES.toml', 'config/pes_switch_tables.toml', 'config/pes_switch_extra.toml', 'tools/xexdump.py', 'tools/trim_switch_tables.py', 'tools/fix_switch_regs.py', 'tools/find_missed_switches.py', 'tools/find_helpers.py', 'tools/fixbounds.py', 'tools/fix_ladders.py', 'tools/genshared.py', 'tools/gen_kernel_stubs.py', 'tools/title.py', 'tools/tomlblock.py', 'third_party/XenonRecomp/XenonRecomp/**', 'third_party/XenonRecomp/XenonUtils/**', 'runtime/kernel/*.cpp', 'runtime/kernel/*.h', 'build.sh') }}
 
       - name: Cache compiled objects
         if: env.PRIVATE_REPO == 'true'
