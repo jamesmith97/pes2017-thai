@@ -1110,7 +1110,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _downloadStatus.font = [UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightSemibold];
     _downloadStatus.text = @"พร้อมดาวน์โหลด";
     _downloadStatus.adjustsFontSizeToFitWidth = YES;
-    _downloadStatus.minimumScaleFactor = 0.75;
+    _downloadStatus.minimumScaleFactor = 0.6;
     [_downloadPanel addSubview:_downloadStatus];
 
     _downloadProgress = [[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleDefault];
@@ -1163,8 +1163,21 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
             if (expected > 0) {
                 double fraction = std::max(0.0, std::min(1.0, double(received) / double(expected)));
                 self->_downloadProgress.progress = (float)fraction;
-                self->_downloadStatus.text = [NSString stringWithFormat:@"กำลังดาวน์โหลด  %.1f%%  ·  %.2f / %.2f GB",
-                    100.0 * fraction, double(received) / 1e9, double(expected) / 1e9];
+                // Safari-style: amount, speed and time left, the speed smoothed so
+                // the estimate does not jump with every callback.
+                static double smoothedSpeed = 0;
+                const double speed = [note.userInfo[@"speed"] doubleValue];
+                if (speed > 0) smoothedSpeed = smoothedSpeed > 0 ? 0.8 * smoothedSpeed + 0.2 * speed : speed;
+                NSString *rate = @"";
+                if (smoothedSpeed > 0) {
+                    const double left = double(expected - received) / smoothedSpeed;
+                    NSString *eta = left >= 3600 ? [NSString stringWithFormat:@"เหลือ %d ชม. %d นาที", int(left / 3600), int(fmod(left, 3600) / 60)]
+                                  : left >= 60 ? [NSString stringWithFormat:@"เหลือ %d นาที", int(left / 60) + 1]
+                                               : @"เหลือไม่ถึง 1 นาที";
+                    rate = [NSString stringWithFormat:@"  ·  %.1f MB/s  ·  %@", smoothedSpeed / 1e6, eta];
+                }
+                self->_downloadStatus.text = [NSString stringWithFormat:@"กำลังดาวน์โหลด  %.1f%%  ·  %.2f / %.2f GB%@",
+                    100.0 * fraction, double(received) / 1e9, double(expected) / 1e9, rate];
             } else if ([note.userInfo[@"restored"] boolValue]) {
                 self->_downloadStatus.text = @"กู้คืนรายการดาวน์โหลดแล้ว · กำลังตรวจสอบข้อมูล…";
             }

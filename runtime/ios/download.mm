@@ -22,6 +22,36 @@ static inline void PESEndDownloadLiveActivity(NSString *name, BOOL success) {
 #endif
 }
 
+#import <UserNotifications/UserNotifications.h>
+
+// Like Safari: progress lives in the app, and the system only says when a
+// download has finished or failed. Local notifications need no extension or
+// entitlement, so the IPA still installs with every sideloading tool. iOS does
+// not show them while the app is in front, where the launcher's own progress is.
+static NSString * const PESDownloadNotificationIdentifier = @"pes2017-game-download-result";
+
+static void PESRequestDownloadNotifications() {
+    [UNUserNotificationCenter.currentNotificationCenter
+        requestAuthorizationWithOptions:(UNAuthorizationOptionAlert | UNAuthorizationOptionSound)
+                      completionHandler:^(BOOL granted, NSError *error) { (void)granted; (void)error; }];
+}
+
+static void PESPostDownloadResultNotification(BOOL success, NSError *error) {
+    UNMutableNotificationContent *content = [UNMutableNotificationContent new];
+    if (success) {
+        content.title = @"ดาวน์โหลด PES 2017 เสร็จแล้ว";
+        content.body = @"แตะเพื่อเปิดแอปและติดตั้งเกม";
+    } else {
+        content.title = @"ดาวน์โหลด PES 2017 ไม่สำเร็จ";
+        content.body = error.localizedDescription.length ? error.localizedDescription
+                                                         : @"เปิดแอปเพื่อลองดาวน์โหลดอีกครั้ง";
+    }
+    content.sound = UNNotificationSound.defaultSound;
+    UNNotificationRequest *request = [UNNotificationRequest requestWithIdentifier:PESDownloadNotificationIdentifier
+                                                                          content:content trigger:nil];
+    [UNUserNotificationCenter.currentNotificationCenter addNotificationRequest:request withCompletionHandler:nil];
+}
+
 #include <sys/stat.h>
 #include <arpa/inet.h>
 #include <netdb.h>
@@ -294,6 +324,7 @@ static NSURL *PESResumeDataURL(void) {
 - (void)startURL:(NSURL *)url headers:(NSDictionary<NSString *, NSString *> *)headers
         progress:(PESDownloadProgress)progress completion:(PESDownloadCompletion)completion {
     [self cancel];
+    PESRequestDownloadNotifications();
     NSUInteger generation = ++self.generation;
     self.downloadIdentifier = NSUUID.UUID.UUIDString;
     self.redirectCount = 0;
@@ -495,7 +526,8 @@ static NSURL *PESResumeDataURL(void) {
         // even when the original view-controller completion block no longer exists.
         [NSNotificationCenter.defaultCenter postNotificationName:PESDownloadStateDidChangeNotification
             object:self userInfo:@{@"running": @YES, @"paused": @NO,
-                                   @"received": @(received), @"expected": @(expected)}];
+                                   @"received": @(received), @"expected": @(expected),
+                                   @"speed": @(speed)}];
 
         if (progress == self.progressBlock && progress) progress(received, expected, speed);
     });
@@ -735,6 +767,10 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLReques
         object:self userInfo:@{@"running": @NO, @"paused": @NO,
                                @"received": @0, @"expected": @0,
                                @"finished": @(url != nil), @"failed": @(error != nil)}];
+    // A user's own cancel (error 9, or a cancelled task) is not news.
+    const BOOL cancelled = error && ((error.code == 9 && [error.domain isEqualToString:PESDownloadErrorDomain]) ||
+                                     (error.code == NSURLErrorCancelled && [error.domain isEqualToString:NSURLErrorDomain]));
+    if ((url || error) && !cancelled) PESPostDownloadResultNotification(url != nil, error);
 
     if (completion) {
         dispatch_async(dispatch_get_main_queue(), ^{
