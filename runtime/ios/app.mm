@@ -416,7 +416,14 @@ namespace
         // RGBA8 -- a quarter of the memory -- and the conversions kept on disk
         // so the next session reads them back instead of doing them again
         // (docs/textures.md). The store is capped at 512 MB of the phone.
-        if ([d boolForKey:@"astc"])
+        // A phone that lets this app have under 3.5 GB (4 GB iPhones such as
+        // the iPhone 11) always gets them: RGBA8 textures are what runs such a
+        // phone out of memory first, and the setting is easy to miss.
+        const uint32_t allowedMB = android::perf::AvailableMemoryMB();
+        const bool lowMemory = allowedMB < 3500;
+        if (lowMemory && ![d boolForKey:@"astc"])
+            LOGI("ios: %u MB allowed; compressed textures on regardless of the setting", allowedMB);
+        if (lowMemory || [d boolForKey:@"astc"])
         {
             setenv("PES17_BC_ASTC", "1", 0);
             const std::string files = android::GetPaths().files;
