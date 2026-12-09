@@ -299,6 +299,9 @@ jobs:
 
       - name: Configure for iOS
         run: |
+          diagnostics=OFF
+          if [ "$GITHUB_REF_NAME" = "diagnostic/xma-api-lifecycle-counters" ]; then diagnostics=ON; fi
+          echo "PES17_DIAGNOSTICS=$diagnostics"
           cmake -S . -B build-ios -G Ninja \
             -DCMAKE_SYSTEM_NAME=iOS \
             -DCMAKE_OSX_ARCHITECTURES=arm64 \
@@ -309,7 +312,7 @@ jobs:
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DCMAKE_OBJCXX_COMPILER_LAUNCHER=ccache \
-            -DPES17_DIAGNOSTICS=OFF \
+            -DPES17_DIAGNOSTICS="$diagnostics" \
             -DPES17_VULKAN_INCLUDE="$MOLTENVK_INCLUDE" \
             ${PPC_PREBUILT:+-DPES17_PREBUILT_PPC="$PPC_PREBUILT"} \
             -DFETCHCONTENT_SOURCE_DIR_FFMPEG_XMA="$FETCHCONTENT_SOURCE_DIR_FFMPEG_XMA"
