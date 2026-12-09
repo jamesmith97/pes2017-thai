@@ -688,6 +688,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     // Keep that navigation inside this popup instead of silently dropping it
     // or handing it to Safari.
     if (!navigationAction.targetFrame || !navigationAction.targetFrame.isMainFrame) {
+        LOGI("download page: new window for %s%s", navigationAction.request.URL.host.UTF8String ?: "?",
+             navigationAction.request.URL.path.UTF8String ?: "");
         [webView loadRequest:navigationAction.request];
     }
     return nil;
@@ -701,6 +703,10 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     BOOL successfulHTTPS = [response.URL.scheme.lowercaseString isEqualToString:@"https"] &&
         response.URL.host.length > 0 && httpResponse &&
         httpResponse.statusCode >= 200 && httpResponse.statusCode < 300;
+    LOGI("download page: response %ld %s from %s%s (%s frame, %s)", (long)(httpResponse ? httpResponse.statusCode : 0),
+         mime.UTF8String, response.URL.host.UTF8String ?: "?", response.URL.path.UTF8String ?: "",
+         navigationResponse.isForMainFrame ? "main" : "sub",
+         navigationResponse.canShowMIMEType ? "shown" : "not shown");
     BOOL likelyFile = ![mime containsString:@"html"] &&
         ([path hasSuffix:@".iso"] || [path hasSuffix:@".xiso"] || [path hasSuffix:@".zip"] ||
          [mime containsString:@"octet-stream"] || [mime containsString:@"application/zip"]);
@@ -763,10 +769,14 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     }];
 }
 - (void)webView:(WKWebView*)webView didFailProvisionalNavigation:(WKNavigation*)navigation withError:(NSError*)error {
+    LOGW("download page: load failed: %s %ld: %s", error.domain.UTF8String, (long)error.code,
+         error.localizedDescription.UTF8String ?: "");
     if (error.code == NSURLErrorCancelled) return;
     self.hintLabel.text = [NSString stringWithFormat:@"เปิดหน้าเว็บไม่สำเร็จ: %@ · ตรวจสอบอินเทอร์เน็ตแล้วลองใหม่", error.localizedDescription ?: @"ข้อผิดพลาดเครือข่าย"];
 }
 - (void)webView:(WKWebView*)webView didFailNavigation:(WKNavigation*)navigation withError:(NSError*)error {
+    LOGW("download page: load failed: %s %ld: %s", error.domain.UTF8String, (long)error.code,
+         error.localizedDescription.UTF8String ?: "");
     if (error.code == NSURLErrorCancelled) return;
     self.hintLabel.text = [NSString stringWithFormat:@"โหลดหน้าเว็บไม่สำเร็จ: %@", error.localizedDescription ?: @"ข้อผิดพลาดเครือข่าย"];
 }

@@ -52,12 +52,18 @@ static void PESPostDownloadResultNotification(BOOL success, NSError *error) {
     [UNUserNotificationCenter.currentNotificationCenter addNotificationRequest:request withCompletionHandler:nil];
 }
 
+#include "../log.h"
 #include <sys/stat.h>
 #include <arpa/inet.h>
 #include <netdb.h>
 #include <algorithm>
 #include <cstdio>
 #include <fstream>
+
+// Host and path only: query strings can carry download tokens.
+static const char *PESLogURL(NSURL *url) {
+    return [NSString stringWithFormat:@"%@%@", url.host ?: @"?", url.path ?: @""].UTF8String ?: "?";
+}
 
 static NSString * const PESDownloadErrorDomain = @"com.jpc.pes2017.download";
 NSNotificationName const PESDownloadStateDidChangeNotification = @"PESDownloadStateDidChangeNotification";
@@ -325,6 +331,7 @@ static NSURL *PESResumeDataURL(void) {
         progress:(PESDownloadProgress)progress completion:(PESDownloadCompletion)completion {
     [self cancel];
     PESRequestDownloadNotifications();
+    LOGI("download: start %s (%u headers)", PESLogURL(url), (unsigned)headers.count);
     NSUInteger generation = ++self.generation;
     self.downloadIdentifier = NSUUID.UUID.UUIDString;
     self.redirectCount = 0;
@@ -559,6 +566,8 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLReques
     if (![self isCurrentDownloadTask:downloadTask]) return;
     NSHTTPURLResponse *response = (NSHTTPURLResponse *)downloadTask.response;
     NSString *mime = response.MIMEType.lowercaseString ?: @"";
+    LOGI("download: response %ld %s from %s", (long)([response isKindOfClass:NSHTTPURLResponse.class] ? response.statusCode : 0),
+         mime.UTF8String, PESLogURL(response.URL));
     // URLSession follows HTTP 30x redirects automatically. Some hosts (notably
     // Drive share/confirmation pages) first return HTML containing the actual
     // file URL. Resolve that landing page and resume the same download flow.
@@ -737,6 +746,11 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLReques
 }
 
 - (void)finish:(NSURL *)url digest:(NSString *)digest error:(NSError *)error {
+    if (error)
+        LOGW("download: failed: %s %ld: %s", error.domain.UTF8String, (long)error.code,
+             error.localizedDescription.UTF8String ?: "");
+    else
+        LOGI("download: finished %s", url ? url.lastPathComponent.UTF8String : "(no file)");
     // A terminal result must leave the manager in one unambiguous idle state.
     // Clear the task before invalidating the session so late delegate callbacks
     // from this transfer cannot update the next download's UI.
