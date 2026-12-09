@@ -362,6 +362,7 @@ namespace
                                @"backups_kept": @"5", @"astc": @YES, @"gesture_ms": @"500", @"swipe_distance": @"medium",
                                @"msaa": @YES, @"aniso": @"16", @"fsr_sharpness": @"0.2", @"colour": @"natural",
                                @"brightness": @"normal", @"ball_size": @"1", @"show_fps": @YES, @"fps_top_right": @NO, @"hud_fps_size": @13, @"hud_thermal_thickness": @5,
+                               @"hud_scale": @"0.75", @"hud_alpha": @"0.7",
                                @"opacity": @"0.8", @"set_piece_button": @YES, @"pause_on_leave": @YES,
                                @"finder": @NO, @"auto_labels": @YES, @"dynamic_res": @NO, @"crowd": @YES, @"quality_preset": @"medium",
                                @"ring_always": @YES, @"stick_fixed": @NO, @"my_team": @"home", @"button_type": @"type1" }];
@@ -814,6 +815,14 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     return self;
 }
 - (void)applySettings {
+    // "hud_alpha" fades the whole HUD (frame, text and dot) so it covers less of the pitch.
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    double alpha = [d objectForKey:@"hud_alpha"] ? [d doubleForKey:@"hud_alpha"] : 0.7;
+    if (!std::isfinite(alpha)) alpha = 0.7;
+    alpha = MIN(1.0, MAX(0.15, alpha));
+    self.alpha = alpha;
+    self.backgroundColor = [UIColor colorWithWhite:0.02 alpha:alpha < 0.5 ? 0.25 : 0.42];
+    self.layer.borderColor = [UIColor colorWithWhite:1 alpha:alpha < 0.5 ? 0.0 : 0.10].CGColor;
     [self setNeedsLayout];
 }
 - (void)layoutSubviews {
@@ -1200,9 +1209,17 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 
     _poster.frame = bounds;
     _posterShade.frame = bounds;
-    _thermalHUD.frame = CGRectMake([NSUserDefaults.standardUserDefaults boolForKey:@"fps_top_right"]
-        ? w - safe.right - 228.0 * scale : MAX(4.0 * scale, safe.left - 18.0 * scale),
-        edgeTop + 2.0 * scale, 220.0 * scale, 68.0 * scale);
+    {
+        // "hud_scale" shrinks the HUD frame (and everything in it) so it covers less of the game.
+        double hudScale = [NSUserDefaults.standardUserDefaults objectForKey:@"hud_scale"]
+            ? [NSUserDefaults.standardUserDefaults doubleForKey:@"hud_scale"] : 0.75;
+        if (!std::isfinite(hudScale)) hudScale = 0.75;
+        hudScale = MIN(1.0, MAX(0.4, hudScale));
+        const CGFloat hudW = 220.0 * scale * hudScale, hudH = 68.0 * scale * hudScale;
+        _thermalHUD.frame = CGRectMake([NSUserDefaults.standardUserDefaults boolForKey:@"fps_top_right"]
+            ? w - safe.right - hudW - 8.0 * scale : MAX(4.0 * scale, safe.left - 18.0 * scale),
+            edgeTop + 2.0 * scale, hudW, hudH);
+    }
     [_thermalHUD applySettings];
 
     _brand.font = [UIFont systemFontOfSize:MIN(52.0, MAX(27.0, 38.0 * scale))
@@ -1686,7 +1703,13 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
                 @{@"title":@"ใหญ่ 12", @"value":@12}, @{@"title":@"ใหญ่สุด 13", @"value":@13}]},
             @{@"key":@"hud_thermal_thickness", @"title":@"ความหนาแถบความร้อน", @"options":@[
                 @{@"title":@"บาง 2", @"value":@2}, @{@"title":@"ปกติ 5", @"value":@5},
-                @{@"title":@"หนา 8", @"value":@8}, @{@"title":@"หนามาก 11", @"value":@11}]}
+                @{@"title":@"หนา 8", @"value":@8}, @{@"title":@"หนามาก 11", @"value":@11}]},
+            @{@"key":@"hud_scale", @"title":@"ขนาดกรอบ HUD", @"options":@[
+                @{@"title":@"เล็กมาก 50%", @"value":@"0.5"}, @{@"title":@"เล็ก 65%", @"value":@"0.65"},
+                @{@"title":@"กลาง 75%", @"value":@"0.75"}, @{@"title":@"ใหญ่ 100%", @"value":@"1.0"}]},
+            @{@"key":@"hud_alpha", @"title":@"ความทึบ HUD", @"options":@[
+                @{@"title":@"จางมาก 30%", @"value":@"0.3"}, @{@"title":@"จาง 50%", @"value":@"0.5"},
+                @{@"title":@"ปกติ 70%", @"value":@"0.7"}, @{@"title":@"ทึบ 100%", @"value":@"1.0"}]}
         ];
     } else {
         heading = @"การควบคุม";
@@ -1885,7 +1908,13 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
                 @{@"title":@"ใหญ่ 12", @"value":@12}, @{@"title":@"ใหญ่สุด 13", @"value":@13}]},
             @{@"key":@"hud_thermal_thickness", @"title":@"ความหนาแถบความร้อน", @"options":@[
                 @{@"title":@"บาง 2", @"value":@2}, @{@"title":@"ปกติ 5", @"value":@5},
-                @{@"title":@"หนา 8", @"value":@8}, @{@"title":@"หนามาก 11", @"value":@11}]}
+                @{@"title":@"หนา 8", @"value":@8}, @{@"title":@"หนามาก 11", @"value":@11}]},
+            @{@"key":@"hud_scale", @"title":@"ขนาดกรอบ HUD", @"options":@[
+                @{@"title":@"เล็กมาก 50%", @"value":@"0.5"}, @{@"title":@"เล็ก 65%", @"value":@"0.65"},
+                @{@"title":@"กลาง 75%", @"value":@"0.75"}, @{@"title":@"ใหญ่ 100%", @"value":@"1.0"}]},
+            @{@"key":@"hud_alpha", @"title":@"ความทึบ HUD", @"options":@[
+                @{@"title":@"จางมาก 30%", @"value":@"0.3"}, @{@"title":@"จาง 50%", @"value":@"0.5"},
+                @{@"title":@"ปกติ 70%", @"value":@"0.7"}, @{@"title":@"ทึบ 100%", @"value":@"1.0"}]}
         ];
     } else {
         heading = @"การควบคุม";
@@ -1990,10 +2019,12 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     if ([key isEqualToString:@"haptics"] || [key isEqualToString:@"manual_pass"] ||
         [key isEqualToString:@"full_pad"] || [key isEqualToString:@"button_type"])
         [_touch reloadSettings];
-    if ([key isEqualToString:@"hud_fps_size"] || [key isEqualToString:@"hud_thermal_thickness"])
+    if ([key isEqualToString:@"hud_fps_size"] || [key isEqualToString:@"hud_thermal_thickness"] ||
+        [key isEqualToString:@"hud_alpha"])
         [_thermalHUD applySettings];
     if ([key isEqualToString:@"fps_top_right"] || [key isEqualToString:@"show_fps"] ||
-        [key isEqualToString:@"hud_fps_size"] || [key isEqualToString:@"hud_thermal_thickness"])
+        [key isEqualToString:@"hud_fps_size"] || [key isEqualToString:@"hud_thermal_thickness"] ||
+        [key isEqualToString:@"hud_scale"] || [key isEqualToString:@"hud_alpha"])
         [self viewDidLayoutSubviews];
     // The unified settings page refreshes itself after the selection; do not open a second screen here.
 }
