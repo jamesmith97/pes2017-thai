@@ -63,6 +63,12 @@ namespace ios::l10n
         static const std::unordered_map<std::string, const char*> table = {
             // ---- touch.mm: the buttons ------------------------------------------
             { "SWITCH", "สลับ" },
+            // The full pad's shoulders, under LB LT RB RT.
+            { "SPRINT", "วิ่งเร็ว" },
+            { "SPECIAL", "ท่าพิเศษ" },
+            { "MODIFIER", "ปุ่มเสริม" },
+            { "MANUAL", "แมนนวล" },
+            { "CHANGE PLAYER", "เปลี่ยนตัว" },
             { "CANCEL", "ยกเลิก" },
             { "TACTICS", "แท็กติก" },
             { "BACK", "กลับ" },

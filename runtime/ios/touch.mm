@@ -604,7 +604,7 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
     add("X", button(bits::kX), Action::Press, false, true, false, false);
     add("Y", button(bits::kY), Action::Press, false, true, false, false);
     for (Control& c : _controls)
-        if (c.inFullPad && !c.inGestures && std::strlen(c.label) == 1)
+        if (c.inFullPad && !c.inGestures && c.action == Action::Press && !c.dpad)
         {
             c.word = Text(self.layer, "", 1.0);
             c.defWord = Text(self.layer, "", 0.0);
@@ -1121,6 +1121,7 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
     {
         const CGRect circle = CGRectMake(c.centre.x - c.radius, c.centre.y - c.radius, c.radius * 2, c.radius * 2);
         c.shape.path = [UIBezierPath bezierPathWithOvalInRect:circle].CGPath;
+        if (c.word) c.shape.shadowPath = c.shape.path;   // a glow without measuring the layer each frame
         const size_t length = std::strlen(c.label);
         const CGFloat size = length > 4 ? c.radius * 0.36 : length > 2 ? c.radius * 0.5 : c.radius * 0.75;
         if (!c.word)
@@ -1131,8 +1132,21 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
         // A B X Y: the letter small on top, the action in the middle, the
         // defending action below, following the game's Button Configuration.
         const uint16_t bit = c.press.buttons;
-        const Gesture g = Make(bit == g_roles.pass ? Act::Pass : bit == g_roles.shoot ? Act::Shot
+        auto same = [&](const Press& role) { return role.buttons == c.press.buttons && role.lt == c.press.lt && role.rt == c.press.rt; };
+        Gesture g = std::strlen(c.label) != 1 ? Gesture{} : Make(bit == g_roles.pass ? Act::Pass : bit == g_roles.shoot ? Act::Shot
                              : bit == g_roles.lob ? Act::Lofted : bit == g_roles.through ? Act::Through : Act::None, false);
+        if (std::strlen(c.label) != 1)
+        {
+            // The shoulders: sprint, special, modifier (which changes the
+            // player when defending) and manual, wherever the type puts them.
+            g.exists = true;
+            g.defence = "";
+            if (same(g_roles.sprint)) g.name = "SPRINT";
+            else if (same(g_roles.special)) g.name = "SPECIAL";
+            else if (same(g_roles.modifier)) { g.name = "MODIFIER"; g.defence = "CHANGE PLAYER"; }
+            else if (same(g_roles.manual)) g.name = "MANUAL";
+            else g.exists = false;
+        }
         Put(c.word, g.exists ? ios::l10n::Tr(g.name) : @"");
         Put(c.defWord, g.exists ? ios::l10n::Tr(g.defence) : @"");
         PlaceText(c.text, CGPointMake(c.centre.x, c.centre.y - c.radius * 0.5), c.radius * 2, c.radius * 0.34);
@@ -1421,6 +1435,24 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
         const bool picked = _editing && _selected == c.label;
         c.shape.strokeColor = picked ? Picked() : ControlRim(c.label);
         c.shape.lineWidth = picked ? 3 : 2;
+        if (c.word && !picked)
+        {
+            // The full pad's buttons look lit: a dark fill tinted with the
+            // button's colour and a soft glow round the rim, both brighter
+            // while held.
+            CGFloat red = 1, green = 1, blue = 1, alpha = 1;
+            [[UIColor colorWithCGColor:ControlRim(c.label)] getRed:&red green:&green blue:&blue alpha:&alpha];
+            const bool held = c.owner != nil;
+            c.shape.fillColor = held ? [UIColor colorWithRed:red green:green blue:blue alpha:0.55].CGColor
+                                     : [UIColor colorWithRed:red * 0.16 green:green * 0.16 blue:blue * 0.16 alpha:0.6].CGColor;
+            c.shape.lineWidth = held ? 3 : 2.5;
+            c.shape.shadowColor = ControlRim(c.label);
+            c.shape.shadowOffset = CGSizeZero;
+            c.shape.shadowOpacity = held ? 0.95f : 0.5f;
+            c.shape.shadowRadius = held ? 10 : 5;
+        }
+        else if (c.word)
+            c.shape.shadowOpacity = 0;
     }
     for (Radial* r : { &_shoot, &_through, &_pass })
     {
