@@ -1,16 +1,29 @@
 
-# Builds an unsigned iOS app (PES2017v1.3.1.ipa) on a GitHub macOS runner.
+# Builds an unsigned iOS app (PES2017.ipa) on a GitHub macOS runner.
 name: iOS build
 
 on:
+  # IPA builds are explicitly manual only. Source changes must never trigger a
+  # multi-hour build while the launcher and ISO pipeline are still under audit.
   workflow_dispatch:
     inputs:
       profile:
         description: "Recompiler profile (safe, balanced, aggressive)"
         default: balanced
         required: false
+  # The owner asked (2026-12-10) for an IPA on every push to the branch being
+  # tested on the phone. Docs-only pushes do not build. Other branches, main
+  # included, stay manual.
   push:
-    branches: [ios]
+    branches:
+      - claude/project-thread-ruaa7d
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+
+permissions:
+  actions: write
+  contents: read
 
 concurrency:
   group: ios-${{ github.ref }}
@@ -33,12 +46,30 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Verify launcher source branch
+        run: |
+          echo "Building ref: $GITHUB_REF"
+          echo "Building commit: $GITHUB_SHA"
+          case "$GITHUB_REF" in
+            refs/heads/feature/ios-launcher-ui|refs/heads/feature/ios-launcher-settings|refs/heads/fix/ios-disable-live-activity-extension|refs/heads/fix/ios-bgm-diagnostics-settings-hud|refs/heads/fix/ios-xma-all-store-hooks|refs/heads/diagnostic/xma-api-lifecycle-counters|refs/heads/claude/project-thread-ruaa7d)
+              ;;
+            *)
+              echo "::error::Run this workflow from an approved iOS source branch, including diagnostic/xma-api-lifecycle-counters."
+              exit 1
+              ;;
+          esac
+          grep -q 'เริ่มเกม' runtime/ios/app.mm
+          grep -q 'pes2017-launcher' runtime/ios/app.mm
+          test -f runtime/ios/pes2017-launcher.jpg
+
       - name: Where the IPA will go
         env:
           RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           RELEASE_REPO: ${{ secrets.RELEASE_REPO }}
         run: |
-          if [ "$PRIVATE_REPO" = "true" ]; then
+          if [ "$GITHUB_REF" = "refs/heads/feature/ios-launcher-ui" ]; then
+            echo "feature branch: the IPA will be this run's artifact"
+          elif [ "$PRIVATE_REPO" = "true" ]; then
             echo "private repository: the IPA will be this run's artifact"
           elif [ -z "$RELEASE_TOKEN" ] || [ -z "$RELEASE_REPO" ]; then
             echo "::error::Add RELEASE_REPO and RELEASE_TOKEN secrets"
@@ -56,6 +87,14 @@ jobs:
           fi
 
       - name: Room and tools
+        timeout-minutes: 12
+        env:
+          # Build 146 sat 25 minutes in brew after linking: no auto update,
+          # cleanup or dependents check, and only what the runner lacks.
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
+          HOMEBREW_NO_ANALYTICS: "1"
         run: |
           df -h / | tail -1
           free_gb=$(df -g / | awk 'NR==2 {print $4}')
@@ -69,64 +108,62 @@ jobs:
             wait
           fi
           df -h / | tail -1
-          brew install ninja ccache zstd >/dev/null
+          # ninja and zstd are needed. ccache only helps within a run (its
+          # cache is not kept between runs here), and installing it on a
+          # runner without it pulled a large dependency tree that stalled the
+          # step (builds 146 and 148), so it is used only when already there.
+          missing=""
+          for tool in ninja zstd; do command -v "$tool" >/dev/null || missing="$missing $tool"; done
+          [ -z "$missing" ] || brew install $missing >/dev/null
+          if command -v ccache >/dev/null; then echo "LAUNCHER=ccache" >> "$GITHUB_ENV"; else echo "ccache: not on this runner, building without it"; fi
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
 
       - name: The game's executable
         env:
-          GAME_URL: ${{ secrets.GAME_URL }}
+          GAME_URL: ${{ secrets.GAME_URL || 'https://github.com/jamesmith97/pes2017-build-private/releases/download/game-files/default.xex' }}
+          GITHUB_RELEASE_TOKEN: ${{ secrets.PES_GAME_RELEASE_TOKEN }}
           RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           RELEASE_REPO: ${{ secrets.RELEASE_REPO }}
+          GOFILE_ACCOUNT_TOKEN: ${{ secrets.GOFILE_ACCOUNT_TOKEN }}
+          EXPECTED_XEX_SHA256: ${{ secrets.EXPECTED_XEX_SHA256 || '21919c88892d1c83300d3123a880df21e72f75e16bcbd604a4878f4060a8e84a' }}
         timeout-minutes: 45
         run: |
           mkdir -p ../GAME
           kept=""
 
+          # Restore the cached executable from a private GitHub Release first.
           if [ -n "$RELEASE_TOKEN" ] && [ -n "$RELEASE_REPO" ]; then
-            asset=$(GH_TOKEN="$RELEASE_TOKEN" gh api "repos/$RELEASE_REPO/releases/tags/game-files" \
-              --jq '.assets[] | select(.name=="default.xex") | .id' 2>/dev/null || true)
+            case "$RELEASE_REPO" in
+              */*) ;;
+              *) echo "::error::RELEASE_REPO must be owner/repository, not a full URL"; exit 1 ;;
+            esac
 
-            if [ -n "$asset" ]; then
-              curl -fsSL --retry 3 \
-                -H "Authorization: Bearer $RELEASE_TOKEN" \
-                -H "Accept: application/octet-stream" \
-                -o ../GAME/default.xex \
-                "https://api.github.com/repos/$RELEASE_REPO/releases/assets/$asset" \
-                && kept=yes \
-                && echo "default.xex restored from private release"
+            if GH_TOKEN="$RELEASE_TOKEN" gh release download game-files \
+                --repo "$RELEASE_REPO" \
+                --pattern default.xex \
+                --dir ../GAME; then
+              if [ -s ../GAME/default.xex ]; then
+                kept=yes
+                echo "default.xex restored from private GitHub Release"
+              fi
             fi
           fi
 
+          # Download/extract only when no valid cached XEX was restored.
           if [ -z "$kept" ]; then
-            tools/ios/fetch_game.sh "$GITHUB_WORKSPACE/../GAME"
-
-            if [ -n "$RELEASE_TOKEN" ] && [ -n "$RELEASE_REPO" ]; then
-              export GH_TOKEN="$RELEASE_TOKEN"
-
-              rid=$(gh api "repos/$RELEASE_REPO/releases/tags/game-files" --jq .id 2>/dev/null || true)
-
-              if [ -z "$rid" ]; then
-                gh api -X POST "repos/$RELEASE_REPO/releases" \
-                  -f tag_name=game-files \
-                  -f name="Game files for the build" \
-                  -f body="Private cache for default.xex." >/dev/null 2>&1 || true
-
-                rid=$(gh api "repos/$RELEASE_REPO/releases/tags/game-files" --jq .id 2>/dev/null || true)
-              fi
-
-              if [ -z "$rid" ]; then
-                echo "::warning::Could not create or find game-files release"
-              else
-                if GH_TOKEN="$RELEASE_TOKEN" gh release upload game-files \
-                    ../GAME/default.xex --repo "$RELEASE_REPO" --clobber; then
-                  echo "default.xex kept in private game-files release"
-                else
-                  echo "::warning::Could not upload default.xex cache"
-                fi
-              fi
+            if [ -z "$GAME_URL" ]; then
+              echo "::error::No cached default.xex and GAME_URL is not configured."
+              echo "Upload your legally obtained default.xex as asset 'default.xex' to the private release tagged 'game-files', or configure a working direct GAME_URL."
+              exit 1
             fi
+            tools/ios/fetch_game.sh "$GITHUB_WORKSPACE/../GAME"
           fi
+
+          [ -s ../GAME/default.xex ] || {
+            echo "::error::default.xex is missing after download/cache restore"
+            exit 1
+          }
 
           size=$(stat -f%z ../GAME/default.xex)
           [ "$size" -gt 20000000 ] || {
@@ -134,7 +171,29 @@ jobs:
             exit 1
           }
 
-          echo "XEX_SHA=$(shasum -a 256 ../GAME/default.xex | cut -d' ' -f1)" >> "$GITHUB_ENV"
+          actual_sha=$(shasum -a 256 ../GAME/default.xex | cut -d' ' -f1)
+          expected_sha=$(printf '%s' "$EXPECTED_XEX_SHA256" | tr '[:upper:]' '[:lower:]')
+          [ "$actual_sha" = "$expected_sha" ] || {
+            echo "::error::Extracted default.xex SHA-256 does not match the verified PES 2017 executable."
+            echo "Expected: $expected_sha"
+            echo "Actual:   $actual_sha"
+            exit 1
+          }
+          echo "XEX_SHA=$actual_sha" >> "$GITHUB_ENV"
+
+      - name: Stage the executable for CMake
+        run: |
+          mkdir -p pes
+          install -m 644 ../GAME/default.xex pes/default.xex
+          cmp -s ../GAME/default.xex pes/default.xex
+          echo "Staged pes/default.xex for the runtime SHA-256 definition"
+
+      # Cache public third-party SDK files; these are independent of game data.
+      - name: Cache MoltenVK SDK
+        uses: actions/cache@v4
+        with:
+          path: build-ios-deps
+          key: ios-moltenvk-${{ runner.os }}-${{ hashFiles('tools/ios/fetch_moltenvk.sh') }}
 
       - name: MoltenVK
         run: |
@@ -146,10 +205,17 @@ jobs:
         env:
           RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           RELEASE_REPO: ${{ secrets.RELEASE_REPO }}
-          KEY_FILES: ${{ hashFiles('config/PES.toml', 'tools/*.py', 'third_party/XenonRecomp/XenonRecomp/**', 'third_party/XenonRecomp/XenonUtils/**', 'build.sh', 'CMakeLists.txt', 'cmake/ios.cmake', 'runtime/mmio_hook.h', 'runtime/guest_memory.h') }}
+          KEY_FILES: ${{ hashFiles('config/PES.toml', 'config/pes_switch_tables.toml', 'config/pes_switch_extra.toml', 'tools/xexdump.py', 'tools/trim_switch_tables.py', 'tools/fix_switch_regs.py', 'tools/find_missed_switches.py', 'tools/find_helpers.py', 'tools/fixbounds.py', 'tools/fix_ladders.py', 'tools/genshared.py', 'tools/gen_kernel_stubs.py', 'tools/title.py', 'tools/tomlblock.py', 'third_party/XenonRecomp/**', 'build.sh', 'CMakeLists.txt', 'cmake/ios.cmake', 'runtime/mmio_hook.h', 'runtime/guest_memory.h') }}
         run: |
           xcode=$(xcodebuild -version | tr -d ' \n')
-          key=$(printf '%s' "v1|$XEX_SHA|$PROFILE|$KEY_FILES|$xcode|O2-NDEBUG-diagOFF" | shasum -a 256 | cut -c1-20)
+          # The compiled game code depends on which kernel imports the runtime
+          # implements (tools/gen_kernel_stubs.py stubs the rest), not on how:
+          # key on the list of PPC_FUNC(__imp__...) names so editing an import's
+          # body does not throw away a two-hour compile.
+          imports=$(grep -rhoE 'PPC_FUNC\(__imp__[A-Za-z0-9_]+\)' runtime/kernel --include='*.cpp' \
+            | sort -u | shasum -a 256 | cut -c1-20)
+          echo "kernel imports signature $imports"
+          key=$(printf '%s' "v2|$XEX_SHA|$PROFILE|$KEY_FILES|$imports|$xcode|O2-NDEBUG-diagOFF" | shasum -a 256 | cut -c1-20)
           echo "PPC_KEY=$key" >> "$GITHUB_ENV"
           echo "key $key"
 
@@ -192,7 +258,7 @@ jobs:
             ppc
             pes
             config/pes_switch_tables.toml
-          key: ppc-${{ env.XEX_SHA }}-${{ env.PROFILE }}-${{ hashFiles('config/PES.toml', 'tools/*.py', 'third_party/XenonRecomp/XenonRecomp/**', 'third_party/XenonRecomp/XenonUtils/**', 'build.sh') }}
+          key: ppc-${{ env.XEX_SHA }}-${{ env.PROFILE }}-${{ hashFiles('config/PES.toml', 'config/pes_switch_tables.toml', 'config/pes_switch_extra.toml', 'tools/xexdump.py', 'tools/trim_switch_tables.py', 'tools/fix_switch_regs.py', 'tools/find_missed_switches.py', 'tools/find_helpers.py', 'tools/fixbounds.py', 'tools/fix_ladders.py', 'tools/genshared.py', 'tools/gen_kernel_stubs.py', 'tools/title.py', 'tools/tomlblock.py', 'third_party/XenonRecomp/XenonRecomp/**', 'third_party/XenonRecomp/XenonUtils/**', 'runtime/kernel/*.cpp', 'runtime/kernel/*.h', 'build.sh') }}
 
       - name: Cache compiled objects
         if: env.PRIVATE_REPO == 'true'
@@ -215,16 +281,27 @@ jobs:
           fi
           tail -3 logs-recomp.txt 2>/dev/null || true
 
+      - name: Cache FFmpeg XMA source
+        uses: actions/cache@v4
+        with:
+          path: .cache/ffmpeg_xma
+          key: ios-ffmpeg-xma-d980192e175e6ff95bcd287af77e16fcb6597974
+
       - name: Fetch FFmpeg (XMA)
         run: |
           sha=d980192e175e6ff95bcd287af77e16fcb6597974
-          dir="$GITHUB_WORKSPACE/../ffmpeg_xma"
+          dir="$GITHUB_WORKSPACE/.cache/ffmpeg_xma"
+          if [ -f "$dir/libavcodec/avcodec.c" ]; then
+            echo "Using cached FFmpeg XMA source at pinned commit $sha"
+            echo "FETCHCONTENT_SOURCE_DIR_FFMPEG_XMA=$dir" >> "$GITHUB_ENV"
+            exit 0
+          fi
           rm -rf "$dir" && mkdir -p "$dir"
           ok=
 
           for i in 1 2 3 4 5; do
-            if curl -fsSL --retry 2 -o ../ffmpeg_xma.tar.gz \
-                "https://github.com/has207/FFmpeg/archive/$sha.tar.gz" \
+            if curl -fsSL --retry 8 --retry-all-errors --retry-delay 5 --connect-timeout 30 --max-time 600 \
+                -o ../ffmpeg_xma.tar.gz "https://codeload.github.com/has207/FFmpeg/tar.gz/$sha" \
               && echo "9237b42a9d27579127ffdba6e952b8a9c0826495d0bcdbfa19e4a71e39fe8974  ../ffmpeg_xma.tar.gz" | shasum -a 256 -c - >/dev/null \
               && tar -xzf ../ffmpeg_xma.tar.gz -C "$dir" --strip-components=1; then
               ok=1
@@ -252,17 +329,20 @@ jobs:
 
       - name: Configure for iOS
         run: |
+          diagnostics=OFF
+          if [ "$GITHUB_REF_NAME" = "diagnostic/xma-api-lifecycle-counters" ]; then diagnostics=ON; fi
+          echo "PES17_DIAGNOSTICS=$diagnostics"
           cmake -S . -B build-ios -G Ninja \
             -DCMAKE_SYSTEM_NAME=iOS \
             -DCMAKE_OSX_ARCHITECTURES=arm64 \
-            -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=16.1 \
             -DCMAKE_OSX_SYSROOT=iphoneos \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG" \
-            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
-            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-            -DCMAKE_OBJCXX_COMPILER_LAUNCHER=ccache \
-            -DPES17_DIAGNOSTICS=OFF \
+            ${LAUNCHER:+-DCMAKE_C_COMPILER_LAUNCHER=$LAUNCHER} \
+            ${LAUNCHER:+-DCMAKE_CXX_COMPILER_LAUNCHER=$LAUNCHER} \
+            ${LAUNCHER:+-DCMAKE_OBJCXX_COMPILER_LAUNCHER=$LAUNCHER} \
+            -DPES17_DIAGNOSTICS="$diagnostics" \
             -DPES17_VULKAN_INCLUDE="$MOLTENVK_INCLUDE" \
             ${PPC_PREBUILT:+-DPES17_PREBUILT_PPC="$PPC_PREBUILT"} \
             -DFETCHCONTENT_SOURCE_DIR_FFMPEG_XMA="$FETCHCONTENT_SOURCE_DIR_FFMPEG_XMA"
@@ -275,7 +355,7 @@ jobs:
       - name: Build the recompiled code and link
         run: |
           ninja -C build-ios -j3 pes17
-          ccache -s | tail -5
+          if [ -n "$LAUNCHER" ]; then ccache -s | tail -5; fi
 
       - name: Keep the compiled game code
         if: env.PPC_PREBUILT == ''
@@ -305,20 +385,34 @@ jobs:
             exit 0
           }
 
-          rid=$(gh api "repos/$RELEASE_REPO/releases/tags/build-cache" --jq .id 2>/dev/null || true)
-
-          if [ -z "$rid" ]; then
-            gh api -X POST "repos/$RELEASE_REPO/releases" \
-              -f tag_name=build-cache \
-              -f name="Build cache" \
-              -f body="Private compiled game code cache." >/dev/null 2>&1 || true
+          # The earlier implementation swallowed release-creation errors and
+          # then attempted to upload to a release that did not exist. The
+          # previous successful IPA build produced an 80 MB cache archive but
+          # failed here with "release not found", forcing the next run to
+          # recompile the entire PowerPC game.
+          if ! gh release view build-cache --repo "$RELEASE_REPO" >/dev/null 2>&1; then
+            echo "Creating private build-cache release in $RELEASE_REPO"
+            if ! gh release create build-cache --repo "$RELEASE_REPO" \
+                --title "Build cache" \
+                --notes "Private compiled game code cache. Do not make this release public."; then
+              echo "::warning::Could not create build-cache release; compiled game remains valid, but next build may recompile."
+              rm -f "../$name"
+              exit 0
+            fi
           fi
 
-          if GH_TOKEN="$RELEASE_TOKEN" gh release upload build-cache \
-              "../$name" --repo "$RELEASE_REPO" --clobber; then
-            echo "Compiled game code cache uploaded: $name"
+          if ! gh release upload build-cache "../$name" --repo "$RELEASE_REPO" --clobber; then
+            echo "::warning::Could not upload compiled game code cache; next build may recompile."
+            rm -f "../$name"
+            exit 0
+          fi
+
+          asset_id=$(gh api "repos/$RELEASE_REPO/releases/tags/build-cache" \
+            --jq ".assets[] | select(.name==\"$name\") | .id" 2>/dev/null || true)
+          if [ -n "$asset_id" ]; then
+            echo "Verified private compiled game code cache asset: $name (asset $asset_id)"
           else
-            echo "::warning::Could not upload compiled game code cache"
+            echo "::warning::Upload returned success but the expected cache asset was not found."
           fi
 
           rm -f "../$name"
@@ -331,25 +425,28 @@ jobs:
           rm -rf "$app/Frameworks/MoltenVK.framework"
           cp -R "$MOLTENVK_FRAMEWORK" "$app/Frameworks/"
           cp cmake/ios/icon/*.png "$app/"
+          cp runtime/ios/pes2017-launcher.jpg "$app/"
 
           xcrun actool cmake/ios/Assets.xcassets \
             --compile "$app" \
             --platform iphoneos \
-            --minimum-deployment-target 16.0 \
+            --minimum-deployment-target 16.1 \
             --target-device iphone \
             --target-device ipad \
             --app-icon AppIcon \
-            --output-partial-info-plist ../icon-partial.plist >/dev/null \
-            && echo "Icon catalog built" \
-            || echo "::warning::actool could not build icon catalog"
+            --output-partial-info-plist ../icon-partial.plist >/dev/null
+          echo "Icon catalog built"
 
           rm -rf "$app/Settings.bundle"
           cp -R cmake/ios/Settings.bundle "$app/"
 
-          plutil -lint "$app"/Settings.bundle/*.plist || true
+          plutil -lint "$app"/Settings.bundle/*.plist
 
-          codesign --force --sign - "$app/Frameworks/MoltenVK.framework" || true
-          codesign --force --sign - --entitlements cmake/ios/entitlements.plist "$app" || true
+          # Do not ship an IPA after a failed nested-code or app signature.
+          # ESign/AltStore will replace these ad-hoc signatures with the user profile.
+          codesign --force --sign - "$app/Frameworks/MoltenVK.framework"
+          codesign --force --sign - --entitlements cmake/ios/entitlements.plist "$app"
+          codesign --verify --deep --strict --verbose=2 "$app"
 
           codesign -d --entitlements - "$app" || true
           plutil -p "$app/Info.plist" | head -20 || true
@@ -359,30 +456,50 @@ jobs:
           rm -rf Payload
           mkdir Payload
           cp -R "$app" Payload/
-          zip -qry PES2017v1.3.1.ipa Payload
-          ls -lh PES2017v1.3.1.ipa
+          zip -qry PES2017.ipa Payload
+          version=$(sed -n 's/^set(PES17_IOS_VERSION "\([^"]*\)".*/\1/p' cmake/ios.cmake | head -1)
+          [ -n "$version" ] || { echo "::error::Could not read PES17_IOS_VERSION from cmake/ios.cmake"; exit 1; }
+          ipa_name="PES2017v${version}.ipa"
+          mv PES2017.ipa "$ipa_name"
+          echo "IPA_NAME=$ipa_name" >> "$GITHUB_ENV"
+          echo "IPA_VERSION=$version" >> "$GITHUB_ENV"
+          ls -lh "$ipa_name"
 
       - name: Release to the private repository
-        if: env.PRIVATE_REPO != 'true'
+        if: env.PRIVATE_REPO != 'true' && github.ref != 'refs/heads/feature/ios-launcher-ui'
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           RELEASE_REPO: ${{ secrets.RELEASE_REPO }}
         run: |
           tag="ios-build-${{ github.run_number }}"
-          gh release create "$tag" PES2017v1.3.1.ipa \
+          gh release create "$tag" "$IPA_NAME" \
             --repo "$RELEASE_REPO" \
-            --title "PES 2017 iOS build ${{ github.run_number }}" \
+            --title "PES 2017 v$IPA_VERSION" \
             --notes "Built from ${{ github.repository }}@${{ github.sha }} (run ${{ github.run_id }})."
 
-          rm -f PES2017v1.3.1.ipa
-          echo "IPA released as $tag"
+          echo "IPA released as $tag with asset $IPA_NAME; retaining local copy for workflow artifact"
+          ls -lh "$IPA_NAME"
 
       - uses: actions/upload-artifact@v4
-        if: env.PRIVATE_REPO == 'true'
         with:
-          name: PES2017-ipa
-          path: PES2017v1.3.1.ipa
-          retention-days: 7
+          name: PES2017v${{ env.IPA_VERSION }}-ipa
+          path: ${{ env.IPA_NAME }}
+          retention-days: 2
+
+
+      - name: Keep only this run's IPA artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          current_run="$GITHUB_RUN_ID"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" \
+            --jq '.artifacts[] | select(.name == "PES2017v1.3.1-ipa") | [.id, .workflow_run.id] | @tsv' \
+            | while IFS="$(printf '\t')" read -r artifact_id artifact_run; do
+                if [ "$artifact_run" != "$current_run" ]; then
+                  gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact_id"
+                  echo "Deleted old IPA artifact $artifact_id from run $artifact_run"
+                fi
+              done
 
       - name: Logs on failure
         if: failure()

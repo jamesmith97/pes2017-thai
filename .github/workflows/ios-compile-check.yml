@@ -32,6 +32,7 @@ jobs:
       CCACHE_COMPRESS: "1"
       GAME_URL: ${{ inputs.game_url || 'https://github.com/jamesmith97/pes2017-build-private/releases/download/game-files/default.xex' }}
       GITHUB_RELEASE_TOKEN: ${{ secrets.PES_GAME_RELEASE_TOKEN }}
+      GITHUB_TOKEN: ${{ github.token }}
       EXPECTED_XEX_SHA256: ${{ inputs.expected_xex_sha256 || '21919c88892d1c83300d3123a880df21e72f75e16bcbd604a4878f4060a8e84a' }}
       GOFILE_ACCOUNT_TOKEN: ${{ secrets.GOFILE_ACCOUNT_TOKEN }}
     steps:
@@ -41,7 +42,10 @@ jobs:
         run: |
           echo "Compile-only ref: $GITHUB_REF"
           echo "Commit: $GITHUB_SHA"
-          test "$GITHUB_REF" = "refs/heads/feature/ios-launcher-settings"
+          case "$GITHUB_REF" in
+            refs/heads/feature/ios-launcher-settings|refs/heads/fix/ios-download-stack-overflow|refs/heads/fix/ios-bgm-diagnostics-settings-hud|refs/heads/fix/ios-xma-all-store-hooks) ;;
+            *) echo "::error::Unsupported compile ref: $GITHUB_REF"; exit 1 ;;
+          esac
           test -f runtime/ios/app.mm
           test -f runtime/ios/download.mm
           test -f runtime/ios/download.h
@@ -86,28 +90,11 @@ jobs:
           sha=d980192e175e6ff95bcd287af77e16fcb6597974
           dir="$GITHUB_WORKSPACE/../ffmpeg_xma"
           rm -rf "$dir" && mkdir -p "$dir"
-          curl -fsSL --retry 3 -o ../ffmpeg_xma.tar.gz "https://github.com/has207/FFmpeg/archive/$sha.tar.gz"
+          curl --fail --show-error --location --silent --retry 8 --retry-all-errors --retry-delay 5 --connect-timeout 30 --max-time 600 -o ../ffmpeg_xma.tar.gz "https://codeload.github.com/has207/FFmpeg/tar.gz/$sha"
           echo "9237b42a9d27579127ffdba6e952b8a9c0826495d0bcdbfa19e4a71e39fe8974  ../ffmpeg_xma.tar.gz" | shasum -a 256 -c -
           tar -xzf ../ffmpeg_xma.tar.gz -C "$dir" --strip-components=1
           test -f "$dir/libavcodec/avcodec.c"
           echo "FETCHCONTENT_SOURCE_DIR_FFMPEG_XMA=$dir" >> "$GITHUB_ENV"
-
-      - name: Build Live Activity framework required by iOS CMake
-        run: |
-          cd runtime/ios/liveactivity
-          xcodegen generate --spec project.yml
-          cd "$GITHUB_WORKSPACE"
-          xcodebuild -project runtime/ios/liveactivity/PESLiveActivity.xcodeproj \
-            -scheme PESDownloadActivity \
-            -configuration Release \
-            -sdk iphoneos \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath "$GITHUB_WORKSPACE/build-liveactivity" \
-            CODE_SIGNING_ALLOWED=NO build
-          products="$GITHUB_WORKSPACE/build-liveactivity/Build/Products/Release-iphoneos"
-          test -d "$products/PESLiveActivity.framework"
-          test -f "$products/PESLiveActivity.framework/Headers/PESLiveActivity-Swift.h"
-          echo "PES_LIVE_ACTIVITY_FRAMEWORK_DIR=$products" >> "$GITHUB_ENV"
 
       - name: Recompile PowerPC game code
         run: |
@@ -127,7 +114,6 @@ jobs:
             -DCMAKE_OBJCXX_COMPILER_LAUNCHER=ccache \
             -DPES17_DIAGNOSTICS=OFF \
             -DPES17_VULKAN_INCLUDE="$MOLTENVK_INCLUDE" \
-            -DPES_LIVE_ACTIVITY_FRAMEWORK_DIR="$PES_LIVE_ACTIVITY_FRAMEWORK_DIR" \
             -DFETCHCONTENT_SOURCE_DIR_FFMPEG_XMA="$FETCHCONTENT_SOURCE_DIR_FFMPEG_XMA"
 
       - name: Compile runtime objects

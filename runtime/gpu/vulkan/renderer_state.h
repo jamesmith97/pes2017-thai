@@ -758,7 +758,7 @@ namespace vk::renderer::detail
     uint64_t CompletedSerial();
     void NoteCompleted();
     // Destroying an image the GPU may still use.
-    void RetireBeforeDestroy();
+    bool RetireBeforeDestroy();
     // Moves the scene scale to where the dynamic controller has it, rebuilding the
     // full-frame surfaces at the new size. At a frame boundary, after a frame that
     // drew the world; a no-op when it has not moved.

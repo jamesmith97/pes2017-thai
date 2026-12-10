@@ -119,7 +119,7 @@ need to extract anything on a PC first.
    - Or download it on the phone and move it there in Files.
 2. Open the app. It finds the ISO, checks it is the right version and installs the game (about 6.5 GB) into
    `game/`. A progress message shows on screen; this takes a few minutes.
-3. The game starts when the install is finished.
+3. When installation finishes, the Launcher shows **Game ready**. Tap **เริ่มเกม / PLAY GAME** to start.
 4. Once it works, you can **delete the `.iso`** in Files to get the space back. The app keeps the ISO
    otherwise, so a reinstall can use it again.
 
@@ -187,8 +187,16 @@ Two layouts, switched with the **PAD / GEST** button at the top:
 
 ## Settings
 
-Everything is in the iPhone's **Settings app → PES 2017**. Settings are read when the game starts:
-**close the app fully** (swipe it away) and reopen it after changing anything.
+**Display, graphics and performance** can be changed directly from **Launcher → Settings** before you start a match. The choices are saved and applied to the game Runtime before its first frame. This includes resolution (Performance / Native 720p / Sharp with FSR), widescreen, anti-aliasing, dynamic resolution, crowd, texture filtering, FSR sharpness, colour, brightness, ball size, compressed textures, and FPS limit.
+
+For phones that struggle to keep a steady frame rate, choose **Settings → Performance → Graphics quality preset**:
+- **Low:** 960×540 performance resolution, anti-aliasing off, dynamic resolution on, crowd off, 4× texture filtering and 30 FPS.
+- **Medium:** native 720p, anti-aliasing off, dynamic resolution on, crowd on, 8× texture filtering and 30 FPS.
+- **High:** 720p with FSR, 2× anti-aliasing, dynamic resolution off, crowd on, 16× texture filtering and 60 FPS.
+
+Choosing any individual graphics/performance option changes the preset to **Custom**. Compressed textures remain enabled in all three presets to reduce memory use. These are launch-time profiles; they are not a guarantee of a particular FPS on every iPhone.
+
+The more detailed **touch-control** options (button mapping, swipe actions, gesture timing, joystick and button layout) remain in the iPhone's **Settings app → PES 2017**. Changes made there are read when the app starts, so close the app fully (swipe it away) and reopen it after changing those options.
 
 ### Picture
 
@@ -205,7 +213,7 @@ Everything is in the iPhone's **Settings app → PES 2017**. Settings are read w
 | **Ball size** | Normal, Large, Larger, Huge: easier to follow on a phone screen | Normal |
 | **Widescreen** | Fills the whole iPhone screen instead of 16:9 | On |
 | **Compressed textures** | Converts textures to a format the iPhone's GPU reads natively and keeps them (up to 512 MB) for faster loading and less memory. Turn off if a texture ever looks wrong. | On |
-| **Frame rate** | 60 fps · 30 fps · 30 fps + frame generation (shows 60 while the phone does about half the work: cooler, better battery, slightly softer motion) | 60 |
+| **Frame rate** | 60 fps · 30 fps (least heat and battery) · 30 fps + frame generation (shows 60 while the phone does about half the work: cooler, better battery, slightly softer motion) | 60 |
 | **Show frame rate** | An fps counter in the top-left corner | Off |
 
 ### Touch controls

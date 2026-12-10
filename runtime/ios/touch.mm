@@ -7,10 +7,9 @@
 // The look follows the pziOS touch patch: dark round buttons with a white rim,
 // red while held, and radial buttons whose options open as pills around them.
 //
-// Two layouts, switched live with PAD or by default in the Settings app
-// (Settings > PES 2017 > Full pad):
+// The classic Xbox full-pad layout is the default; no gesture-layout toggle is shown.
 //
-// GESTURES (the default), for two thumbs, laid out like FIFA Mobile's:
+// Optional gesture layout, for two thumbs, laid out like FIFA Mobile's:
 //   left half       a floating stick; pushed past its rim it also holds RB
 //                   (sprint)
 //   PASS, THROUGH,  radial buttons. Press and hold for power; a swipe up,
@@ -45,6 +44,13 @@
 // EDIT: drag a button to move it, pinch with a second finger to resize the
 // one last touched; RESET puts them all back. Kept in NSUserDefaults
 // ("touch_layout": label -> x, y as fractions of the screen, and a size).
+//
+// LAYOUTS 1 2 3: three small buttons switch between three saved layouts,
+// each with its own placements and its own pad mode (full pad or gestures).
+// Layout 1 is "touch_layout", so what players had before stays as layout 1;
+// 2 and 3 are "touch_layout_2" and "_3", and start as a copy of the layout
+// in use when first picked. The three buttons stay where the player put them
+// in every layout.
 //
 // Every gesture is decided within the gesture window (Settings, 50 ms by
 // default) or as soon as the thumb moves the swipe distance (Settings: a
@@ -83,11 +89,26 @@ namespace
 
     double Now() { return CACurrentMediaTime(); }
 
-    // PES 2017 black-and-red glass controls: keep the pitch visible beneath them.
-    CGColorRef Idle(CGFloat opacity = 1.0) { return [UIColor colorWithRed:0.015 green:0.012 blue:0.018 alpha:0.18 * opacity].CGColor; }
-    CGColorRef Held(CGFloat opacity = 1.0) { return [UIColor colorWithRed:0.92 green:0.025 blue:0.075 alpha:0.62 * opacity].CGColor; }
-    CGColorRef Rim() { return [UIColor colorWithRed:1.0 green:0.16 blue:0.20 alpha:0.72].CGColor; }
-    CGColorRef Picked() { return [UIColor colorWithRed:1.0 green:0.32 blue:0.35 alpha:0.96].CGColor; }
+    // The pziOS look.
+    CGColorRef Idle() { return [UIColor colorWithWhite:0.1 alpha:0.45].CGColor; }
+    CGColorRef Held() { return [UIColor colorWithRed:0.9 green:0.3 blue:0.2 alpha:0.75].CGColor; }
+    CGColorRef Rim() { return [UIColor colorWithWhite:1.0 alpha:0.6].CGColor; }
+    CGColorRef Picked() { return [UIColor colorWithRed:1.0 green:0.85 blue:0.3 alpha:1.0].CGColor; }
+
+    // Distinct Xbox face-button colours, matching the requested controller look.
+    CGColorRef ControlRim(const char* label)
+    {
+        if (!label) return Rim();
+        if (std::strcmp(label, "A") == 0) return [UIColor colorWithRed:0.28 green:0.88 blue:0.55 alpha:0.95].CGColor;
+        if (std::strcmp(label, "B") == 0) return [UIColor colorWithRed:0.95 green:0.38 blue:0.38 alpha:0.95].CGColor;
+        if (std::strcmp(label, "X") == 0) return [UIColor colorWithRed:0.35 green:0.65 blue:1.0 alpha:0.95].CGColor;
+        if (std::strcmp(label, "Y") == 0) return [UIColor colorWithRed:1.0 green:0.82 blue:0.28 alpha:0.95].CGColor;
+        if (std::strcmp(label, "LB") == 0 || std::strcmp(label, "LT") == 0)
+            return [UIColor colorWithRed:0.35 green:0.78 blue:1.0 alpha:0.9].CGColor;
+        if (std::strcmp(label, "RB") == 0 || std::strcmp(label, "RT") == 0)
+            return [UIColor colorWithRed:0.3 green:0.85 blue:0.58 alpha:0.9].CGColor;
+        return Rim();
+    }
 
     struct Press
     {
@@ -336,7 +357,11 @@ namespace
         double modifiersFrom = 0, faceFrom = 0;
     };
 
-    enum class Action { Press, Tactics, FullPad, Edit, Reset, SetPiece, Finder, Situation, Side, Sequence, Grow, Shrink, StickHome, SkillArea };
+    enum class Action { Press, Tactics, FullPad, Edit, Reset, SetPiece, Finder, Situation, Side, Sequence, Grow, Shrink, StickHome, SkillArea, Slot };
+
+    // The layout switch buttons, and where each layout is kept.
+    const char* const kSlotLabels[] = { "1", "2", "3" };
+    NSString* SlotKey(int slot) { return slot <= 1 ? @"touch_layout" : [NSString stringWithFormat:@"touch_layout_%d", slot]; }
 
     // Everything else: plain buttons.
     struct Control
@@ -357,6 +382,10 @@ namespace
         unsigned attackIn = 0, defendIn = 0;
         int row = 0;
         Press then;             // Sequence: pressed after `press` (d-pad ◀, then a direction)
+        // The full pad's A B X Y: what the button does, in the player's
+        // language, under its letter, and its defending action smaller below.
+        CATextLayer* word = nil;
+        CATextLayer* defWord = nil;
     };
 
     // Where the player moved a control, and how big he made it.
@@ -377,47 +406,6 @@ namespace
         static UIFont* const thai = [UIFont fontWithName:@"Thonburi-Bold" size:14] ?: latin;
         t.string = words;
         t.font = (__bridge CFTypeRef)(ios::l10n::HasThai(words) ? thai : latin);
-    }
-
-    // Full-pad captions keep the Xbox glyph visible and add a compact Thai action.
-    // The displayed action follows the configured Type 1 / Type 2 / Custom mapping;
-    // the Control label itself remains unchanged for hit-testing and saved layouts.
-    NSString* ControlCaption(const char* label)
-    {
-        // Keep the original labels for non-Thai system languages.
-        if (!ios::l10n::Thai()) return ios::l10n::Tr(label);
-        const std::string key(label ? label : "");
-        const struct FaceCaption { uint16_t button; const char* thai; } faces[] = {
-            { g_roles.pass, "ส่ง" }, { g_roles.shoot, "ยิง" },
-            { g_roles.lob, "โด่ง" }, { g_roles.through, "ทะลุ" }
-        };
-        if (key == "A" || key == "B" || key == "X" || key == "Y")
-        {
-            const uint16_t button = key == "A" ? bits::kA : key == "B" ? bits::kB : key == "X" ? bits::kX : bits::kY;
-            for (const auto& face : faces)
-                if (face.button == button)
-                    return [NSString stringWithFormat:@"%s · %s", label, face.thai];
-        }
-        Press physical;
-        if (key == "LB") physical.buttons = bits::kLeftShoulder;
-        else if (key == "RB") physical.buttons = bits::kRightShoulder;
-        else if (key == "LT") physical.lt = true;
-        else if (key == "RT") physical.rt = true;
-        else return ios::l10n::Tr(label);
-        auto same = [](const Press& a, const Press& b) {
-            return a.buttons == b.buttons && a.lt == b.lt && a.rt == b.rt;
-        };
-        if (same(physical, g_roles.sprint)) return [NSString stringWithFormat:@"%s · วิ่ง", label];
-        if (same(physical, g_roles.special)) return [NSString stringWithFormat:@"%s · พิเศษ", label];
-        if (same(physical, g_roles.modifier)) return [NSString stringWithFormat:@"%s · เสริม", label];
-        if (same(physical, g_roles.manual)) return [NSString stringWithFormat:@"%s · แมนนวล", label];
-        return ios::l10n::Tr(label);
-    }
-
-    const char* FaceGlyph(uint16_t button)
-    {
-        return button == bits::kA ? "A" : button == bits::kB ? "B" :
-               button == bits::kX ? "X" : button == bits::kY ? "Y" : nullptr;
     }
 
     // `string` is English; it is shown in Thai when the phone is set to Thai.
@@ -468,6 +456,12 @@ namespace
 @class PESTouchControls;
 static __weak PESTouchControls* g_controls;   // for +tapStart
 
+@interface PESTouchControls ()
+- (void)releaseAll;
+- (void)showLayout;
+- (void)drawState;
+@end
+
 @implementation PESTouchControls
 {
     std::vector<Control> _controls;
@@ -515,6 +509,7 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
 
     // Editing.
     bool _editing;
+    int _slot;                  // the layout in use, 1 to 3
     std::map<std::string, Placement> _placed;
     std::string _selected;
     UITouch* _dragTouch;
@@ -532,7 +527,7 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
     self.opaque = NO;
 
     NSUserDefaults* d = NSUserDefaults.standardUserDefaults;
-    _fullPad = [d boolForKey:@"full_pad"];
+    _fullPad = [d objectForKey:@"full_pad"] ? [d boolForKey:@"full_pad"] : YES;
     _manual = [d boolForKey:@"manual_pass"];
     _haptics = [d objectForKey:@"haptics"] ? [d boolForKey:@"haptics"] : YES;
     const NSInteger ms = [d objectForKey:@"gesture_ms"] ? [[d stringForKey:@"gesture_ms"] integerValue] : 500;
@@ -557,7 +552,7 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
     _autoLabels = [d objectForKey:@"auto_labels"] ? [d boolForKey:@"auto_labels"] : YES;
     _home = ![[d stringForKey:@"my_team"] isEqualToString:@"away"];
     _possession = -1;
-    _opacity = [d objectForKey:@"opacity"] ? std::clamp<CGFloat>([[d stringForKey:@"opacity"] doubleValue], 0.2, 1.0) : 0.6;
+    _opacity = [d objectForKey:@"opacity"] ? std::clamp<CGFloat>([[d stringForKey:@"opacity"] doubleValue], 0.2, 1.0) : 0.8;
     for (int k = 0; k < 3; k++)
         for (int i = 0; i < 4; i++)
         {
@@ -573,6 +568,7 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
         [_bump prepare];
         [_thump prepare];
     }
+    _slot = int(std::clamp<NSInteger>([d integerForKey:@"touch_slot"], 1, 3));
     [self loadPlacements];
 
     // The skill area under everything else.
@@ -607,6 +603,13 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
     add("B", button(bits::kB), Action::Press, false, true, false, false);
     add("X", button(bits::kX), Action::Press, false, true, false, false);
     add("Y", button(bits::kY), Action::Press, false, true, false, false);
+    for (Control& c : _controls)
+        if (c.inFullPad && !c.inGestures && c.action == Action::Press && !c.dpad)
+        {
+            c.word = Text(self.layer, "", 1.0);
+            c.defWord = Text(self.layer, "", 0.0);
+            c.defWord.foregroundColor = [UIColor colorWithRed:0.55 green:0.8 blue:1.0 alpha:0.9].CGColor;
+        }
     // The shoulders also show for set pieces (changing the taker, the wall).
     add("LB", button(kLB), Action::Press, false, true, false, false, true);
     add("LT", lt, Action::Press, false, true, false, false, true);
@@ -619,9 +622,9 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
     // Both.
     add("BACK", button(bits::kBack), Action::Press, true, true, false, false);
     add("START", button(bits::kStart), Action::Press, true, true, false, false);
-    add("PAD", Press{}, Action::FullPad, true, true, false, false);
     add("EDIT", Press{}, Action::Edit, true, true, false, false);
     add("RESET", Press{}, Action::Reset, true, true, false, true);
+    for (int i = 0; i < 3; i++) add(kSlotLabels[i], Press{}, Action::Slot, true, true, false, false, false, i + 1);
     // EDIT's size buttons, for the selected control (pinching works too), and
     // the stick's own spot: where a fixed stick sits, and how big it is.
     add("SIZE −", Press{}, Action::Shrink, true, true, false, true);
@@ -672,7 +675,7 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
             p.box.hidden = YES;
             [self.layer addSublayer:p.box];
             p.arc = [CAShapeLayer layer];
-            p.arc.fillColor = [UIColor colorWithRed:0.018 green:0.012 blue:0.018 alpha:0.30].CGColor;
+            p.arc.fillColor = [UIColor colorWithWhite:0.08 alpha:0.82].CGColor;
             p.arc.strokeColor = Rim();
             p.arc.lineWidth = 1.5;
             [p.box addSublayer:p.arc];
@@ -689,16 +692,16 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
     _finderText.backgroundColor = [UIColor colorWithWhite:0.1 alpha:0.7].CGColor;
     _finderText.cornerRadius = 6;
     _finderText.hidden = !_finder;
-    // Keep text and outlines fully legible; opacity is applied to fills only.
+    self.alpha = _opacity;
     g_controls = self;
 
     _stickBase = [CAShapeLayer layer];
-    _stickBase.fillColor = [UIColor colorWithRed:0.015 green:0.012 blue:0.018 alpha:0.16 * _opacity].CGColor;
+    _stickBase.fillColor = [UIColor colorWithWhite:0.1 alpha:0.3].CGColor;
     _stickBase.strokeColor = Rim();
     _stickBase.lineWidth = 2;
     _stickBase.hidden = YES;
     _stickKnob = [CAShapeLayer layer];
-    _stickKnob.fillColor = [UIColor colorWithWhite:1.0 alpha:0.34].CGColor;
+    _stickKnob.fillColor = [UIColor colorWithWhite:1.0 alpha:0.55].CGColor;
     _stickKnob.hidden = YES;
     [self.layer addSublayer:_stickBase];
     [self.layer addSublayer:_stickKnob];
@@ -713,6 +716,35 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
     [_tick addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
     [self showLayout];
     return self;
+}
+
+// Apply the control settings changed in the launcher's own Settings page.
+- (void)reloadSettings
+{
+    NSUserDefaults* d = NSUserDefaults.standardUserDefaults;
+    [self releaseAll];
+
+    _fullPad = [d objectForKey:@"full_pad"] ? [d boolForKey:@"full_pad"] : YES;
+    _tactics = false;
+    _manual = [d boolForKey:@"manual_pass"];
+    const BOOL haptics = [d objectForKey:@"haptics"] ? [d boolForKey:@"haptics"] : YES;
+    if (haptics != _haptics) {
+        if (haptics) {
+            _bump = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+            _thump = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleHeavy];
+            [_bump prepare];
+            [_thump prepare];
+        } else {
+            _bump = nil;
+            _thump = nil;
+        }
+        _haptics = haptics;
+    }
+
+    LoadRoles(d);
+    [self layOut];
+    [self showLayout];
+    [self drawState];
 }
 
 // ---- what the buttons do -------------------------------------------------------------
@@ -777,11 +809,7 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
         }
         const bool defending = who == 0;
         const bool hasDefence = g.defence[0] != 0;
-        NSString* action = ios::l10n::Tr(defending && hasDefence ? g.defence : g.name);
-        const char* glyph = FaceGlyph(g.face);
-        Put(main, glyph ? [NSString stringWithFormat:@"%s · %@", glyph, action] : action);
-        if (glyph) FitText(main, CGPointMake(CGRectGetMidX(main.frame), CGRectGetMidY(main.frame)),
-                           CGRectGetWidth(main.frame), main.fontSize);
+        Put(main, ios::l10n::Tr(defending && hasDefence ? g.defence : g.name));
         main.opacity = defending && !hasDefence ? 0.4f : 1.0f;
         Put(second, ios::l10n::Tr(who < 0 ? g.defence : ""));
         main.foregroundColor = (defending && hasDefence ? [UIColor colorWithRed:0.55 green:0.8 blue:1.0 alpha:full]
@@ -797,9 +825,7 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
             Pill& p = r->pills[i];
             const bool defending = !dead && who == 0;
             const bool hasDefence = g.defence[0] != 0;
-            NSString* action = ios::l10n::Tr(Short(defending && hasDefence ? g.defence : g.name));
-            const char* glyph = FaceGlyph(g.face);
-            Put(p.attack, glyph ? [NSString stringWithFormat:@"%s · %@", glyph, action] : action);
+            Put(p.attack, ios::l10n::Tr(Short(defending && hasDefence ? g.defence : g.name)));
             p.attack.opacity = defending && !hasDefence ? 0.4f : 1.0f;
             p.attack.foregroundColor = (defending && hasDefence ? [UIColor colorWithRed:0.55 green:0.8 blue:1.0 alpha:1.0]
                                                                 : [UIColor colorWithWhite:1.0 alpha:1.0]).CGColor;
@@ -838,7 +864,7 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
 - (void)loadPlacements
 {
     _placed.clear();
-    NSDictionary* saved = [NSUserDefaults.standardUserDefaults dictionaryForKey:@"touch_layout"];
+    NSDictionary* saved = [NSUserDefaults.standardUserDefaults dictionaryForKey:SlotKey(_slot)];
     for (NSString* key in saved)
     {
         NSArray* v = saved[key];
@@ -857,7 +883,37 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
     NSMutableDictionary* out = [NSMutableDictionary dictionary];
     for (const auto& [key, p] : _placed)
         out[[NSString stringWithUTF8String:key.c_str()]] = @[ @(p.x), @(p.y), @(p.size), @(p.hidden ? 1 : 0) ];
-    [NSUserDefaults.standardUserDefaults setObject:out forKey:@"touch_layout"];
+    out[@"_pad"] = @(_fullPad);   // not an array, so loadPlacements passes over it
+    [NSUserDefaults.standardUserDefaults setObject:out forKey:SlotKey(_slot)];
+}
+
+// Switch to layout 1, 2 or 3: its placements and its pad mode. One never
+// used starts as a copy of the one in use. The switch buttons keep their
+// places.
+- (void)useSlot:(int)slot
+{
+    if (slot == _slot || slot < 1 || slot > 3) return;
+    NSUserDefaults* d = NSUserDefaults.standardUserDefaults;
+    [self releaseAll];
+    [self savePlacements];
+    std::map<std::string, Placement> keep;
+    for (const char* k : kSlotLabels)
+        if (auto it = _placed.find(k); it != _placed.end()) keep[k] = it->second;
+    NSDictionary* there = [d dictionaryForKey:SlotKey(slot)];
+    _slot = slot;
+    [d setInteger:slot forKey:@"touch_slot"];
+    if (there)
+    {
+        [self loadPlacements];
+        NSNumber* pad = there[@"_pad"];
+        if ([pad isKindOfClass:NSNumber.class]) _fullPad = pad.boolValue;
+    }
+    for (const auto& [k, p] : keep) _placed[k] = p;
+    [d setBool:_fullPad forKey:@"full_pad"];
+    [self savePlacements];
+    _tactics = false;
+    _selected.clear();
+    [self layOut];
 }
 
 - (Control*)control:(const char*)label
@@ -969,6 +1025,9 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
     place("RESET", w * 0.5 - smallR * 9.0, top, smallR);
     place("SIZE −", w * 0.5 - smallR * 2.6, top + smallR * 2.8, smallR);
     place("SIZE +", w * 0.5 + smallR * 2.6, top + smallR * 2.8, smallR);
+    // The layout switch, a row of three small buttons under the top row,
+    // clear of SIZE − and SIZE + while editing.
+    for (int i = 0; i < 3; i++) place(kSlotLabels[i], w * 0.5 - smallR * (9.0 - 2.0 * i), top + smallR * 2.8, smallR * 0.75);
     // The stick's spot: low on the left, clear of the corner.
     place("STICK", safe.left + std::max<CGFloat>(_stickRadius * 1.6, w * 0.16), h - safe.bottom - _stickRadius * 1.5, _stickRadius);
     // SET beside the PASS button, over the gap towards the stick; the side
@@ -1062,11 +1121,38 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
     {
         const CGRect circle = CGRectMake(c.centre.x - c.radius, c.centre.y - c.radius, c.radius * 2, c.radius * 2);
         c.shape.path = [UIBezierPath bezierPathWithOvalInRect:circle].CGPath;
+        if (c.word) c.shape.shadowPath = c.shape.path;   // a glow without measuring the layer each frame
         const size_t length = std::strlen(c.label);
         const CGFloat size = length > 4 ? c.radius * 0.36 : length > 2 ? c.radius * 0.5 : c.radius * 0.75;
-        Put(c.text, ControlCaption(c.label));
-        if (ios::l10n::HasThai((NSString*)c.text.string)) FitText(c.text, c.centre, c.radius * 2.4, size);
-        else PlaceText(c.text, c.centre, c.radius * 2.4, size);
+        if (!c.word)
+        {
+            PlaceText(c.text, c.centre, c.radius * 2.4, size);
+            continue;
+        }
+        // A B X Y: the letter small on top, the action in the middle, the
+        // defending action below, following the game's Button Configuration.
+        const uint16_t bit = c.press.buttons;
+        auto same = [&](const Press& role) { return role.buttons == c.press.buttons && role.lt == c.press.lt && role.rt == c.press.rt; };
+        Gesture g = std::strlen(c.label) != 1 ? Gesture{} : Make(bit == g_roles.pass ? Act::Pass : bit == g_roles.shoot ? Act::Shot
+                             : bit == g_roles.lob ? Act::Lofted : bit == g_roles.through ? Act::Through : Act::None, false);
+        if (std::strlen(c.label) != 1)
+        {
+            // The shoulders: sprint, special, modifier (which changes the
+            // player when defending) and manual, wherever the type puts them.
+            g.exists = true;
+            g.defence = "";
+            if (same(g_roles.sprint)) g.name = "SPRINT";
+            else if (same(g_roles.special)) g.name = "SPECIAL";
+            else if (same(g_roles.modifier)) { g.name = "MODIFIER"; g.defence = "CHANGE PLAYER"; }
+            else if (same(g_roles.manual)) g.name = "MANUAL";
+            else g.exists = false;
+        }
+        Put(c.word, g.exists ? ios::l10n::Tr(g.name) : @"");
+        Put(c.defWord, g.exists ? ios::l10n::Tr(g.defence) : @"");
+        PlaceText(c.text, CGPointMake(c.centre.x, c.centre.y - c.radius * 0.5), c.radius * 2, c.radius * 0.34);
+        c.text.foregroundColor = ControlRim(c.label);   // the letter in its Xbox colour
+        FitText(c.word, CGPointMake(c.centre.x, c.centre.y + c.radius * 0.02), c.radius * 1.75, c.radius * 0.4);
+        FitText(c.defWord, CGPointMake(c.centre.x, c.centre.y + c.radius * 0.5), c.radius * 1.6, c.radius * 0.22);
     }
     for (Radial* r : { &_shoot, &_through, &_pass })
     {
@@ -1115,10 +1201,12 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
     {
         const bool on = [self visible:c];
         c.shape.hidden = c.text.hidden = !on;
+        if (c.word) c.word.hidden = c.defWord.hidden = !on;
         if (!on) c.owner = nil;
         // In EDIT, what the player hid shows faintly, to be shown again.
         const float faint = _editing && [self hiddenByPlayer:c.label] ? 0.35f : 1.0f;
         c.shape.opacity = c.text.opacity = faint;
+        if (c.word) c.word.opacity = c.defWord.opacity = faint;
     }
     if (Control* c = [self control:"PAD"]) Put(c->text, ios::l10n::Tr(_fullPad ? "GEST" : "PAD"));
     if (Control* c = [self control:"EDIT"]) Put(c->text, ios::l10n::Tr(_editing ? "DONE" : "EDIT"));
@@ -1132,6 +1220,7 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
         if (off) [self dropRadial:*r];
     }
     _finderText.hidden = !_finder;
+    self.alpha = _editing ? 1.0 : _opacity;
     // Hidden in EDIT with a double tap on its handle: no skill area at all.
     const bool skillOff = _placed.count("SKILLS") && _placed["SKILLS"].hidden;
     _skillOutline.hidden = _skillText.hidden = _fullPad || (skillOff && !_editing);
@@ -1338,18 +1427,36 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
     const bool dead = [self deadLayout];
     for (Control& c : _controls)
     {
-        const bool active = c.action == Action::Situation && c.code == int(_sit);
-        c.shape.fillColor = c.owner ? Held(_opacity)
-                          : active ? [UIColor colorWithRed:0.95 green:0.7 blue:0.15 alpha:0.8 * _opacity].CGColor
-                          : (c.attackIn || c.defendIn) ? [UIColor colorWithRed:0.35 green:0.28 blue:0.05 alpha:0.6 * _opacity].CGColor
-                          : Idle(_opacity);
+        const bool active = (c.action == Action::Situation && c.code == int(_sit)) || (c.action == Action::Slot && c.code == _slot);
+        c.shape.fillColor = c.owner ? Held()
+                          : active ? [UIColor colorWithRed:0.95 green:0.7 blue:0.15 alpha:0.8].CGColor
+                          : (c.attackIn || c.defendIn) ? [UIColor colorWithRed:0.35 green:0.28 blue:0.05 alpha:0.6].CGColor
+                          : Idle();
         const bool picked = _editing && _selected == c.label;
-        c.shape.strokeColor = picked ? Picked() : Rim();
+        c.shape.strokeColor = picked ? Picked() : ControlRim(c.label);
         c.shape.lineWidth = picked ? 3 : 2;
+        if (c.word && !picked)
+        {
+            // The full pad's buttons look lit: a dark fill tinted with the
+            // button's colour and a soft glow round the rim, both brighter
+            // while held.
+            CGFloat red = 1, green = 1, blue = 1, alpha = 1;
+            [[UIColor colorWithCGColor:ControlRim(c.label)] getRed:&red green:&green blue:&blue alpha:&alpha];
+            const bool held = c.owner != nil;
+            c.shape.fillColor = held ? [UIColor colorWithRed:red green:green blue:blue alpha:0.55].CGColor
+                                     : [UIColor colorWithRed:red * 0.16 green:green * 0.16 blue:blue * 0.16 alpha:0.6].CGColor;
+            c.shape.lineWidth = held ? 3 : 2.5;
+            c.shape.shadowColor = ControlRim(c.label);
+            c.shape.shadowOffset = CGSizeZero;
+            c.shape.shadowOpacity = held ? 0.95f : 0.5f;
+            c.shape.shadowRadius = held ? 10 : 5;
+        }
+        else if (c.word)
+            c.shape.shadowOpacity = 0;
     }
     for (Radial* r : { &_shoot, &_through, &_pass })
     {
-        r->shape.fillColor = r->owner ? Held(_opacity) : Idle(_opacity);
+        r->shape.fillColor = r->owner ? Held() : Idle();
         const bool picked = _editing && _selected == r->label;
         r->shape.strokeColor = picked ? Picked() : Rim();
         r->shape.lineWidth = picked ? 3 : 2;
@@ -1361,14 +1468,14 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
             // Held: the ring in full. Otherwise, with Always show swipe rings,
             // a faint one, so the options can be read before pressing.
             p.box.hidden = (!open && !(_ringAlways && !_editing)) || !p.used || dead || _fullPad;
-            p.box.opacity = 1.0f;   // labels and rims stay legible at every fill-opacity setting
+            p.box.opacity = 1.0f;   // as solid as the buttons (Button opacity covers both)
             const bool hot = r->decided && r->sector == Sector(i);
             // Resting: the buttons' own fill; held: darker, so the ring reads
             // over the pitch; chosen: red.
-            p.arc.fillColor = hot ? [UIColor colorWithRed:0.92 green:0.025 blue:0.075 alpha:0.68 * _opacity].CGColor
-                            : open ? [UIColor colorWithRed:0.018 green:0.012 blue:0.018 alpha:0.38 * _opacity].CGColor
-                                   : Idle(_opacity);
-            p.arc.strokeColor = hot ? [UIColor colorWithRed:1.0 green:0.30 blue:0.34 alpha:0.95].CGColor : Rim();
+            p.arc.fillColor = hot ? [UIColor colorWithRed:0.9 green:0.3 blue:0.2 alpha:0.92].CGColor
+                            : open ? [UIColor colorWithWhite:0.08 alpha:0.82].CGColor
+                                   : Idle();
+            p.arc.strokeColor = hot ? [UIColor colorWithWhite:1.0 alpha:0.95].CGColor : Rim();
         }
         // A still press has no pill of its own: the button turns red.
     }
@@ -1387,7 +1494,7 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
         if (length > r) { dx *= r / length; dy *= r / length; }
         const CGFloat k = r * 0.42;
         _stickKnob.path = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(_stickOrigin.x + dx - k, _stickOrigin.y + dy - k, k * 2, k * 2)].CGPath;
-        _stickKnob.fillColor = sprint ? Held(_opacity) : [UIColor colorWithWhite:1.0 alpha:0.34].CGColor;
+        _stickKnob.fillColor = sprint ? Held() : [UIColor colorWithWhite:1.0 alpha:0.55].CGColor;
     }
     // The skill swipe: a line from where it began, blue with LB held.
     _skillTrail.hidden = (_skillTouch == nil);
@@ -1564,6 +1671,12 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
                 return;
             case Action::Reset: case Action::Grow: case Action::Shrink: case Action::StickHome: case Action::SkillArea: break;
             case Action::SetPiece: break;
+            case Action::Slot:
+                if (_bump) [_bump impactOccurred];
+                [self useSlot:c->code];
+                [self showLayout];
+                [self drawState];
+                return;
             case Action::Situation:
                 [self setSit:c->code == int(_sit) ? Sit::Play : Sit(c->code)];
                 break;

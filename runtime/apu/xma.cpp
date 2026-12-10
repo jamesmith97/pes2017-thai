@@ -19,12 +19,15 @@ extern "C" {
 #include <libavutil/channel_layout.h>
 #include <libavutil/error.h>
 #include <libavutil/log.h>
+#include <libavutil/samplefmt.h>
 }
 
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstdlib>
+#include <cstdio>
 #include <cstring>
 #include <mutex>
 
@@ -233,16 +236,26 @@ namespace
         bool     empty() const { return read_ == write_; }
         uint32_t read_offset() const { return read_; }
         uint32_t write_offset() const { return write_; }
-        void set_read_offset(uint32_t o)  { read_ = o % capacity_; }
-        void set_write_offset(uint32_t o) { write_ = o % capacity_; }
+        void set_read_offset(uint32_t o)
+        {
+            read_ = capacity_ ? o % capacity_ : 0;
+        }
+        void set_write_offset(uint32_t o)
+        {
+            write_ = capacity_ ? o % capacity_ : 0;
+        }
         uint32_t write_count() const
         {
+            if (!capacity_) return 0;
             if (read_ == write_) return capacity_;
             if (write_ < read_) return read_ - write_;
             return (capacity_ - write_) + read_;
         }
         uint32_t Write(const uint8_t* src, uint32_t count)
         {
+            // A zero-capacity ring, an unmapped guest pointer, or a corrupt
+            // write cursor must never reach memcpy below.
+            if (!buffer_ || !src || !capacity_ || write_ >= capacity_) return 0;
             count = std::min(count, capacity_);
             if (!count) return 0;
             if (write_ + count < capacity_)
@@ -296,7 +309,12 @@ namespace
         std::mutex lock;
         std::atomic<bool> allocated{ false };
         uint32_t framesDecoded = 0;
+        uint64_t decodedNonZeroSamples = 0;
+        uint32_t decodedPeak = 0;
+        uint64_t ringNonZeroSamples = 0;
+        uint32_t ringPeak = 0;
         uint32_t kicks = 0;
+        std::chrono::steady_clock::time_point lastPcmReport_{};
 
         bool Setup(uint32_t contextId, uint32_t guestAddress)
         {
@@ -332,6 +350,16 @@ namespace
             if (av_) avcodec_flush_buffers(av_);
         }
 
+        // Reset decoder-private cursors after the guest context has been
+        // reinitialised. Caller holds lock.
+        void ResetDecodeState()
+        {
+            remainingSubframes_ = 0;
+            loopFrameOutputLimit_ = 0;
+            loopStartSkipPending_ = false;
+            if (av_) avcodec_flush_buffers(av_);
+        }
+
         // Runs the context until its input is spent or its output ring is full.
         bool Work()
         {
@@ -342,14 +370,49 @@ namespace
             uint8_t* contextPtr = GuestPtr<uint8_t>(guestPtr);
             ContextData data; data.Load(contextPtr);
             const ContextData initial = data;
-            XMATRACE("context %u kicked: in0 %08X x%u%s in1 %08X x%u%s out %08X x%u blocks%s, offset %u",
-                     id, data.input_buffer_0_ptr, data.input_buffer_0_packet_count,
+            // Report active decoder contexts from the kick path. Report() cannot
+            // be called here because Work already holds this context's mutex.
+            const auto now = std::chrono::steady_clock::now();
+            if (lastPcmReport_.time_since_epoch().count() == 0 ||
+                now - lastPcmReport_ >= std::chrono::seconds(2))
+            {
+                lastPcmReport_ = now;
+                LOGI("xma: context %u frames %u; decoded PCM %llu peak %u/32767; "
+                     "ring PCM %llu peak %u/32767; input %s/%s output %s "
+                     "ring %u->%u pending subframes %u",
+                     id, framesDecoded,
+                     (unsigned long long)decodedNonZeroSamples, decodedPeak,
+                     (unsigned long long)ringNonZeroSamples, ringPeak,
+                     data.input_buffer_0_valid ? "valid" : "empty",
+                     data.input_buffer_1_valid ? "valid" : "empty",
+                     data.output_buffer_valid ? "valid" : "empty",
+                     data.output_buffer_read_offset, data.output_buffer_write_offset,
+                     remainingSubframes_);
+            }
+            static std::atomic<uint32_t> firstKicks{ 0 };
+            const uint32_t kickNumber = firstKicks.fetch_add(1, std::memory_order_relaxed);
+            if (Trace() || kickNumber < 16)
+                LOGI("xma: context %u kick #%u; in0 %08X x%u%s in1 %08X x%u%s out %08X x%u blocks%s offset %u",
+                     id, kickNumber + 1, data.input_buffer_0_ptr, data.input_buffer_0_packet_count,
                      data.input_buffer_0_valid ? " valid" : "", data.input_buffer_1_ptr,
                      data.input_buffer_1_packet_count, data.input_buffer_1_valid ? " valid" : "",
                      data.output_buffer_ptr, data.output_buffer_block_count,
                      data.output_buffer_valid ? " valid" : "", data.input_buffer_read_offset);
 
             if (!data.output_buffer_valid) return true;
+
+            // A valid flag does not make a zero-sized or null ring safe. Check
+            // before PrepareOutputRingBuffer: its offsets are modulo capacity,
+            // and the first decoder write would otherwise dereference null.
+            if (!data.output_buffer_block_count || !data.output_buffer_ptr ||
+                !Physical(data.output_buffer_ptr))
+            {
+                XMAERR("context %u: output marked valid with %u blocks at %08X; disabling invalid ring",
+                       id, data.output_buffer_block_count, data.output_buffer_ptr);
+                data.output_buffer_valid = 0;
+                StoreMerged(data, initial, contextPtr);
+                return true;
+            }
 
             RingBuffer outputRb = PrepareOutputRingBuffer(&data);
 
@@ -415,7 +478,8 @@ namespace
             data->input_buffer_0_valid = 0;
             data->input_buffer_1_valid = 0;
             data->output_buffer_valid = 0;
-            data->input_buffer_read_offset = kBitsPerPacketHeader;
+            // Match the hardware/Xenia clear semantics: preserve the input
+            // cursor and stream configuration supplied by XMAInitializeContext.
             data->output_buffer_read_offset = 0;
             data->output_buffer_write_offset = 0;
             remainingSubframes_ = 0;
@@ -474,7 +538,30 @@ namespace
             }
 
             const int8_t rawOffset = int8_t(totalSubframes - remainingSubframes_);
-            rb->Write(rawFrame_.data() + kOutputBytesPerBlock * rawOffset, uint32_t(toWrite) * kOutputBytesPerBlock);
+            const uint8_t* pcm = rawFrame_.data() + kOutputBytesPerBlock * rawOffset;
+            const uint32_t requestedBytes = uint32_t(toWrite) * kOutputBytesPerBlock;
+            const uint32_t bytesWritten = rb->Write(pcm, requestedBytes);
+            if (bytesWritten != requestedBytes)
+            {
+                // Do not advance decoder/ring accounting when the guest ring
+                // could not accept the complete PCM block. Retry on a later
+                // kick instead of silently dropping samples or looping here.
+                XMAERR("context %u: PCM ring write incomplete (%u/%u bytes)",
+                       id, bytesWritten, requestedBytes);
+                remainingBlocks_ = 0;
+                return;
+            }
+            // Count only PCM that actually reached the guest output ring, after
+            // subframe/loop trimming. The source is big-endian int16 PCM.
+            for (uint32_t offset = 0; offset + sizeof(uint16_t) <= bytesWritten; offset += sizeof(uint16_t))
+            {
+                uint16_t beSample;
+                std::memcpy(&beSample, pcm + offset, sizeof(beSample));
+                const int16_t sample = int16_t(__builtin_bswap16(beSample));
+                const uint32_t magnitude = uint32_t(std::abs(int32_t(sample)));
+                ringPeak = std::max(ringPeak, magnitude);
+                if (magnitude > 1) ringNonZeroSamples++;
+            }
 
             const int8_t headroom = (remainingSubframes_ - toWrite == 0) ? int8_t(data->output_buffer_padding) : 0;
             remainingBlocks_ -= toWrite + headroom;
@@ -653,9 +740,30 @@ namespace
             return true;
         }
 
-        // Planar float from FFmpeg to interleaved 16-bit big-endian PCM, saturated.
-        void ConvertFrame(bool stereo)
+        // XMAFRAMES is expected to produce planar float PCM. Verify the
+        // decoder's actual output before interpreting AVFrame data as float;
+        // a format mismatch would otherwise turn valid decoded audio into
+        // near-zero/garbage samples without an obvious failure.
+        bool ConvertFrame(bool stereo)
         {
+            static std::atomic<uint32_t> formatReports{ 0 };
+            const auto format = static_cast<AVSampleFormat>(frame_->format);
+            const bool planarFloat = format == AV_SAMPLE_FMT_FLTP;
+            const int expectedChannels = stereo ? 2 : 1;
+            if (formatReports.fetch_add(1, std::memory_order_relaxed) < 8)
+                LOGI("xma: context %u decoded frame format %s (%d), samples %d, channels %d, rate %d",
+                     id, av_get_sample_fmt_name(format) ? av_get_sample_fmt_name(format) : "unknown",
+                     frame_->format, frame_->nb_samples, frame_->ch_layout.nb_channels, frame_->sample_rate);
+            if (!planarFloat || frame_->nb_samples < int(kSamplesPerFrame) ||
+                frame_->ch_layout.nb_channels < expectedChannels || !frame_->data[0] ||
+                (stereo && !frame_->data[1]))
+            {
+                XMAERR("context %u: unsupported decoded frame (format %d, samples %d, channels %d; expected planar float, %u channels)",
+                       id, frame_->format, frame_->nb_samples, frame_->ch_layout.nb_channels,
+                       unsigned(expectedChannels));
+                return false;
+            }
+
             constexpr float scale = float((1 << 15) - 1);
             int16_t* out = reinterpret_cast<int16_t*>(rawFrame_.data());
             const float* in[2] = { reinterpret_cast<const float*>(frame_->data[0]),
@@ -668,10 +776,14 @@ namespace
                 {
                     float v = std::clamp(in[c][i], -1.0f, 1.0f) * scale;
                     int16_t s = int16_t(v);
+                    const uint32_t magnitude = uint32_t(std::abs(int32_t(s)));
+                    decodedPeak = std::max(decodedPeak, magnitude);
+                    if (magnitude > 1) decodedNonZeroSamples++;
                     out[o++] = int16_t(__builtin_bswap16(uint16_t(s)));
                 }
                 if (stereo && channels == 1) out[o++] = out[o - 1];
             }
+            return true;
         }
 
         void Decode(ContextData* data)
@@ -693,8 +805,6 @@ namespace
                 const uint32_t loopEnd = std::max(kBitsPerPacketHeader, data->loop_end);
                 isLoopEndFrame = data->input_buffer_read_offset == loopEnd;
             }
-            UpdateLoopStatus(data);
-
             if (!data->output_buffer_block_count)
             {
                 XMAERR("context %u: an output ring of zero blocks", id);
@@ -776,10 +886,11 @@ namespace
             xmaFrame_.fill(0);
             const uint32_t paddingStart = uint32_t(uint8_t(stream.Copy(xmaFrame_.data() + 1, info.currentFrameSize)));
             PreparePacket(info.currentFrameSize, paddingStart);
-            if (PrepareDecoder(int(data->sample_rate), bool(data->is_stereo)) && DecodePacket())
+            rawFrame_.fill(0);
+            if (PrepareDecoder(int(data->sample_rate), bool(data->is_stereo)) && DecodePacket() &&
+                ConvertFrame(bool(data->is_stereo)))
             {
                 framesDecoded++;
-                ConvertFrame(bool(data->is_stereo));
                 remainingSubframes_ = uint8_t(4 << data->is_stereo);
                 loopFrameOutputLimit_ = isLoopEndFrame ? uint8_t((data->loop_subframe_end + 1) << data->is_stereo) : 0;
                 if (loopStartSkipPending_)
@@ -788,6 +899,23 @@ namespace
                     if (skip < remainingSubframes_) remainingSubframes_ = uint8_t(remainingSubframes_ - skip);
                     loopStartSkipPending_ = false;
                 }
+                // XMA output_buffer_padding is also used as a decode-position
+                // skip. Discard the leading subframes before exposing PCM.
+                if (data->output_buffer_padding)
+                {
+                    const uint8_t skip = uint8_t(data->output_buffer_padding << data->is_stereo);
+                    if (skip < remainingSubframes_)
+                        remainingSubframes_ = uint8_t(remainingSubframes_ - skip);
+                    data->output_buffer_padding = 0;
+                }
+            }
+
+            // Decode the loop-end frame first, then jump back to loop_start.
+            // Updating the offset before decoding skips the final loop frame.
+            if (isLoopEndFrame)
+            {
+                UpdateLoopStatus(data);
+                return;
             }
 
             if (!info.IsLastFrameInPacket())
@@ -848,6 +976,13 @@ namespace
     std::mutex g_allocation;
     bool g_ready = false;
     std::atomic<uint32_t> g_kicks{ 0 }, g_locks{ 0 }, g_clears{ 0 }, g_unknownStores{ 0 }, g_lockAllStores{ 0 };
+    std::atomic<uint32_t> g_contextAllocCalls{ 0 }, g_contextReleaseCalls{ 0 };
+    // API lifecycle counters distinguish a missing guest import from a context
+    // that is created but never initialized, fed, marked valid, or enabled.
+    std::atomic<uint32_t> g_initializeCalls{ 0 }, g_inputBufferCalls{ 0 };
+    std::atomic<uint32_t> g_inputValidCalls{ 0 }, g_outputValidCalls{ 0 };
+    std::atomic<uint32_t> g_enableCalls{ 0 }, g_disableCalls{ 0 };
+    std::atomic<uint32_t> g_registerWrites[0x6AA]{};
     uint32_t g_peakAllocated = 0;
 
     uint32_t* Register(uint32_t index)
@@ -903,6 +1038,7 @@ void apu::xma::Initialise()
 
 uint32_t apu::xma::AllocateContext()
 {
+    g_contextAllocCalls++;
     if (!g_ready) return 0;
     std::lock_guard<std::mutex> guard(g_allocation);
     uint32_t inUse = 0;
@@ -924,9 +1060,217 @@ uint32_t apu::xma::AllocateContext()
 
 void apu::xma::ReleaseContext(uint32_t guestAddress)
 {
+    g_contextReleaseCalls++;
     int id = ContextId(guestAddress);
     if (id < 0) { LOGW("xma: release of %08X, which is not a context", guestAddress); return; }
     g_contexts[id].Release();
+}
+
+// XMA* kernel imports. Xenia's xboxkrnl_audio_xma implementation documents
+// the 56-byte XMA_CONTEXT_INIT layout and the expected create/initialize/valid/
+// enable/read-offset sequence. Keeping these operations here ensures both the
+// API path and direct MMIO path use the same context storage and decoder.
+bool apu::xma::InitializeContext(uint32_t guestAddress, uint32_t initAddress)
+{
+    g_initializeCalls++;
+    const int id = ContextId(guestAddress);
+    auto* init = GuestPtr<be32>(initAddress);
+    if (id < 0 || !init || !g_contexts[id].allocated.load(std::memory_order_acquire))
+        return false;
+    {
+    std::lock_guard<std::mutex> guard(g_contexts[id].lock);
+    ContextData data{};
+    const uint32_t in0 = uint32_t(init[0]), in1 = uint32_t(init[2]), out = uint32_t(init[5]);
+    data.input_buffer_0_ptr = in0 ? kernel::ToPhysical(in0) : 0;
+    data.input_buffer_0_packet_count = uint32_t(init[1]) & 0xFFF;
+    data.input_buffer_1_ptr = in1 ? kernel::ToPhysical(in1) : 0;
+    data.input_buffer_1_packet_count = uint32_t(init[3]) & 0xFFF;
+    data.input_buffer_read_offset = uint32_t(init[4]) & 0x03FFFFFF;
+    data.output_buffer_ptr = out ? kernel::ToPhysical(out) : 0;
+    data.output_buffer_block_count = uint32_t(init[6]) & 0x1F;
+    data.work_buffer_ptr = uint32_t(init[7]) ? kernel::ToPhysical(uint32_t(init[7])) : 0;
+    data.subframe_decode_count = uint32_t(init[8]) & 0xF;
+    data.is_stereo = uint32_t(init[9]) >= 1;
+    data.sample_rate = uint32_t(init[10]) & 0x3;
+    const uint32_t loop = initAddress + 44;
+    data.loop_start = uint32_t(*GuestPtr<be32>(loop)) & 0x03FFFFFF;
+    data.loop_end = uint32_t(*GuestPtr<be32>(loop + 4)) & 0x03FFFFFF;
+    const uint8_t* loopBytes = guest::Base() + loop + 8;
+    data.loop_count = loopBytes[0];
+    data.loop_subframe_end = loopBytes[1] & 0x7;
+    data.loop_subframe_skip = loopBytes[2] & 0x7;
+    data.Store(GuestPtr<uint8_t>(guestAddress));
+    g_contexts[id].ResetDecodeState();
+    }
+    // XMAInitializeContext resets the hardware context before it is enabled.
+    // Dispatch after releasing the context mutex: CLEAR takes that same lock.
+    const uint32_t mask = 1u << (uint32_t(id) & 31);
+    RegisterStore(kWindow + 0x1A80 + (uint32_t(id) >> 5) * 4, mask);
+    return true;
+}
+
+bool apu::xma::SetInputBuffer(uint32_t guestAddress, uint32_t index, uint32_t buffer, uint32_t packets)
+{
+    g_inputBufferCalls++;
+    const int id = ContextId(guestAddress);
+    if (id < 0 || index > 1 || !g_contexts[id].allocated.load(std::memory_order_acquire)) return false;
+    std::lock_guard<std::mutex> guard(g_contexts[id].lock);
+    uint8_t* p = GuestPtr<uint8_t>(guestAddress);
+    ContextData data; data.Load(p);
+    const uint32_t physical = buffer ? kernel::ToPhysical(buffer) : 0;
+    if (index == 0) { data.input_buffer_0_ptr = physical; data.input_buffer_0_packet_count = packets & 0xFFF; }
+    else { data.input_buffer_1_ptr = physical; data.input_buffer_1_packet_count = packets & 0xFFF; }
+    data.Store(p);
+    return true;
+}
+
+bool apu::xma::SetInputBufferValid(uint32_t guestAddress, uint32_t index, bool valid)
+{
+    g_inputValidCalls++;
+    const int id = ContextId(guestAddress);
+    if (id < 0 || index > 1) return false;
+    std::lock_guard<std::mutex> guard(g_contexts[id].lock);
+    uint8_t* p = GuestPtr<uint8_t>(guestAddress);
+    ContextData data; data.Load(p);
+    if (index == 0) data.input_buffer_0_valid = valid;
+    else data.input_buffer_1_valid = valid;
+    data.Store(p);
+    return true;
+}
+
+bool apu::xma::IsInputBufferValid(uint32_t guestAddress, uint32_t index)
+{
+    const int id = ContextId(guestAddress);
+    if (id < 0 || index > 1) return false;
+    std::lock_guard<std::mutex> guard(g_contexts[id].lock);
+    ContextData data; data.Load(GuestPtr<uint8_t>(guestAddress));
+    return data.IsInputBufferValid(index);
+}
+
+bool apu::xma::SetOutputBufferValid(uint32_t guestAddress, bool valid)
+{
+    g_outputValidCalls++;
+    const int id = ContextId(guestAddress);
+    if (id < 0) return false;
+    std::lock_guard<std::mutex> guard(g_contexts[id].lock);
+    uint8_t* p = GuestPtr<uint8_t>(guestAddress);
+    ContextData data; data.Load(p); data.output_buffer_valid = valid; data.Store(p);
+    return true;
+}
+
+bool apu::xma::IsOutputBufferValid(uint32_t guestAddress)
+{
+    const int id = ContextId(guestAddress);
+    if (id < 0) return false;
+    std::lock_guard<std::mutex> guard(g_contexts[id].lock);
+    ContextData data; data.Load(GuestPtr<uint8_t>(guestAddress));
+    return data.output_buffer_valid;
+}
+
+bool apu::xma::SetInputBufferReadOffset(uint32_t guestAddress, uint32_t offset)
+{
+    const int id = ContextId(guestAddress);
+    if (id < 0) return false;
+    std::lock_guard<std::mutex> guard(g_contexts[id].lock);
+    uint8_t* p = GuestPtr<uint8_t>(guestAddress);
+    ContextData data; data.Load(p); data.input_buffer_read_offset = offset & 0x03FFFFFF; data.Store(p);
+    return true;
+}
+
+uint32_t apu::xma::GetInputBufferReadOffset(uint32_t guestAddress)
+{
+    const int id = ContextId(guestAddress);
+    if (id < 0) return 0;
+    std::lock_guard<std::mutex> guard(g_contexts[id].lock);
+    ContextData data; data.Load(GuestPtr<uint8_t>(guestAddress));
+    return data.input_buffer_read_offset;
+}
+
+bool apu::xma::SetOutputBufferReadOffset(uint32_t guestAddress, uint32_t offset)
+{
+    const int id = ContextId(guestAddress);
+    if (id < 0) return false;
+    std::lock_guard<std::mutex> guard(g_contexts[id].lock);
+    uint8_t* p = GuestPtr<uint8_t>(guestAddress);
+    ContextData data; data.Load(p); data.output_buffer_read_offset = offset & 0x1F; data.Store(p);
+    return true;
+}
+
+uint32_t apu::xma::GetOutputBufferReadOffset(uint32_t guestAddress)
+{
+    const int id = ContextId(guestAddress);
+    if (id < 0) return 0;
+    std::lock_guard<std::mutex> guard(g_contexts[id].lock);
+    ContextData data; data.Load(GuestPtr<uint8_t>(guestAddress));
+    return data.output_buffer_read_offset;
+}
+
+uint32_t apu::xma::GetOutputBufferWriteOffset(uint32_t guestAddress)
+{
+    const int id = ContextId(guestAddress);
+    if (id < 0) return 0;
+    std::lock_guard<std::mutex> guard(g_contexts[id].lock);
+    ContextData data; data.Load(GuestPtr<uint8_t>(guestAddress));
+    return data.output_buffer_write_offset;
+}
+
+uint32_t apu::xma::GetPacketMetadata(uint32_t guestAddress)
+{
+    const int id = ContextId(guestAddress);
+    if (id < 0) return 0;
+    std::lock_guard<std::mutex> guard(g_contexts[id].lock);
+    ContextData data; data.Load(GuestPtr<uint8_t>(guestAddress));
+    return data.packet_metadata;
+}
+
+bool apu::xma::SetLoopData(uint32_t guestAddress, uint32_t loopAddress)
+{
+    const int id = ContextId(guestAddress);
+    if (id < 0 || !GuestPtr<uint8_t>(loopAddress)) return false;
+    std::lock_guard<std::mutex> guard(g_contexts[id].lock);
+    uint8_t* p = GuestPtr<uint8_t>(guestAddress);
+    ContextData data; data.Load(p);
+    // XMASetLoopData receives an XMA_CONTEXT_DATA pointer, not the compact
+    // 12-byte initializer loop block. Read the loop fields at their real
+    // context offsets/bit positions.
+    ContextData loop; loop.Load(GuestPtr<uint8_t>(loopAddress));
+    data.loop_start = loop.loop_start;
+    data.loop_end = loop.loop_end;
+    data.loop_count = loop.loop_count;
+    data.loop_subframe_end = loop.loop_subframe_end;
+    data.loop_subframe_skip = loop.loop_subframe_skip;
+    data.Store(p);
+    return true;
+}
+
+bool apu::xma::EnableContext(uint32_t guestAddress)
+{
+    g_enableCalls++;
+    const int id = ContextId(guestAddress);
+    if (id < 0) return false;
+    RegisterStore(kWindow + 0x1940 + (uint32_t(id) >> 5) * 4, 1u << (uint32_t(id) & 31));
+    return true;
+}
+
+bool apu::xma::DisableContext(uint32_t guestAddress)
+{
+    g_disableCalls++;
+    const int id = ContextId(guestAddress);
+    if (id < 0) return false;
+    RegisterStore(kWindow + 0x1A40 + (uint32_t(id) >> 5) * 4, 1u << (uint32_t(id) & 31));
+    return true;
+}
+
+bool apu::xma::BlockWhileInUse(uint32_t guestAddress)
+{
+    const int id = ContextId(guestAddress);
+    if (id < 0) return false;
+    // This port decodes synchronously on the guest thread that kicks a context;
+    // there is no separate XMA worker whose in-flight operation must be waited
+    // out. Drain any immediately available work, then the context lock acquired
+    // by Work guarantees no decoder operation is still touching its buffers.
+    g_contexts[id].Work();
+    return true;
 }
 
 namespace
@@ -947,12 +1291,25 @@ void apu::xma::RegisterStore(uint32_t address, uint32_t value)
 {
     if (!g_ready) return;
     const uint32_t r = (address & 0xFFFFu) / 4;
+    if (r < 0x6AA) g_registerWrites[r]++;
+    static std::atomic<uint32_t> firstStores{ 0 };
+    const uint32_t storeNumber = firstStores.fetch_add(1, std::memory_order_relaxed);
+    if (storeNumber < 24 || Trace())
+        LOGI("xma: MMIO store #%u address %08X register %04X value %08X",
+             storeNumber + 1, address, r, value);
     if (r >= kRegKick0 && r < kRegKick0 + 10)
     {
+        // Keep a short trace of real kick writes: the first MMIO stores are
+        // usually lock-all setup traffic and otherwise hide the first voices.
+        static std::atomic<uint32_t> firstKickStores{ 0 };
+        const uint32_t n = firstKickStores.fetch_add(1, std::memory_order_relaxed);
+        if (n < 32 || Trace())
+            LOGI("xma: KICK store #%u register %04X mask %08X", n + 1, r, value);
         // Decoded here and now, so the title sees the results when the store
         // returns.
         g_kicks++;
         ForEachContext((r - kRegKick0) * 32, value, [](Context& c) { c.Work(); });
+
     }
     else if (r >= kRegLock0 && r < kRegLock0 + 10)
     {
@@ -977,6 +1334,30 @@ void apu::xma::RegisterStore(uint32_t address, uint32_t value)
     {
         LOGW("xma: store of %08X to register %04X", value, r);
     }
+
+    // Report on register traffic, not only KICK. Some titles may configure and
+    // lock XMA contexts without ever reaching the decoder's KICK registers;
+    // reporting here makes that distinction visible in the runtime log.
+    static auto lastSummary = std::chrono::steady_clock::time_point{};
+    const auto now = std::chrono::steady_clock::now();
+    if (lastSummary.time_since_epoch().count() == 0 ||
+        now - lastSummary >= std::chrono::seconds(2))
+    {
+        lastSummary = now;
+        Report();
+    }
+}
+
+extern "C" void pes17_xma_register_store_width(uint32_t address, uint64_t value, uint32_t width)
+{
+    // Observe stores that cannot be valid XMA commands without interpreting
+    // them as hardware commands. Command registers are aligned dwords; partial,
+    // unaligned or doubleword writes must not trigger KICK/LOCK/CLEAR.
+    static std::atomic<uint32_t> observed{ 0 };
+    const uint32_t n = observed.fetch_add(1, std::memory_order_relaxed);
+    if (n < 64 || Trace())
+        LOGW("xma: non-command MMIO store #%u address %08X width %u value %016llX (observed only)",
+             n + 1, address, width, (unsigned long long)value);
 }
 
 extern "C" void pes17_xma_register_store(uint32_t address, uint32_t value)
@@ -988,12 +1369,50 @@ extern "C" void pes17_xma_register_store(uint32_t address, uint32_t value)
 
 void apu::xma::Report()
 {
-    if constexpr (!diag::kOn) return;
     if (!g_ready) return;
     uint64_t frames = 0;
+    uint64_t nonZeroSamples = 0;
+    uint32_t decodedPeak = 0;
     uint32_t used = 0;
-    for (auto& c : g_contexts) { frames += c.framesDecoded; if (c.kicks) used++; }
-    LOGI("xma: %u kicks, %u locks, %u clears, %u lock-all stores; %llu frames decoded on %u contexts (peak %u allocated); %u errors",
+    for (auto& c : g_contexts)
+    {
+        std::lock_guard<std::mutex> guard(c.lock);
+        frames += c.framesDecoded;
+        nonZeroSamples += c.decodedNonZeroSamples;
+        decodedPeak = std::max(decodedPeak, c.decodedPeak);
+        if (c.kicks) used++;
+    }
+    uint32_t peak = 0;
+    {
+        std::lock_guard<std::mutex> guard(g_allocation);
+        peak = g_peakAllocated;
+    }
+    LOGI("xma: API create %u release %u init %u input-buffer %u input-valid %u output-valid %u enable %u disable %u; %u kicks, %u locks, %u clears, %u lock-all stores; %llu frames decoded on %u contexts (peak %u allocated); PCM nonzero samples %llu, peak %u/32767; %u errors",
+         g_contextAllocCalls.load(), g_contextReleaseCalls.load(),
+         g_initializeCalls.load(), g_inputBufferCalls.load(), g_inputValidCalls.load(),
+         g_outputValidCalls.load(), g_enableCalls.load(), g_disableCalls.load(),
          g_kicks.load(), g_locks.load(), g_clears.load(), g_lockAllStores.load(),
-         (unsigned long long)frames, used, g_peakAllocated, g_errors.load());
+         (unsigned long long)frames, used, peak,
+         (unsigned long long)nonZeroSamples, decodedPeak, g_errors.load());
+    static auto lastRegisterReport = std::chrono::steady_clock::time_point{};
+    const auto reportNow = std::chrono::steady_clock::now();
+    if (lastRegisterReport.time_since_epoch().count() == 0 ||
+        reportNow - lastRegisterReport >= std::chrono::seconds(10))
+    {
+        lastRegisterReport = reportNow;
+        for (uint32_t first = 0x600; first < 0x6AA; first += 16)
+        {
+            char counts[256]{};
+            size_t usedChars = 0;
+            for (uint32_t reg = first; reg < std::min(first + 16, 0x6AAu); ++reg)
+            {
+                const uint32_t count = g_registerWrites[reg].load(std::memory_order_relaxed);
+                if (!count) continue;
+                const int written = std::snprintf(counts + usedChars, sizeof(counts) - usedChars,
+                                                  " %03X:%u", reg, count);
+                if (written > 0) usedChars = std::min(sizeof(counts) - 1, usedChars + size_t(written));
+            }
+            if (usedChars) LOGI("xma: register write counts%s", counts);
+        }
+    }
 }

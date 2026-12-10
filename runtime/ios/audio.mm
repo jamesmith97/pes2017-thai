@@ -14,6 +14,8 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
+#include <cmath>
 #include <cstring>
 #include <mutex>
 #include <vector>
@@ -79,16 +81,38 @@ namespace
     std::atomic<bool> g_open{ false };
     std::atomic<bool> g_muted{ false };
     std::atomic<uint64_t> g_underruns{ 0 };
+    std::atomic<uint64_t> g_writes{ 0 };
+    std::atomic<uint64_t> g_droppedWrites{ 0 };
+    std::atomic<float> g_outputPeak{ 0.0f };
+    // Separate render-side counters: Write() only proves samples were queued,
+    // while these prove what RemoteIO actually copied to its output buffer.
+    std::atomic<float> g_renderPeakForLog{ 0.0f };
+    std::atomic<uint64_t> g_renderedFramesForLog{ 0 };
+    std::atomic<uint64_t> g_mutedFramesForLog{ 0 };
+    std::atomic<uint64_t> g_renderCallbacksForLog{ 0 };
 
     OSStatus Render(void*, AudioUnitRenderActionFlags* flags, const AudioTimeStamp*, UInt32,
                     UInt32 frames, AudioBufferList* buffers)
     {
         if (!buffers || buffers->mNumberBuffers < 1) return noErr;
-        float* out = static_cast<float*>(buffers->mBuffers[0].mData);
-        const uint32_t wanted = std::min<uint32_t>(frames, buffers->mBuffers[0].mDataByteSize /
+        AudioBuffer& output = buffers->mBuffers[0];
+        float* out = static_cast<float*>(output.mData);
+        if (!out)
+        {
+            if (flags) *flags |= kAudioUnitRenderAction_OutputIsSilence;
+            return noErr;
+        }
+        const uint32_t wanted = std::min<uint32_t>(frames, output.mDataByteSize /
                                                                (kOutChannels * sizeof(float)));
+        if (!wanted)
+        {
+            if (flags) *flags |= kAudioUnitRenderAction_OutputIsSilence;
+            return noErr;
+        }
+        g_renderCallbacksForLog.fetch_add(1, std::memory_order_relaxed);
         if (g_muted.load(std::memory_order_relaxed))
         {
+            g_mutedFramesForLog.fetch_add(wanted, std::memory_order_relaxed);
             std::memset(out, 0, size_t(wanted) * kOutChannels * sizeof(float));
             float discard[64 * kOutChannels];
             uint32_t remaining = wanted;
@@ -102,10 +126,31 @@ namespace
             return noErr;
         }
         const uint32_t got = g_ring.Pop(out, wanted);
+        if (got)
+        {
+            // Measure samples actually copied into RemoteIO's render buffer,
+            // not merely samples queued by the mixer. This makes the HUD
+            // distinguish a live output callback from a stalled/empty sink.
+            float renderPeak = 0.0f;
+            for (uint32_t i = 0; i < got * kOutChannels; ++i)
+                renderPeak = std::max(renderPeak, std::abs(out[i]));
+            float previousPeak = g_outputPeak.load(std::memory_order_relaxed);
+            while (previousPeak < renderPeak &&
+                   !g_outputPeak.compare_exchange_weak(previousPeak, renderPeak,
+                                                       std::memory_order_release,
+                                                       std::memory_order_relaxed)) {}
+            float loggedPeak = g_renderPeakForLog.load(std::memory_order_relaxed);
+            while (loggedPeak < renderPeak &&
+                   !g_renderPeakForLog.compare_exchange_weak(loggedPeak, renderPeak,
+                                                              std::memory_order_release,
+                                                              std::memory_order_relaxed)) {}
+            g_renderedFramesForLog.fetch_add(got, std::memory_order_relaxed);
+        }
         if (got < wanted)
         {
             std::memset(out + size_t(got) * kOutChannels, 0, size_t(wanted - got) * kOutChannels * sizeof(float));
             g_underruns.fetch_add(1, std::memory_order_relaxed);
+            if (!got && flags) *flags |= kAudioUnitRenderAction_OutputIsSilence;
         }
         return noErr;
     }
@@ -118,12 +163,33 @@ namespace
             NSError* error = nil;
             // Playback: the game is heard with the ring/silent switch on, as a
             // game expected to be played with sound.
-            [session setCategory:AVAudioSessionCategoryPlayback error:&error];
-            [session setPreferredSampleRate:kGuestRate error:nil];
-            [session setPreferredIOBufferDuration:0.010 error:nil];
-            if (![session setActive:YES error:&error])
+            if (![session setCategory:AVAudioSessionCategoryPlayback error:&error]) {
+                LOGW("audio: playback category failed (%s)",
+                     error ? error.localizedDescription.UTF8String : "?");
+                error = nil;
+            }
+            [session setPreferredSampleRate:kGuestRate error:&error];
+            if (error) {
+                LOGW("audio: preferred sample rate failed (%s)", error.localizedDescription.UTF8String);
+                error = nil;
+            }
+            [session setPreferredIOBufferDuration:0.010 error:&error];
+            if (error) {
+                LOGW("audio: preferred I/O buffer duration failed (%s)", error.localizedDescription.UTF8String);
+                error = nil;
+            }
+            if (![session setActive:YES error:&error]) {
                 LOGW("audio: the audio session would not activate (%s)",
                      error ? error.localizedDescription.UTF8String : "?");
+            } else {
+                AVAudioSessionRouteDescription* route = session.currentRoute;
+                LOGI("audio: session active; category %s, rate %.0f Hz, outputs %lu",
+                     session.category.UTF8String, session.sampleRate,
+                     (unsigned long)route.outputs.count);
+                for (AVAudioSessionPortDescription* output in route.outputs)
+                    LOGI("audio: output route %s (%s)", output.portName.UTF8String,
+                         output.portType.UTF8String);
+            }
         }
 
         AudioComponentDescription description{};
@@ -191,10 +257,14 @@ void android::audio::Close()
     std::lock_guard lock(g_unitLock);
     g_open.store(false, std::memory_order_release);
     CloseLocked();
-    LOGI("audio: stopped after %llu underruns", (unsigned long long)g_underruns.load());
+    LOGI("audio: stopped; writes %llu, dropped writes %llu, underruns %llu",
+         (unsigned long long)g_writes.load(),
+         (unsigned long long)g_droppedWrites.load(),
+         (unsigned long long)g_underruns.load());
 }
 
 bool android::audio::IsOpen() { return g_open.load(std::memory_order_acquire); }
+float android::audio::OutputPeak() { return g_outputPeak.exchange(0.0f, std::memory_order_acq_rel); }
 void android::audio::SetMuted(bool muted) { g_muted.store(muted, std::memory_order_relaxed); }
 
 uint32_t android::audio::QueuedFrames()
@@ -206,17 +276,58 @@ uint32_t android::audio::QueuedFrames()
 void android::audio::Write(const float* samples, uint32_t frames)
 {
     if (!samples || !frames || !IsOpen()) return;
-    if (g_ring.Free() < frames) return;
+    if (g_ring.Free() < frames) { g_droppedWrites.fetch_add(1, std::memory_order_relaxed); return; }
+    const uint64_t writeNumber = g_writes.fetch_add(1, std::memory_order_relaxed) + 1;
     constexpr float kCentre = 0.7071f, kSurround = 0.7071f, kLfe = 0.5f;
     static thread_local std::vector<float> stereo;
     stereo.resize(size_t(frames) * kOutChannels);
+    float inputPeak = 0.0f, outputPeak = 0.0f;
+    float channelPeak[kGuestChannels]{};
+    uint32_t channelNonZero[kGuestChannels]{};
+    uint32_t nonZeroInput = 0, nonZeroOutput = 0;
     for (uint32_t i = 0; i < frames; i++)
     {
-        const float* in = samples + size_t(i) * kGuestChannels;
+        const float* source = samples + size_t(i) * kGuestChannels;
+        float in[kGuestChannels];
+        for (uint32_t c = 0; c < kGuestChannels; c++)
+        {
+            // Never let a corrupt XMA/PCM sample propagate NaN or infinity
+            // into the RemoteIO ring and poison an entire output callback.
+            in[c] = std::isfinite(source[c]) ? source[c] : 0.0f;
+            const float v = std::abs(in[c]);
+            inputPeak = std::max(inputPeak, v);
+            channelPeak[c] = std::max(channelPeak[c], v);
+            if (v > 1.0e-6f) { nonZeroInput++; channelNonZero[c]++; }
+        }
         const float left = in[0] + kCentre * in[2] + kLfe * in[3] + kSurround * in[4];
         const float right = in[1] + kCentre * in[2] + kLfe * in[3] + kSurround * in[5];
         stereo[i * 2] = std::clamp(left, -1.0f, 1.0f);
         stereo[i * 2 + 1] = std::clamp(right, -1.0f, 1.0f);
+        outputPeak = std::max(outputPeak, std::max(std::abs(stereo[i * 2]), std::abs(stereo[i * 2 + 1])));
+        if (std::abs(stereo[i * 2]) > 1.0e-6f || std::abs(stereo[i * 2 + 1]) > 1.0e-6f) nonZeroOutput++;
+    }
+    // The HUD peak is accumulated in Render(), from samples actually copied
+    // into RemoteIO's output buffer rather than samples merely queued here.
+    // The first few mixer frames may be silent while the title starts its
+    // music voices. Keep the startup samples, then report live signal levels
+    // every two seconds so a later BGM stream is visible in the device log.
+    static thread_local auto lastDiagnostic = std::chrono::steady_clock::now();
+    const auto now = std::chrono::steady_clock::now();
+    if (writeNumber <= 16 || now - lastDiagnostic >= std::chrono::seconds(2)) {
+        lastDiagnostic = now;
+        LOGI("audio: iOS sink #%llu 5.1 peak %.6f nz %u/%u [FL %.4f/%u FR %.4f/%u FC %.4f/%u LFE %.4f/%u BL %.4f/%u BR %.4f/%u]; stereo %.6f nz %u/%u; render %.6f/%llu frames muted %llu callbacks %llu; queued %u, underruns %llu, dropped %llu",
+             (unsigned long long)writeNumber, inputPeak, nonZeroInput, frames * kGuestChannels,
+             channelPeak[0], channelNonZero[0], channelPeak[1], channelNonZero[1],
+             channelPeak[2], channelNonZero[2], channelPeak[3], channelNonZero[3],
+             channelPeak[4], channelNonZero[4], channelPeak[5], channelNonZero[5],
+             outputPeak, nonZeroOutput, frames,
+             g_renderPeakForLog.exchange(0.0f, std::memory_order_acq_rel),
+             (unsigned long long)g_renderedFramesForLog.exchange(0, std::memory_order_acq_rel),
+             (unsigned long long)g_mutedFramesForLog.exchange(0, std::memory_order_acq_rel),
+             (unsigned long long)g_renderCallbacksForLog.exchange(0, std::memory_order_acq_rel),
+             g_ring.Held() / kFrameSamples,
+             (unsigned long long)g_underruns.load(std::memory_order_relaxed),
+             (unsigned long long)g_droppedWrites.load(std::memory_order_relaxed));
     }
     g_ring.Push(stereo.data(), frames);
 }

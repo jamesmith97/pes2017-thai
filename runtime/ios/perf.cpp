@@ -111,7 +111,9 @@ void android::perf::ApplyMemoryDefaults()
 
     // Textures get a fifth of what the process may use, between 192 MB and
     // 1 GB: a 6 GB iPhone without the entitlement allows about 3 GB.
-    const uint32_t textureMB = std::clamp(allowedMB / 5, 192u, 1024u);
+    // Under 3.5 GB (4 GB iPhones) a sixth: those phones also always get
+    // compressed textures (app.mm), so a smaller budget holds as many.
+    const uint32_t textureMB = std::clamp(allowedMB / (allowedMB < 3500 ? 6 : 5), 192u, 1024u);
     char text[32];
     std::snprintf(text, sizeof text, "%u", textureMB);
     setenv("PES17_TEXTURE_BUDGET_MB", text, 0);

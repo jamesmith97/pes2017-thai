@@ -71,6 +71,7 @@ namespace
 
     diag::Stat g_callbacks, g_frames, g_dropped, g_earlyPumps;   // the audio thread's
     std::atomic<bool> g_outputOpen{ false };
+    std::atomic<float> g_mixerPeak{ 0.0f };
 
 #ifdef PES17_USE_SDL
     SDL_AudioStream* g_stream = nullptr;
@@ -147,13 +148,13 @@ namespace
     // code and reads its thread id out of r13 like any other.
     struct GuestCaller
     {
-        uint32_t stackBase = 0, stackTop = 0, pcr = 0;
+        uint32_t stackBase = 0, stackTop = 0, pcr = 0, threadId = 0;
 
         bool Prepare()
         {
             stackBase = kernel::AllocateGuest(kStackSize, 0x1000);
-            const uint32_t id = kernel::NewThreadId();
-            pcr = kernel::CreateThreadBlock(id);
+            threadId = kernel::NewThreadId();
+            pcr = kernel::CreateThreadBlock(threadId);
             if (!stackBase || !pcr) return false;
             stackTop = (stackBase + kStackSize - 0x100) & ~0xFu;
             return true;
@@ -173,7 +174,31 @@ namespace
             ctx.r13.u32 = pcr;
             ctx.r3.u32 = a0;
             ctx.fpscr.loadFromHost();
+
+            // One-shot forensic snapshot: the title callback is recompiled guest
+            // code, so record both the render-driver argument and the object it
+            // points at before/after the first invocation. This distinguishes a
+            // bad context wrapper or an unstarted mixer from an empty voice graph.
+            static std::atomic<bool> firstSnapshot{ false };
+            const bool snapshot = !firstSnapshot.exchange(true, std::memory_order_relaxed);
+            uint32_t wrapperWords[4]{}, objectWords[8]{};
+            if (snapshot)
+            {
+                if (auto* p = GuestPtr<be32>(a0))
+                    for (uint32_t i = 0; i < 4; ++i) wrapperWords[i] = p[i];
+                const uint32_t object = wrapperWords[0];
+                if (object)
+                    if (auto* p = GuestPtr<be32>(object))
+                        for (uint32_t i = 0; i < 8; ++i) objectWords[i] = p[i];
+                LOGI("audio: callback forensic pre fn %08X arg %08X wrapper [%08X %08X %08X %08X] object %08X words [%08X %08X %08X %08X %08X %08X %08X %08X]",
+                     address, a0, wrapperWords[0], wrapperWords[1], wrapperWords[2], wrapperWords[3],
+                     object, objectWords[0], objectWords[1], objectWords[2], objectWords[3],
+                     objectWords[4], objectWords[5], objectWords[6], objectWords[7]);
+            }
             fn(ctx, guest::Base());
+            if (snapshot)
+                LOGI("audio: callback forensic post fn %08X arg %08X r3 %08X r4 %08X r5 %08X r6 %08X",
+                     address, a0, ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32);
         }
     };
 
@@ -182,6 +207,7 @@ namespace
         crash::RegisterThread("audio worker");
         GuestCaller caller;
         if (!caller.Prepare()) { LOGE("audio: could not set up the worker's guest state"); return; }
+        kernel::BindHostGuestThread(caller.threadId, caller.pcr, caller.stackBase, kStackSize);
         OpenOutput();
 
         Clock::time_point lastPump = Clock::now();
@@ -287,14 +313,55 @@ void apu::audio::SubmitFrame(uint32_t handle, uint32_t samplesGuestAddress)
         // the same conversion the SDL path makes; the sink folds them down.
         const uint32_t* in = reinterpret_cast<const uint32_t*>(guest::Base() + samplesGuestAddress);
         alignas(16) float out[kFrameFloats];
+        float channelPeak[kChannels]{};
+        uint32_t channelNonZero[kChannels]{};
         for (uint32_t s = 0; s < kSamplesPerChannel; s++)
             for (uint32_t c = 0; c < kChannels; c++)
             {
                 uint32_t bits; std::memcpy(&bits, &in[c * kSamplesPerChannel + s], 4);
                 bits = __builtin_bswap32(bits);
-                std::memcpy(&out[s * kChannels + c], &bits, 4);
+                float sample;
+                std::memcpy(&sample, &bits, 4);
+                out[s * kChannels + c] = sample;
+                const float magnitude = std::isfinite(sample) ? std::abs(sample) : 0.0f;
+                channelPeak[c] = std::max(channelPeak[c], magnitude);
+                if (magnitude > 1.0e-6f) channelNonZero[c]++;
             }
+
+        // This is the title's final 5.1 mixer output, before the iOS sink
+        // downmixes it. It distinguishes a silent guest mixer from a sink fault.
+        static thread_local auto lastMixerReport = Clock::time_point{};
+        const auto now = Clock::now();
+        if (lastMixerReport.time_since_epoch().count() == 0 ||
+            now - lastMixerReport >= std::chrono::seconds(2))
+        {
+            lastMixerReport = now;
+            LOGI("audio: mixer submit handle %u addr %08X; 5.1 FL %.5f/%u FR %.5f/%u "
+                 "FC %.5f/%u LFE %.5f/%u BL %.5f/%u BR %.5f/%u",
+                 i, samplesGuestAddress,
+                 channelPeak[0], channelNonZero[0], channelPeak[1], channelNonZero[1],
+                 channelPeak[2], channelNonZero[2], channelPeak[3], channelNonZero[3],
+                 channelPeak[4], channelNonZero[4], channelPeak[5], channelNonZero[5]);
+        }
+        float framePeak = 0.0f;
+        for (float peak : channelPeak) framePeak = std::max(framePeak, peak);
+        float previousPeak = g_mixerPeak.load(std::memory_order_relaxed);
+        while (previousPeak < framePeak &&
+               !g_mixerPeak.compare_exchange_weak(previousPeak, framePeak,
+                                                  std::memory_order_release,
+                                                  std::memory_order_relaxed)) {}
         android::audio::Write(out, kSamplesPerChannel);
+
+        // Report mixer pacing alongside the signal diagnostics while the
+        // render callback is active; Report() reads counters only.
+        static thread_local auto lastSummary = Clock::time_point{};
+        const auto summaryNow = Clock::now();
+        if (lastSummary.time_since_epoch().count() == 0 ||
+            summaryNow - lastSummary >= std::chrono::seconds(5))
+        {
+            lastSummary = summaryNow;
+            Report();
+        }
     }
     return;
 #endif
@@ -320,6 +387,11 @@ void apu::audio::SubmitFrame(uint32_t handle, uint32_t samplesGuestAddress)
         if (!warned) { warned = true; LOGW("audio: put failed (%s)", SDL_GetError()); }
     }
 #endif
+}
+
+float apu::audio::ConsumePeak()
+{
+    return g_mixerPeak.exchange(0.0f, std::memory_order_acq_rel);
 }
 
 void apu::audio::Report()

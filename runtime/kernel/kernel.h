@@ -54,6 +54,9 @@ namespace kernel
     // straight out of these structures (KPCR.CurrentThread -> KTHREAD.ThreadId),
     // so they have to be populated or every thread reports id 0.
     uint32_t CreateThreadBlock(uint32_t threadId);
+    // Attach a host-owned callback worker to a real guest KTHREAD dispatcher header.
+    void BindHostGuestThread(uint32_t threadId, uint32_t pcr, uint32_t stackBase, uint32_t stackSize);
+    void UnbindHostGuestThread();
     // A fresh id from the same sequence guest threads draw on, for a host
     // thread that runs guest code (the audio worker).
     uint32_t NewThreadId();

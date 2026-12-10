@@ -15,6 +15,7 @@
 #include <sys/stat.h>
 #include "display_table.h"
 #include "presenter.h"
+#include "framegen.h"
 #include "texture_cache.h"
 #include "texture_formats.h"
 #include "../internal.h"
@@ -887,12 +888,19 @@ void vk::renderer::Swap(uint32_t frontBuffer)
                 same = (g_frameDraw == lastDraws) ? same + 1 : 0; lastDraws = g_frameDraw;
                 if (now - windowStart >= std::chrono::seconds(1))
                 {
-                    LOGW("tele: fps %u worst %u draws %u-%u same %u swap %u", swaps, worst, dMin, dMax, same, count);
+                    // Frames framegen made between the title's own this second: the
+                    // screen shows both, so the counter counts both.
+                    static uint64_t madeBefore = 0;
+                    const uint64_t madeNow = vk::framegen::MadeFrames();
+                    const uint32_t made = madeNow >= madeBefore ? uint32_t(madeNow - madeBefore) : 0;
+                    madeBefore = madeNow;
+                    LOGW("tele: fps %u worst %u draws %u-%u same %u swap %u made %u", swaps, worst, dMin, dMax, same,
+                         count, made);
 #if defined(PES17_ANDROID) && defined(PES17_IOS)
                     // The frame rate counter (Settings > Show frame rate) reads this.
                     {
                         android::Stats stats = android::GetStats();
-                        stats.fps = float(swaps);
+                        stats.fps = float(swaps + made);
                         stats.frameMs = float(worst);
                         android::PublishStats(stats);
                     }

@@ -82,7 +82,7 @@ read when the game starts, so close the app fully after changing it.
 | Ball size | normal, large, larger, huge (`PES17_BALL_SCALE`) |
 | Widescreen | widens the cameras to fill the phone's screen (on by default) |
 | Compressed textures | the disc's BC textures converted to ASTC (which the A16 samples) instead of RGBA8, a quarter of the memory, and kept in a 512 MB store for the next session (on by default) |
-| Frame rate | 60, 30, or 30 with frame generation (shows 60) |
+| Frame rate | 60, 30, or 30 with frame generation (shows 60). A saved 45 is moved to 30. |
 | Show frame rate | an fps counter in the top left |
 | Button type | Type 1 (PES default), Type 2 (FIFA style: A pass, B shoot, X lofted, Y through, RT dash, RB special, LB modifier, LT manual; from guides) or Custom (each action's pad button): must match the game's own Button Configuration; the swipes stay put and press whatever it says |
 | What each swipe does | the controls, as a list |

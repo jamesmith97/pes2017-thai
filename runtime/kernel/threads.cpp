@@ -163,6 +163,41 @@ namespace
             Exit(status);
         }
     };
+    // Keeps the synthetic guest-thread dispatcher alive for the lifetime of a
+    // host-owned worker (notably the XAudio render callback thread).
+    thread_local std::shared_ptr<GuestThread> g_boundHostGuestThread;
+}
+
+void kernel::BindHostGuestThread(uint32_t threadId, uint32_t pcr,
+                                 uint32_t stackBase, uint32_t stackSize)
+{
+    if (!pcr || !stackBase || !stackSize) return;
+    if (g_boundHostGuestThread) g_boundHostGuestThread->Exit();
+
+    auto thread = std::make_shared<GuestThread>();
+    thread->threadId = threadId;
+    thread->pcr = pcr;
+    thread->stackBase = stackBase;
+    thread->stackSize = stackSize;
+    thread->processor = uint8_t(*GuestPtr<uint8_t>(pcr + 268));
+
+    // CreateThreadBlock reserves the KTHREAD bytes and points KPCR.CurrentThread
+    // at them. Publish the same dispatcher object ExCreateThread would attach,
+    // so guest code reached from this host worker observes a thread, not a
+    // zero-filled header that ObjectAt could mistake for an event.
+    const uint32_t kthread = uint32_t(*GuestPtr<be32>(pcr + 256));
+    if (!kthread) return;
+    AttachHeader(thread, kthread, 6);
+    g_boundHostGuestThread = std::move(thread);
+    LOGI("kernel: host audio worker bound as guest thread %u (KTHREAD %08X, KPCR %08X)",
+         threadId, kthread, pcr);
+}
+
+void kernel::UnbindHostGuestThread()
+{
+    if (!g_boundHostGuestThread) return;
+    g_boundHostGuestThread->Exit();
+    g_boundHostGuestThread.reset();
 }
 
 uint32_t kernel::NewThreadId() { return g_nextThreadId++; }

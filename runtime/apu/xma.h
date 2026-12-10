@@ -21,6 +21,25 @@ namespace apu::xma
     uint32_t AllocateContext();
     void     ReleaseContext(uint32_t guestAddress);
 
+    // Kernel XMA imports used by titles that configure decoder contexts through
+    // XMA* APIs rather than writing the 64-byte context structure themselves.
+    bool     InitializeContext(uint32_t guestAddress, uint32_t initAddress);
+    bool     SetInputBuffer(uint32_t guestAddress, uint32_t index, uint32_t buffer, uint32_t packets);
+    bool     SetInputBufferValid(uint32_t guestAddress, uint32_t index, bool valid);
+    bool     IsInputBufferValid(uint32_t guestAddress, uint32_t index);
+    bool     SetOutputBufferValid(uint32_t guestAddress, bool valid);
+    bool     IsOutputBufferValid(uint32_t guestAddress);
+    bool     SetInputBufferReadOffset(uint32_t guestAddress, uint32_t offset);
+    uint32_t GetInputBufferReadOffset(uint32_t guestAddress);
+    bool     SetOutputBufferReadOffset(uint32_t guestAddress, uint32_t offset);
+    uint32_t GetOutputBufferReadOffset(uint32_t guestAddress);
+    uint32_t GetOutputBufferWriteOffset(uint32_t guestAddress);
+    uint32_t GetPacketMetadata(uint32_t guestAddress);
+    bool     SetLoopData(uint32_t guestAddress, uint32_t loopAddress);
+    bool     EnableContext(uint32_t guestAddress);
+    bool     DisableContext(uint32_t guestAddress);
+    bool     BlockWhileInUse(uint32_t guestAddress);
+
     // A store into the register window. `value` is the register's content as
     // the little-endian hardware holds it.
     void RegisterStore(uint32_t address, uint32_t value);

@@ -1,0 +1,90 @@
+name: iOS Prerequisite Check
+
+on:
+  push:
+    branches:
+      - feature/ios-launcher-settings
+    paths:
+      - '.github/workflows/ios-prerequisite-check.yml'
+      - 'runtime/ios/liveactivity/**'
+      - 'runtime/ios/download.mm'
+      - 'runtime/ios/network_safety.h'
+      - 'tools/tests/ios_network_safety.cpp'
+      - 'cmake/ios.cmake'
+      - '.github/workflows/ios-compile-check.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-prerequisite-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  live-activity-build:
+    name: Build Live Activity prerequisites (no game download)
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Verify Apple build tools
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Compile network safety policy against the iOS SDK
+        run: |
+          xcrun --sdk iphoneos clang++ \
+            -target arm64-apple-ios16.1 \
+            -std=c++20 -Wall -Wextra -Werror \
+            -isysroot "$(xcrun --sdk iphoneos --show-sdk-path)" \
+            -Iruntime/ios \
+            -fsyntax-only tools/tests/ios_network_safety.cpp
+
+      - name: Verify iOS CMake and packaging prerequisites
+        run: |
+          set -euo pipefail
+          grep -Fq -- '-DPES_LIVE_ACTIVITY_FRAMEWORK_DIR="$PES_LIVE_ACTIVITY_FRAMEWORK_DIR"' .github/workflows/ios-compile-check.yml
+          grep -Fq 'PESLiveActivity.framework must be built before configuring the app' cmake/ios.cmake
+          test -f runtime/ios/21923050-BFD1-418F-9D89-1C07A63062E0.png
+          test -f runtime/ios/pes2017-launcher.jpg
+          grep -Fq 'cp runtime/ios/pes2017-launcher.jpg' .github/workflows/ios.yml
+          grep -Fq 'PES_LIVE_ACTIVITY_EXTENSION' .github/workflows/ios.yml
+          echo "PASS: CMake receives the built framework and all required launcher resources are present."
+
+      - name: Generate Xcode project
+        working-directory: runtime/ios/liveactivity
+        run: xcodegen generate --spec project.yml
+
+      - name: Verify generated project and schemes
+        run: |
+          test -f runtime/ios/liveactivity/PESLiveActivity.xcodeproj/project.pbxproj
+          xcodebuild -list -project runtime/ios/liveactivity/PESLiveActivity.xcodeproj
+
+      - name: Build Live Activity framework and extension
+        run: |
+          xcodebuild \
+            -project runtime/ios/liveactivity/PESLiveActivity.xcodeproj \
+            -scheme PESDownloadActivity \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$GITHUB_WORKSPACE/build-liveactivity" \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Verify build products
+        run: |
+          products="$GITHUB_WORKSPACE/build-liveactivity/Build/Products/Release-iphoneos"
+          test -d "$products/PESLiveActivity.framework"
+          test -f "$products/PESLiveActivity.framework/Headers/PESLiveActivity-Swift.h"
+          test -f "$products/PESLiveActivity.framework/PESLiveActivity"
+          test -d "$products/PESDownloadActivity.appex"
+          test -f "$products/PESDownloadActivity.appex/Info.plist"
+          echo "PASS: framework binary, Swift interface, and extension bundle exist for iOS device SDK."

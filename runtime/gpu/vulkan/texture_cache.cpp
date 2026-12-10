@@ -398,6 +398,7 @@ namespace
         uint32_t allocPool = 0;   // the pool the last set came from
         // Images nothing names any more, waiting to be destroyed a few a frame.
         std::deque<Image> doomed;
+        bool doomedSafe = false;  // device was idled after the latest release
         Image fallback;
         Image fallbackCube, fallback3D;   // for slots declared as a cube map, a volume
         uint64_t kindMismatches = 0;
@@ -1514,6 +1515,19 @@ namespace
     void SweepSets()
     {
         g.lastSet = nullptr;
+
+        // Descriptor sets can still be referenced by recorded or in-flight
+        // command buffers. A frame-age grace period is not proof that the GPU
+        // has finished with them, just as it is not proof for image lifetime.
+        bool hasExpired = false;
+        for (const auto& [key, entry] : g.sets)
+            if (g.frame - entry.lastUsed >= kUnusedFrames) { hasExpired = true; break; }
+        if (!hasExpired)
+            for (const State::Set& entry : g.retiredSets)
+                if (g.frame - entry.lastUsed >= kUnusedFrames) { hasExpired = true; break; }
+        if (hasExpired && !vk::renderer::BeforeTextureDestroy())
+            return;
+
         for (auto entry = g.sets.begin(); entry != g.sets.end();)
         {
             if (g.frame - entry->second.lastUsed < kUnusedFrames) { ++entry; continue; }
@@ -1552,6 +1566,7 @@ namespace
             g.byContent.erase(entry);
         g.liveBytes -= image.bytes;
         g.doomed.push_back(std::move(image));
+        g.doomedSafe = false;
         image = Image{};
         g.freeIds.push_back(id);
     }
@@ -1741,7 +1756,15 @@ void vk::textures::NewFrame()
         if (g.liveBytes > g.budget) Evict();
     }
     SweepImages();
-    DestroyDoomed();
+    // A frame-age grace period is not a GPU-completion guarantee. Idle once
+    // after each batch of releases, then destroy the now-safe queue gradually
+    // without stalling every subsequent frame.
+    if (!g.doomed.empty() && !g.doomedSafe)
+        g.doomedSafe = vk::renderer::BeforeTextureDestroy();
+    if (g.doomedSafe)
+        DestroyDoomed();
+    if (g.doomed.empty())
+        g.doomedSafe = false;
 }
 
 void vk::textures::BeginUploads(uint32_t index)

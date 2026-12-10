@@ -1,0 +1,40 @@
+name: PESLiveActivity
+options:
+  deploymentTarget:
+    iOS: "16.1"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "16.1"
+    CODE_SIGNING_ALLOWED: "NO"
+targets:
+  PESLiveActivity:
+    type: framework
+    platform: iOS
+    sources:
+      - Shared
+      - Manager
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.pes2017.recomp.liveactivity
+        DEFINES_MODULE: YES
+        SKIP_INSTALL: YES
+  PESDownloadActivity:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Widget
+    dependencies:
+      - target: PESLiveActivity
+        embed: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.pes2017.recomp.DownloadActivity
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+    info:
+      path: Widget/Info.plist
+      properties:
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+          NSExtensionPrincipalClass: "$(PRODUCT_MODULE_NAME).PESDownloadActivityBundle"

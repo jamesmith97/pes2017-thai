@@ -89,6 +89,9 @@ namespace vk::renderer
     // reads (gpu/memory_watch.h).
     uint64_t CompletedSubmission();
 
+    // Retire cached images only after recorded commands and all submitted GPU work are finished.
+    bool BeforeTextureDestroy();
+
     // The command stream is about to write [physical, physical + size) -- the
     // image pool's copy, at its draw. A texture a draw of the submission being
     // recorded already samples must not be re-read after the write, because

@@ -169,6 +169,8 @@ namespace android::audio
     uint32_t QueuedFrames();
     bool IsOpen();
     void SetMuted(bool muted);
+    // Latest post-downmix signal peak (0.0..1.0), sampled by the iOS HUD.
+    float OutputPeak();
 }
 
 // ---- the Vulkan driver ----------------------------------------------------

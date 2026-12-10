@@ -32,6 +32,7 @@
 "Widescreen" = "จอกว้าง";
 "Compressed textures" = "พื้นผิวแบบบีบอัด";
 "Frame rate" = "อัตราเฟรม";
+"30 fps (battery saver)" = "30 fps (ประหยัดแบต)";
 "30 fps + frame generation" = "30 fps + สร้างเฟรมเพิ่ม";
 "Show frame rate" = "แสดงอัตราเฟรม";
 "Touch controls" = "ปุ่มสัมผัส";
@@ -59,6 +60,7 @@
 "Set piece button" = "ปุ่มลูกตั้งเตะ";
 "Manual passing" = "การส่งบอลแมนนวล";
 "Full pad" = "จอยเต็มรูปแบบ";
+"Two players (touch + controller)" = "เล่น 2 คน (ปุ่มบนจอ + จอย)";
 "Haptics" = "การสั่นตอบสนอง";
 "Behaviour" = "พฤติกรรม";
 "Pause when leaving: a notification, Control Centre or the app switcher presses START first, so the match is paused when you come back." = "หยุดเกมเมื่อออกจากแอป: เมื่อมีการแจ้งเตือน ศูนย์ควบคุม หรือสลับแอป ระบบจะกดปุ่มเริ่มให้ก่อน เมื่อกลับมาแมตช์จึงหยุดอยู่";
@@ -75,3 +77,7 @@
 "Performance and battery footer" = "โหมดสมดุลลดระดับความสำคัญการจัดตาราง CPU ในระดับพอเหมาะ โดยยังคงตอบสนองได้ดี ทั้งนี้ iOS เป็นผู้ควบคุมความถี่ CPU และอุณหภูมิ";
 
 "FPS position: top-right (off = top-left)" = "ตำแหน่ง FPS: มุมขวาบน (ปิด = มุมซ้ายบน)";
+
+"Thermal protection" = "การป้องกันความร้อน";
+"Automatically reduces rendering load when iPhone thermal state rises, and gradually restores the selected quality after cooling. Uses iOS thermal status, not a fabricated temperature reading." = "ลดภาระการเรนเดอร์โดยอัตโนมัติเมื่อสถานะความร้อนของ iPhone สูงขึ้น และค่อย ๆ คืนคุณภาพที่เลือกเมื่อเครื่องเย็นลง โดยใช้สถานะความร้อนจาก iOS ไม่ได้ใช้ตัวเลขอุณหภูมิที่คาดเดาขึ้นเอง";
+"Automatic thermal protection" = "ระบบป้องกันความร้อนอัตโนมัติ";

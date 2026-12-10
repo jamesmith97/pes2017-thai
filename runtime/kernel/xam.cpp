@@ -394,6 +394,7 @@ namespace
 {
     constexpr uint32_t kAppXGI = 0xFB;        // the game-invite / session app
     constexpr uint32_t kAppXLiveBase = 0xFC;  // Live itself: storage, invitations, NAT
+    constexpr uint32_t kAppXmp = 0xFA;        // the Xbox Music Player (the player's own soundtrack)
 
     // What a message answers: its result, and for an asynchronous one the
     // extended error the caller reads from the overlapped block.
@@ -855,8 +856,45 @@ namespace
         }
     }
 
+    // The music player. The title asks it whether the player's own soundtrack
+    // has taken over the background music, and mutes its BGM if so. Every
+    // answer is an out-pointer inside the message buffer; answered "success"
+    // with nothing written, the title reads whatever its stack held, which is
+    // the likely reason the 12 BGM songs stayed silent on iOS while every other
+    // sound played (the XMA decoder is never used: 0 kicks). The answers are
+    // Xenia's (xmp_app.cc): nothing playing, the title in control, not locked.
+    Reply Xmp(uint32_t message, uint32_t buffer, uint32_t length)
+    {
+        auto word = [&](uint32_t index) -> uint32_t {
+            if (!buffer || (length && length < (index + 1) * 4)) return 0;
+            return GuestPtr<be32>(buffer)[index];
+        };
+        auto put = [](uint32_t address, uint32_t value) {
+            if (auto* out = address ? GuestPtr<be32>(address) : nullptr) *out = value;
+        };
+        {
+            static std::mutex lock;
+            static std::set<uint32_t> seen;
+            std::lock_guard g(lock);
+            if (seen.insert(message).second)
+                LOGI("xmp: message %08x, buffer %08X (%u bytes): %08X %08X %08X %08X %08X", message, buffer,
+                     length, word(0), word(1), word(2), word(3), word(4));
+        }
+        switch (message)
+        {
+        case 0x00070009: put(word(1), 0); break;                       // XMPGetStatus: idle
+        case 0x0007000B:                                                // XMPGetVolume: full
+            put(word(1), 0x3F800000u); break;                           // 1.0f
+        case 0x0007001B: put(word(1), 0); put(word(2), 0); break;     // XMPGetPlaybackController
+        case 0x00070029: put(word(1), 0); put(word(2), 0); put(word(3), 0); break;  // XMPGetPlaybackBehavior
+        default: break;                                                 // the rest change state nobody keeps
+        }
+        return {};
+    }
+
     bool Handled(uint32_t app, uint32_t message)
     {
+        if (app == kAppXmp) return true;
         if (app == kAppXGI)
             return message == 0x000B0010 || message == 0x000B0011 || message == 0x000B0018;
         if (app == kAppXLiveBase)
@@ -879,6 +917,7 @@ namespace
                 LOGI("xam: message %02x/%08x answered with success", app, message);
             return {};
         }
+        if (app == kAppXmp) return Xmp(message, param1, param2);
         if (app == kAppXGI)
         {
             switch (message)
