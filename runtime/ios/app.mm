@@ -131,13 +131,28 @@ namespace
     void InstallReport(const char* file, uint64_t done, uint64_t total, void*)
     {
         char text[512];
+        // Bytes a second over the last few seconds, for installs from the
+        // network where this is the download speed.
+        static double lastTime = 0, speed = 0;
+        static uint64_t lastDone = 0;
+        const double now = CACurrentMediaTime();
+        if (done < lastDone || lastTime == 0) { lastDone = done; lastTime = now; speed = 0; }
+        else if (now - lastTime >= 1.0)
+        {
+            const double sample = double(done - lastDone) / (now - lastTime);
+            speed = speed > 0 ? 0.7 * speed + 0.3 * sample : sample;
+            lastDone = done; lastTime = now;
+        }
         if (total)
-            // Keep the progress label short and deterministic: the percentage
-            // and byte counts must remain visible on narrow iPhone screens.
-            // The current filename is available in installer diagnostics.
-            std::snprintf(text, sizeof text, "ติดตั้ง %.1f%% · %.2f/%.2f GB",
+        {
+            // "ไฟล์ 3/41 · dt34_x36.cpk · 42.1% · 3.10/7.36 GB · 12.3 MB/s"
+            char rate[48] = "";
+            if (speed > 0) std::snprintf(rate, sizeof rate, " · %.1f MB/s", speed / 1e6);
+            std::snprintf(text, sizeof text, "%s · %.1f%% · %.2f/%.2f GB%s",
+                          file && file[0] ? file : "ติดตั้ง",
                           100.0 * double(done) / double(total),
-                          double(done) / 1e9, double(total) / 1e9);
+                          double(done) / 1e9, double(total) / 1e9, rate);
+        }
         else
             std::snprintf(text, sizeof text, "⏳ %s", file && file[0] ? file : "กำลังเตรียมการติดตั้ง");
         {
@@ -1357,7 +1372,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     const CGFloat actionY = statusY + statusH + 5.0 * scale;
     _status.frame = CGRectMake(pad, statusY, innerW, statusH);
     _status.numberOfLines = 1;
-    _downloadStatus.frame = CGRectMake(pad, controlsY - 34.0 * scale, innerW, 17.0 * scale);
+    _downloadStatus.frame = CGRectMake(pad, controlsY - 38.0 * scale, innerW, 18.0 * scale);
 
     const CGFloat actionH = (compact ? 34.0 : 42.0) * scale;
     const CGFloat actionGap = 7.0 * scale;
@@ -1371,7 +1386,13 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
                                                              weight:UIFontWeightSemibold];
     _downloadBackupButton.titleLabel.font = [UIFont systemFontOfSize:MAX(8.0, 12.0 * scale)
                                                                weight:UIFontWeightSemibold];
-    _downloadProgress.frame = CGRectMake(pad, controlsY - 13.0 * scale, innerW, 7.0 * scale);
+    // A thicker bar than UIProgressView's hairline: its height is fixed, so
+    // it is laid out plain and then stretched about its centre.
+    _downloadProgress.transform = CGAffineTransformIdentity;
+    _downloadProgress.frame = CGRectMake(pad, controlsY - 12.0 * scale, innerW, 4.0 * scale);
+    _downloadProgress.transform = CGAffineTransformMakeScale(1.0, 3.0);
+    _downloadProgress.layer.cornerRadius = 2.0 * scale;
+    _downloadProgress.clipsToBounds = YES;
 
     // Keep the three download controls as the topmost hit targets in their row.
     // This avoids decorative/status subviews intercepting taps after relayout.

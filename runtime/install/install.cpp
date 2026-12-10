@@ -467,13 +467,21 @@ namespace
         }
 
         setPhase("กำลังติดตั้งไฟล์เกม");
+        {
+            // setPhase clears the total; the copy needs it back, or the player
+            // sees only file names and no percentage for the whole copy.
+            std::lock_guard lock(progress.lock);
+            progress.total = needed;
+        }
         LOGI("install: phase=copy begin files=%zu bytes=%llu", copy.size(), (unsigned long long)needed);
         std::vector<uint8_t> buffer(8 << 20);
+        size_t fileNumber = 0;
         for (const auto* file : copy)
         {
             {
                 std::lock_guard lock(progress.lock);
-                progress.file = file->name;
+                progress.file = "ไฟล์ " + std::to_string(++fileNumber) + "/" + std::to_string(copy.size()) +
+                                " · " + file->name;
             }
             const fs::path to = folder / install::FromUtf8(file->name);
             std::error_code directoryError;
