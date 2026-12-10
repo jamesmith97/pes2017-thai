@@ -1854,11 +1854,17 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     NSString* heading = @"การตั้งค่า";
     if ([category isEqualToString:@"display"]) {
         heading = @"การแสดงผล";
+        // The Sharp option upscales 720p with FSR to the screen's own
+        // resolution, so show the panel's real output height (its shorter
+        // side in pixels), which is above 1080p on modern iPhones.
+        const CGRect nativePx = UIScreen.mainScreen.nativeBounds;
+        const long outputP = lround(MIN(nativePx.size.width, nativePx.size.height));
+        NSString* sharpTitle = [NSString stringWithFormat:@"Sharp · 720p → %ldp (FSR)", outputP];
         items = @[
             @{@"key":@"resolution", @"title":@"ความละเอียด", @"options":@[
                 @{@"title":@"ประหยัด · 960 × 540", @"value":@"performance"},
                 @{@"title":@"Native · 1280 × 720", @"value":@"native"},
-                @{@"title":@"Sharp · 720p + FSR", @"value":@"sharp"}]},
+                @{@"title":sharpTitle, @"value":@"sharp"}]},
             @{@"key":@"widescreen", @"title":@"อัตราส่วนเต็มจอ", @"options":@[
                 @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]}
         ];
@@ -2064,11 +2070,17 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     NSString* heading = @"การตั้งค่า";
     if ([category isEqualToString:@"display"]) {
         heading = @"การแสดงผล";
+        // The Sharp option upscales 720p with FSR to the screen's own
+        // resolution, so show the panel's real output height (its shorter
+        // side in pixels), which is above 1080p on modern iPhones.
+        const CGRect nativePx = UIScreen.mainScreen.nativeBounds;
+        const long outputP = lround(MIN(nativePx.size.width, nativePx.size.height));
+        NSString* sharpTitle = [NSString stringWithFormat:@"Sharp · 720p → %ldp (FSR)", outputP];
         items = @[
             @{@"key":@"resolution", @"title":@"ความละเอียด", @"options":@[
                 @{@"title":@"ประหยัด · 960 × 540", @"value":@"performance"},
                 @{@"title":@"Native · 1280 × 720", @"value":@"native"},
-                @{@"title":@"Sharp · 720p + FSR", @"value":@"sharp"}]},
+                @{@"title":sharpTitle, @"value":@"sharp"}]},
             @{@"key":@"widescreen", @"title":@"อัตราส่วนเต็มจอ", @"options":@[
                 @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]}
         ];

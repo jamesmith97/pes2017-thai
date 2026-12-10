@@ -23,7 +23,7 @@
 			<array>
 				<string>Performance</string>
 				<string>Native (720p)</string>
-				<string>Sharp (720p + FSR)</string>
+				<string>Sharp (720p → screen, FSR)</string>
 			</array>
 			<key>Type</key>
 			<string>PSMultiValueSpecifier</string>
