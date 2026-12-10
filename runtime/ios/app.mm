@@ -1582,7 +1582,6 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     // reachable during a match without opening the settings page.
     _ball = [[PESQuickBall alloc] initWithFrame:CGRectMake(0, 0, 58, 58)];
     _ball.hidden = YES;
-    __weak PESViewController* weakSelf = self;
     _ball.onControlOpacity = ^(CGFloat a) {
         PESViewController* s = weakSelf; if (s) [s->_touch setControlOpacity:a];
     };
