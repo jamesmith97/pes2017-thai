@@ -71,8 +71,6 @@ jobs:
         run: |
           if [ "$GITHUB_REF" = "refs/heads/feature/ios-launcher-ui" ]; then
             echo "feature branch: the IPA will be this run's artifact"
-          elif [ "$PRIVATE_REPO" = "true" ]; then
-            echo "private repository: the IPA will be this run's artifact"
           elif [ -z "$RELEASE_TOKEN" ] || [ -z "$RELEASE_REPO" ]; then
             echo "::error::Add RELEASE_REPO and RELEASE_TOKEN secrets"
             exit 1
@@ -469,7 +467,10 @@ jobs:
           ls -lh "$ipa_name"
 
       - name: Release to the private repository
-        if: env.PRIVATE_REPO != 'true' && github.ref != 'refs/heads/feature/ios-launcher-ui'
+        # Always release to RELEASE_REPO, even when this source repo is private
+        # (ToTo made pes2017-thai private for IP; the IPA pipeline still needs
+        # the ios-build-N release so the public publish workflow can copy it).
+        if: github.ref != 'refs/heads/feature/ios-launcher-ui'
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           RELEASE_REPO: ${{ secrets.RELEASE_REPO }}
