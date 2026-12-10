@@ -251,9 +251,13 @@ bool vk::renderer::Initialise()
                 std::fclose(f);
             }
 #endif
-            asked = std::clamp(asked, 0.5, 1.0);
+            // 0.5 to 1.5: below 1 draws the scene smaller (lighter), above 1
+            // draws it larger (1.5 = a real 1920x1080, upscaled by FSR to the
+            // screen). 1.5 is the most the full-frame surfaces hold (1280x1.5
+            // = 1920 <= the 2048 target cap).
+            asked = std::clamp(asked, 0.5, 1.5);
             g.sceneScale = float(std::round(asked * 16.0) / 16.0);
-            if (g.sceneScale < 1.0f)
+            if (g.sceneScale != 1.0f)
                 LOGI("renderer: the scene is drawn at %.4g of 1280x720 (%ux%u)", g.sceneScale,
                      HostOf(1280, g.sceneScale), HostOf(720, g.sceneScale));
 

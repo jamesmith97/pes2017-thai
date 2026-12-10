@@ -5,6 +5,7 @@
 "Performance" = "ประสิทธิภาพ";
 "Native (720p)" = "ค่าดั้งเดิม (720p)";
 "Sharp (720p + FSR)" = "คมชัด (720p + FSR)";
+"Sharp (1080p + FSR)" = "คมชัด (1080p + FSR)";
 "HD (renders 1440p, experimental)" = "HD (วาดจริง 1440p, ทดลอง)";
 "Sharpness (Sharp only)" = "ความคมชัด (เฉพาะโหมด Sharp)";
 "Soft" = "นุ่ม";

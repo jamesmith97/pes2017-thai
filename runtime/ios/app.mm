@@ -433,6 +433,13 @@ namespace
             setenv("PES17_SCENE_SCALE", "1", 0);
             setenv("PES17_UPSCALER", "fsr", 0);
         }
+        else if ([resolution isEqualToString:@"fsr1080"])
+        {
+            // Draw the scene at a real 1920x1080 (1.5x) and let FSR take it the
+            // rest of the way to the screen. Between Sharp and HD for heat.
+            setenv("PES17_SCENE_SCALE", "1.5", 0);
+            setenv("PES17_UPSCALER", "fsr", 0);
+        }
         else if ([resolution isEqualToString:@"hd"])
         {
             setenv("PES17_SCENE_SCALE", "1", 0);
@@ -1854,6 +1861,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
                 @{@"title":@"ประหยัด · 960 × 540", @"value":@"performance"},
                 @{@"title":@"Native · 1280 × 720", @"value":@"native"},
                 @{@"title":@"Sharp · 720p + FSR", @"value":@"sharp"},
+                @{@"title":@"Sharp · 1080p + FSR", @"value":@"fsr1080"},
                 @{@"title":@"HD · วาดจริง 1440p (ทดลอง)", @"value":@"hd"}]},
             @{@"key":@"widescreen", @"title":@"อัตราส่วนเต็มจอ", @"options":@[
                 @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]}
@@ -2065,6 +2073,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
                 @{@"title":@"ประหยัด · 960 × 540", @"value":@"performance"},
                 @{@"title":@"Native · 1280 × 720", @"value":@"native"},
                 @{@"title":@"Sharp · 720p + FSR", @"value":@"sharp"},
+                @{@"title":@"Sharp · 1080p + FSR", @"value":@"fsr1080"},
                 @{@"title":@"HD · วาดจริง 1440p (ทดลอง)", @"value":@"hd"}]},
             @{@"key":@"widescreen", @"title":@"อัตราส่วนเต็มจอ", @"options":@[
                 @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]}
