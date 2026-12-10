@@ -2731,7 +2731,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     if (done) return;
     done = YES;
     NSURL* manifest = [NSURL URLWithString:
-        @"https://raw.githubusercontent.com/jamesmith97/pes2017-thai/claude/project-thread-ruaa7d/updates.json"];
+        @"https://raw.githubusercontent.com/jamesmith97/pes17-th-releases/main/updates.json"];
     if (!manifest) return;
     NSURLSessionConfiguration* cfg = [NSURLSessionConfiguration ephemeralSessionConfiguration];
     cfg.requestCachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
