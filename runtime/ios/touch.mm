@@ -508,7 +508,7 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
     self.opaque = NO;
 
     NSUserDefaults* d = NSUserDefaults.standardUserDefaults;
-    _fullPad = [d boolForKey:@"full_pad"];
+    _fullPad = [d objectForKey:@"full_pad"] ? [d boolForKey:@"full_pad"] : YES;
     _manual = [d boolForKey:@"manual_pass"];
     _haptics = [d objectForKey:@"haptics"] ? [d boolForKey:@"haptics"] : YES;
     const NSInteger ms = [d objectForKey:@"gesture_ms"] ? [[d stringForKey:@"gesture_ms"] integerValue] : 500;
@@ -698,7 +698,7 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
     NSUserDefaults* d = NSUserDefaults.standardUserDefaults;
     [self releaseAll];
 
-    _fullPad = [d boolForKey:@"full_pad"];
+    _fullPad = [d objectForKey:@"full_pad"] ? [d boolForKey:@"full_pad"] : YES;
     _tactics = false;
     _manual = [d boolForKey:@"manual_pass"];
     const BOOL haptics = [d objectForKey:@"haptics"] ? [d boolForKey:@"haptics"] : YES;
