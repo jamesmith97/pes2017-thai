@@ -892,6 +892,10 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 @property(nonatomic, strong) UILabel *availableLabel;
 @property(nonatomic, strong) UILabel *thermalLabel;
 @property(nonatomic, strong) UIView *thermalDot;
+@property(nonatomic, strong) UIView *batteryBody;   // outline of the battery
+@property(nonatomic, strong) UIView *batteryNub;    // the little tip
+@property(nonatomic, strong) UIView *batteryFill;   // how full, by width
+@property(nonatomic, strong) UILabel *batteryLabel; // "แบต 85%" (⚡ while charging)
 - (void)updateFPS:(double)fps thermalState:(NSProcessInfoThermalState)state;
 - (void)applySettings;
 @end
@@ -936,6 +940,26 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     self.thermalLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
     [self addSubview:self.thermalLabel];
 
+    // Battery: a drawn battery outline whose inner bar shows the charge, plus a
+    // "แบต NN%" label. The device only reports the level once monitoring is on.
+    UIDevice.currentDevice.batteryMonitoringEnabled = YES;
+    self.batteryBody = [UIView new];
+    self.batteryBody.layer.borderWidth = 1.0;
+    self.batteryBody.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.85].CGColor;
+    self.batteryBody.layer.cornerRadius = 2.0;
+    [self addSubview:self.batteryBody];
+    self.batteryFill = [UIView new];
+    self.batteryFill.layer.cornerRadius = 1.0;
+    [self.batteryBody addSubview:self.batteryFill];
+    self.batteryNub = [UIView new];
+    self.batteryNub.backgroundColor = [UIColor colorWithWhite:1 alpha:0.85];
+    self.batteryNub.layer.cornerRadius = 0.5;
+    [self addSubview:self.batteryNub];
+    self.batteryLabel = [UILabel new];
+    self.batteryLabel.font = [UIFont monospacedDigitSystemFontOfSize:12 weight:UIFontWeightSemibold];
+    self.batteryLabel.textColor = UIColor.whiteColor;
+    [self addSubview:self.batteryLabel];
+
     [self applySettings];
     return self;
 }
@@ -954,7 +978,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     [super layoutSubviews];
     CGFloat width = CGRectGetWidth(self.bounds);
     CGFloat height = CGRectGetHeight(self.bounds);
-    CGFloat scale = MIN(width / 220.0, height / 68.0);
+    CGFloat scale = MIN(width / 220.0, height / 86.0);
     NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
     CGFloat preferredFPS = [d objectForKey:@"hud_fps_size"] ? [d doubleForKey:@"hud_fps_size"] : 11.0;
     self.fpsLabel.font = [UIFont monospacedDigitSystemFontOfSize:MIN(20.0, MAX(15.0, preferredFPS + 7.0)) * scale weight:UIFontWeightBold];
@@ -962,15 +986,37 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     self.memoryLabel.font = [UIFont monospacedDigitSystemFontOfSize:12.0 * scale weight:UIFontWeightSemibold];
     self.availableLabel.font = [UIFont monospacedDigitSystemFontOfSize:12.0 * scale weight:UIFontWeightMedium];
     self.thermalLabel.font = [UIFont systemFontOfSize:12.0 * scale weight:UIFontWeightSemibold];
+    self.batteryLabel.font = [UIFont monospacedDigitSystemFontOfSize:12.0 * scale weight:UIFontWeightSemibold];
     CGFloat inset = 11.0 * scale;
     CGFloat topRowY = 3.0 * scale;
     self.fpsLabel.frame = CGRectMake(inset, topRowY, width * 0.57 - inset, 23.0 * scale);
     self.frameTimeLabel.frame = CGRectMake(width * 0.60, topRowY, width * 0.36, 23.0 * scale);
     self.memoryLabel.frame = CGRectMake(inset, 28.0 * scale, width * 0.49, 19.0 * scale);
     self.availableLabel.frame = CGRectMake(width * 0.51, 28.0 * scale, width * 0.45, 19.0 * scale);
+    // Battery row: the drawn battery, then "แบต NN%".
+    CGFloat batY = 48.0 * scale;
+    CGFloat batBodyW = 22.0 * scale, batBodyH = 11.0 * scale;
+    self.batteryBody.layer.borderWidth = MAX(0.75, 1.0 * scale);
+    self.batteryBody.layer.cornerRadius = 2.0 * scale;
+    self.batteryBody.frame = CGRectMake(inset + 2.0 * scale, batY, batBodyW, batBodyH);
+    self.batteryNub.layer.cornerRadius = 0.5 * scale;
+    self.batteryNub.frame = CGRectMake(CGRectGetMaxX(self.batteryBody.frame), batY + batBodyH * 0.3,
+                                       2.0 * scale, batBodyH * 0.4);
+    self.batteryLabel.frame = CGRectMake(inset + 2.0 * scale + batBodyW + 8.0 * scale, batY - 3.0 * scale,
+                                         width - inset - batBodyW - 18.0 * scale, 18.0 * scale);
     self.thermalDot.layer.cornerRadius = 5.5 * scale;
     self.thermalDot.frame = CGRectMake(inset + 2.0 * scale, height - 19.0 * scale, 11.0 * scale, 11.0 * scale);
     self.thermalLabel.frame = CGRectMake(inset + 23.0 * scale, height - 22.0 * scale, width - inset - 34.0 * scale, 18.0 * scale);
+    [self layoutBatteryFill];
+}
+
+// Fill width tracks the charge; the inset keeps it inside the 1px border.
+- (void)layoutBatteryFill {
+    const float level = UIDevice.currentDevice.batteryLevel; // 0..1, or -1 unknown
+    const CGRect inner = CGRectInset(self.batteryBody.bounds, 1.5, 1.5);
+    const CGFloat frac = level < 0 ? 0.0 : MIN(1.0f, MAX(0.0f, level));
+    self.batteryFill.frame = CGRectMake(inner.origin.x, inner.origin.y,
+                                        inner.size.width * frac, inner.size.height);
 }
 - (void)updateFPS:(double)fps thermalState:(NSProcessInfoThermalState)state {
     const double safeFPS = std::isfinite(fps) && fps > 0.0 ? fps : 0.0;
@@ -1018,6 +1064,28 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     self.thermalDot.backgroundColor = thermalColor;
     self.thermalLabel.text = thermalText;
     self.thermalLabel.textColor = thermalColor;
+
+    // Battery: colour the fill by how much is left (green > 20%, amber ≤ 20%,
+    // red ≤ 10%; green while charging), and show the percentage with a ⚡ when
+    // plugged in.
+    UIDevice *dev = UIDevice.currentDevice;
+    const float level = dev.batteryLevel;          // 0..1, -1 when unknown
+    const UIDeviceBatteryState bState = dev.batteryState;
+    const BOOL charging = (bState == UIDeviceBatteryStateCharging || bState == UIDeviceBatteryStateFull);
+    if (level < 0.0f) {
+        self.batteryLabel.text = @"แบต —";
+        self.batteryFill.backgroundColor = [UIColor colorWithWhite:1 alpha:0.5];
+    } else {
+        const int pct = (int)std::lround(level * 100.0);
+        self.batteryLabel.text = charging
+            ? [NSString stringWithFormat:@"แบต %d%% ⚡", pct]
+            : [NSString stringWithFormat:@"แบต %d%%", pct];
+        UIColor *fillColor = UIColor.systemGreenColor;
+        if (!charging && level <= 0.10f)      fillColor = UIColor.systemRedColor;
+        else if (!charging && level <= 0.20f) fillColor = UIColor.systemYellowColor;
+        self.batteryFill.backgroundColor = fillColor;
+    }
+    [self layoutBatteryFill];
 }
 @end
 
@@ -1318,7 +1386,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     // before this view controller registered its observer.
     [_downloadManager publishCurrentState];
 
-    _thermalHUD = [[PESThermalHUD alloc] initWithFrame:CGRectMake(0, 0, 220, 68)];
+    _thermalHUD = [[PESThermalHUD alloc] initWithFrame:CGRectMake(0, 0, 220, 86)];
     _thermalHUD.hidden = YES;
     _thermalHUD.userInteractionEnabled = NO;
     [_game addSubview:_thermalHUD];
@@ -1400,7 +1468,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
             ? [NSUserDefaults.standardUserDefaults doubleForKey:@"hud_scale"] : 0.75;
         if (!std::isfinite(hudScale)) hudScale = 0.75;
         hudScale = MIN(1.0, MAX(0.4, hudScale));
-        const CGFloat hudW = 220.0 * scale * hudScale, hudH = 68.0 * scale * hudScale;
+        const CGFloat hudW = 220.0 * scale * hudScale, hudH = 86.0 * scale * hudScale;
         _thermalHUD.frame = CGRectMake([NSUserDefaults.standardUserDefaults boolForKey:@"fps_top_right"]
             ? w - safe.right - hudW - 8.0 * scale : MAX(4.0 * scale, safe.left - 18.0 * scale),
             edgeTop + 2.0 * scale, hudW, hudH);
