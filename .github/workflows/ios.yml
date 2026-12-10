@@ -51,7 +51,7 @@ jobs:
           echo "Building ref: $GITHUB_REF"
           echo "Building commit: $GITHUB_SHA"
           case "$GITHUB_REF" in
-            refs/heads/feature/ios-launcher-ui|refs/heads/feature/ios-launcher-settings|refs/heads/fix/ios-disable-live-activity-extension|refs/heads/fix/ios-bgm-diagnostics-settings-hud|refs/heads/fix/ios-xma-all-store-hooks|refs/heads/diagnostic/xma-api-lifecycle-counters|refs/heads/claude/project-thread-ruaa7d)
+            refs/heads/feature/ios-launcher-ui|refs/heads/feature/ios-launcher-settings|refs/heads/fix/ios-disable-live-activity-extension|refs/heads/fix/ios-bgm-diagnostics-settings-hud|refs/heads/fix/ios-xma-all-store-hooks|refs/heads/diagnostic/xma-api-lifecycle-counters|refs/heads/claude/project-thread-ruaa7d|refs/heads/main)
               ;;
             *)
               echo "::error::Run this workflow from an approved iOS source branch, including diagnostic/xma-api-lifecycle-counters."
