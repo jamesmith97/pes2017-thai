@@ -108,9 +108,14 @@ jobs:
             wait
           fi
           df -h / | tail -1
+          # ninja and zstd are needed. ccache only helps within a run (its
+          # cache is not kept between runs here), and installing it on a
+          # runner without it pulled a large dependency tree that stalled the
+          # step (builds 146 and 148), so it is used only when already there.
           missing=""
-          for tool in ninja ccache zstd xcodegen; do command -v "$tool" >/dev/null || missing="$missing $tool"; done
+          for tool in ninja zstd; do command -v "$tool" >/dev/null || missing="$missing $tool"; done
           [ -z "$missing" ] || brew install $missing >/dev/null
+          if command -v ccache >/dev/null; then echo "LAUNCHER=ccache" >> "$GITHUB_ENV"; else echo "ccache: not on this runner, building without it"; fi
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
 
@@ -334,9 +339,9 @@ jobs:
             -DCMAKE_OSX_SYSROOT=iphoneos \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG" \
-            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
-            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-            -DCMAKE_OBJCXX_COMPILER_LAUNCHER=ccache \
+            ${LAUNCHER:+-DCMAKE_C_COMPILER_LAUNCHER=$LAUNCHER} \
+            ${LAUNCHER:+-DCMAKE_CXX_COMPILER_LAUNCHER=$LAUNCHER} \
+            ${LAUNCHER:+-DCMAKE_OBJCXX_COMPILER_LAUNCHER=$LAUNCHER} \
             -DPES17_DIAGNOSTICS="$diagnostics" \
             -DPES17_VULKAN_INCLUDE="$MOLTENVK_INCLUDE" \
             ${PPC_PREBUILT:+-DPES17_PREBUILT_PPC="$PPC_PREBUILT"} \
@@ -350,7 +355,7 @@ jobs:
       - name: Build the recompiled code and link
         run: |
           ninja -C build-ios -j3 pes17
-          ccache -s | tail -5
+          if [ -n "$LAUNCHER" ]; then ccache -s | tail -5; fi
 
       - name: Keep the compiled game code
         if: env.PPC_PREBUILT == ''
