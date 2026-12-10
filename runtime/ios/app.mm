@@ -374,7 +374,7 @@ namespace
             [d setBool:YES forKey:@"pes17_full_pad_default_v1"];
         }
         [d registerDefaults:@{ @"resolution": @"native", @"widescreen": @YES, @"framerate": @"60", @"thermal_protection": @YES,
-                               @"manual_pass": @NO, @"full_pad": @YES, @"haptics": @YES,
+                               @"manual_pass": @NO, @"full_pad": @YES, @"haptics": @YES, @"pad_player2": @NO,
                                @"backups_kept": @"5", @"astc": @YES, @"gesture_ms": @"500", @"swipe_distance": @"medium",
                                @"msaa": @YES, @"aniso": @"16", @"fsr_sharpness": @"0.2", @"colour": @"natural",
                                @"brightness": @"normal", @"ball_size": @"1", @"show_fps": @YES, @"fps_top_right": @NO, @"hud_fps_size": @13, @"hud_thermal_thickness": @5,
@@ -1896,6 +1896,9 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
                 @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]},
             @{@"key":@"full_pad", @"title":@"แสดงปุ่มควบคุมเต็มรูปแบบ", @"options":@[
                 @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]},
+            @{@"key":@"pad_player2", @"title":@"เล่น 2 คน (ปุ่มบนจอ + จอย)", @"options":@[
+                @{@"title":@"ปิด · จอยแทนปุ่มบนจอ", @"value":@NO},
+                @{@"title":@"เปิด · จอยเป็นผู้เล่น 2", @"value":@YES}]},
             @{@"key":@"pause_on_leave", @"title":@"พักเกมเมื่อสลับแอป", @"options":@[
                 @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]}
         ];
@@ -2103,6 +2106,9 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
                 @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]},
             @{@"key":@"full_pad", @"title":@"แสดงปุ่มควบคุมเต็มรูปแบบ", @"options":@[
                 @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]},
+            @{@"key":@"pad_player2", @"title":@"เล่น 2 คน (ปุ่มบนจอ + จอย)", @"options":@[
+                @{@"title":@"ปิด · จอยแทนปุ่มบนจอ", @"value":@NO},
+                @{@"title":@"เปิด · จอยเป็นผู้เล่น 2", @"value":@YES}]},
             @{@"key":@"pause_on_leave", @"title":@"พักเกมเมื่อสลับแอป", @"options":@[
                 @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]}
         ];
@@ -2554,7 +2560,14 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 - (void)pollControllers
 {
     NSArray<GCController*>* controllers = GCController.controllers;
-    uint32_t user = 0;
+    // Two players on one phone: with "pad_player2" on, the touch controls
+    // stay player 1 and the first controller is player 2 (the game's
+    // controller 2), so it can pick the other team. Off, a controller takes
+    // over from the touch controls as player 1. Two controllers are always
+    // players 1 and 2.
+    const bool padIsPlayer2 = [NSUserDefaults.standardUserDefaults boolForKey:@"pad_player2"];
+    const uint32_t first = padIsPlayer2 ? 1 : 0;
+    uint32_t user = first;
     for (GCController* controller in controllers)
     {
         GCExtendedGamepad* g = controller.extendedGamepad;
@@ -2590,7 +2603,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     // and once a display frame filled the log with "pad gone" lines.
     for (uint32_t u = 0; u < 4; u++)
     {
-        const bool connected = u < user;
+        const bool connected = u >= first && u < user;
         if (connected != _padConnected[u])
         {
             _padConnected[u] = connected;
@@ -2600,7 +2613,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     // The on-screen controls give way to a real pad.
     // Keep them hidden on the launcher and until the first real game frame is presented.
     // A connected hardware controller still hides the touch controls.
-    const BOOL hide = user > 0 || !_playRequested || !g_started.load() || !_statusGone;
+    const BOOL hide = (!padIsPlayer2 && user > 0) || !_playRequested || !g_started.load() || !_statusGone;
     if (_touch.hidden != hide) _touch.hidden = hide;
 }
 @end
