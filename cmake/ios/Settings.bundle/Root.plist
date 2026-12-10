@@ -25,7 +25,6 @@
 				<string>Native (720p)</string>
 				<string>Sharp (720p + FSR)</string>
 				<string>Sharp (1080p + FSR)</string>
-				<string>HD (renders 1440p, experimental)</string>
 			</array>
 			<key>Type</key>
 			<string>PSMultiValueSpecifier</string>
@@ -35,7 +34,6 @@
 				<string>native</string>
 				<string>sharp</string>
 				<string>fsr1080</string>
-				<string>hd</string>
 			</array>
 		</dict>
 		<dict>

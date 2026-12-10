@@ -423,9 +423,14 @@ namespace
         // and rewriting them at every launch silently discards the player's choices.
 
         NSString* resolution = [d stringForKey:@"resolution"] ?: @"native";
-        // HD (PES17_SCALE=2) renders the whole scene at 1440p, then the
-        // screen downsamples it. It is sharper but heavy: on an A16 it ran
-        // about 45 fps. Offered as an experimental choice; the player picks it.
+        // HD (PES17_SCALE=2, 1440p) was dropped: its render targets filled the
+        // texture budget and the players and crowd went black. A phone left on
+        // it moves to the 1080p scene-scale mode, which is lighter.
+        if ([resolution isEqualToString:@"hd"])
+        {
+            resolution = @"fsr1080";
+            [d setObject:resolution forKey:@"resolution"];
+        }
         if ([resolution isEqualToString:@"performance"])
             setenv("PES17_SCENE_SCALE", "0.75", 0);
         else if ([resolution isEqualToString:@"sharp"])
@@ -439,11 +444,6 @@ namespace
             // rest of the way to the screen. Between Sharp and HD for heat.
             setenv("PES17_SCENE_SCALE", "1.5", 0);
             setenv("PES17_UPSCALER", "fsr", 0);
-        }
-        else if ([resolution isEqualToString:@"hd"])
-        {
-            setenv("PES17_SCENE_SCALE", "1", 0);
-            setenv("PES17_SCALE", "2", 0);
         }
         else
             setenv("PES17_SCENE_SCALE", "1", 0);
@@ -1861,8 +1861,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
                 @{@"title":@"ประหยัด · 960 × 540", @"value":@"performance"},
                 @{@"title":@"Native · 1280 × 720", @"value":@"native"},
                 @{@"title":@"Sharp · 720p + FSR", @"value":@"sharp"},
-                @{@"title":@"Sharp · 1080p + FSR", @"value":@"fsr1080"},
-                @{@"title":@"HD · วาดจริง 1440p (ทดลอง)", @"value":@"hd"}]},
+                @{@"title":@"Sharp · 1080p + FSR", @"value":@"fsr1080"}]},
             @{@"key":@"widescreen", @"title":@"อัตราส่วนเต็มจอ", @"options":@[
                 @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]}
         ];
@@ -2073,8 +2072,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
                 @{@"title":@"ประหยัด · 960 × 540", @"value":@"performance"},
                 @{@"title":@"Native · 1280 × 720", @"value":@"native"},
                 @{@"title":@"Sharp · 720p + FSR", @"value":@"sharp"},
-                @{@"title":@"Sharp · 1080p + FSR", @"value":@"fsr1080"},
-                @{@"title":@"HD · วาดจริง 1440p (ทดลอง)", @"value":@"hd"}]},
+                @{@"title":@"Sharp · 1080p + FSR", @"value":@"fsr1080"}]},
             @{@"key":@"widescreen", @"title":@"อัตราส่วนเต็มจอ", @"options":@[
                 @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]}
         ];
