@@ -20,6 +20,8 @@ on:
     paths-ignore:
       - "docs/**"
       - "**/*.md"
+      - "release-request.json"
+      - ".github/workflows/publish.yml"
 
 permissions:
   actions: write

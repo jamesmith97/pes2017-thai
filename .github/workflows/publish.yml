@@ -1,0 +1,70 @@
+# Publish a finished build to players: copy its IPA from the private release to
+# the public repo (pes17-th-releases) and point that repo's updates.json at it,
+# so the app's update check offers it. Triggered by editing
+# release-request.json on this branch: {"build": N, "notes": "..."}.
+# The owner approved this on 2026-12-10.
+name: Publish build to players
+
+on:
+  push:
+    branches:
+      - claude/project-thread-ruaa7d
+    paths:
+      - release-request.json
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+      PRIVATE_REPO: ${{ secrets.RELEASE_REPO }}
+      PUBLIC_REPO: jamesmith97/pes17-th-releases
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read the request
+        run: |
+          build=$(jq -r '.build' release-request.json)
+          notes=$(jq -r '.notes // ""' release-request.json)
+          case "$build" in ''|null|*[!0-9]*) echo "::error::release-request.json needs a numeric build"; exit 1;; esac
+          echo "BUILD=$build" >> "$GITHUB_ENV"
+          { echo "NOTES<<EOF_NOTES"; echo "$notes"; echo "EOF_NOTES"; } >> "$GITHUB_ENV"
+
+      - name: Copy the IPA to the public repo
+        run: |
+          tag="ios-build-$BUILD"
+          mkdir ipa && cd ipa
+          gh release download "$tag" --repo "$PRIVATE_REPO" --pattern '*.ipa'
+          ipa=$(ls *.ipa | head -1)
+          [ -n "$ipa" ] || { echo "::error::no IPA in the private release $tag"; exit 1; }
+          if gh release view "$tag" --repo "$PUBLIC_REPO" >/dev/null 2>&1; then
+            gh release upload "$tag" "$ipa" --repo "$PUBLIC_REPO" --clobber
+          else
+            gh release create "$tag" "$ipa" --repo "$PUBLIC_REPO" --target main --latest \
+              --title "PES 2017 Thai iOS — build $BUILD" \
+              --notes "${NOTES:-Build $BUILD} · ติดตั้งด้วย ESign"
+          fi
+          echo "IPA=$ipa" >> "$GITHUB_ENV"
+
+      - name: Point updates.json at it
+        run: |
+          git clone --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/${PUBLIC_REPO}.git" pub
+          cd pub
+          url="https://github.com/${PUBLIC_REPO}/releases/download/ios-build-${BUILD}/${IPA}"
+          jq -n --argjson b "$BUILD" --arg v "1.3.1" --arg n "$NOTES" --arg u "$url" \
+            '{latest_build:$b, version:$v, notes:$n, url:$u}' > updates.json
+          cat updates.json
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add updates.json
+          git commit -m "Publish build $BUILD" || echo "updates.json unchanged"
+          git push origin HEAD:main
