@@ -112,6 +112,7 @@ namespace ios::l10n
             { "LOFTED THRU", "ทะลุโด่ง" },
             { "LFT THR", "ทะลุโด่ง" },
             { "THRU", "ทะลุ" },
+            { "LOB", "โยน" },   // the full pad's B (type 1): lofted pass / cross
             { "SHOT", "ยิง" },
             { "LOW SHOT", "ยิงต่ำ" },
             { "L SHOT", "ยิงต่ำ" },

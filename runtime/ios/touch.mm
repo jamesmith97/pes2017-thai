@@ -382,7 +382,19 @@ namespace
         unsigned attackIn = 0, defendIn = 0;
         int row = 0;
         Press then;             // Sequence: pressed after `press` (d-pad ◀, then a direction)
+        CATextLayer* sub = nil; // the full pad's A B X Y: what the button does, under the letter
     };
+
+    // The full pad's face buttons: the action Settings > Button type gives
+    // each one (PASS, SHOOT, LOB, THRU), drawn under its letter.
+    const char* RoleOf(uint16_t face)
+    {
+        if (face == g_roles.pass) return "PASS";
+        if (face == g_roles.shoot) return "SHOOT";
+        if (face == g_roles.lob) return "LOB";
+        if (face == g_roles.through) return "THRU";
+        return "";
+    }
 
     // Where the player moved a control, and how big he made it.
     struct Placement
@@ -599,6 +611,10 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
     add("B", button(bits::kB), Action::Press, false, true, false, false);
     add("X", button(bits::kX), Action::Press, false, true, false, false);
     add("Y", button(bits::kY), Action::Press, false, true, false, false);
+    for (Control& c : _controls)
+        if (c.press.buttons == bits::kA || c.press.buttons == bits::kB || c.press.buttons == bits::kX ||
+            c.press.buttons == bits::kY)
+            c.sub = Text(self.layer, RoleOf(c.press.buttons), 0.9);
     // The shoulders also show for set pieces (changing the taker, the wall).
     add("LB", button(kLB), Action::Press, false, true, false, false, true);
     add("LT", lt, Action::Press, false, true, false, false, true);
@@ -731,6 +747,8 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
     }
 
     LoadRoles(d);
+    for (Control& c : _controls)
+        if (c.sub) Put(c.sub, ios::l10n::Tr(RoleOf(c.press.buttons)));
     [self layOut];
     [self showLayout];
     [self drawState];
@@ -1112,7 +1130,14 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
         c.shape.path = [UIBezierPath bezierPathWithOvalInRect:circle].CGPath;
         const size_t length = std::strlen(c.label);
         const CGFloat size = length > 4 ? c.radius * 0.36 : length > 2 ? c.radius * 0.5 : c.radius * 0.75;
-        PlaceText(c.text, c.centre, c.radius * 2.4, size);
+        if (c.sub)
+        {
+            // The letter a little higher and smaller, the action under it.
+            PlaceText(c.text, CGPointMake(c.centre.x, c.centre.y - c.radius * 0.22), c.radius * 2.4, c.radius * 0.6);
+            FitText(c.sub, CGPointMake(c.centre.x, c.centre.y + c.radius * 0.42), c.radius * 1.7, c.radius * 0.38);
+        }
+        else
+            PlaceText(c.text, c.centre, c.radius * 2.4, size);
     }
     for (Radial* r : { &_shoot, &_through, &_pass })
     {
@@ -1165,6 +1190,11 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
         // In EDIT, what the player hid shows faintly, to be shown again.
         const float faint = _editing && [self hiddenByPlayer:c.label] ? 0.35f : 1.0f;
         c.shape.opacity = c.text.opacity = faint;
+        if (c.sub)
+        {
+            c.sub.hidden = !on;
+            c.sub.opacity = faint;
+        }
     }
     if (Control* c = [self control:"PAD"]) Put(c->text, ios::l10n::Tr(_fullPad ? "GEST" : "PAD"));
     if (Control* c = [self control:"EDIT"]) Put(c->text, ios::l10n::Tr(_editing ? "DONE" : "EDIT"));
