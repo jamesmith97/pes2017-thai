@@ -9,6 +9,8 @@
 - (void)layOut;
 // Reload live control options after the in-app settings page changes them.
 - (void)reloadSettings;
+// Set the controls' opacity live (0.2-1.0) and remember it as "opacity".
+- (void)setControlOpacity:(CGFloat)opacity;
 // START pressed and let go (pause on leaving the app); works hidden too.
 + (void)tapStart;
 @end

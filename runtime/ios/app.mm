@@ -1106,6 +1106,167 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 }
 @end
 
+// ---- the floating quick-control ball --------------------------------------------
+// A small round "⚽" button that floats over the game. Drag it anywhere; tap it
+// to open a little panel with: HUD on/off, the control buttons' opacity, and the
+// ball's own opacity. Its position and the ball opacity are remembered.
+@interface PESQuickBall : UIView
+@property(nonatomic, copy) void (^onHudToggle)(BOOL on);
+@property(nonatomic, copy) void (^onControlOpacity)(CGFloat a);
+@end
+
+@implementation PESQuickBall {
+    UILabel* _face;
+    UIView* _panel;
+    CGPoint _grabOffset;
+    BOOL _dragged;
+}
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (!self) return nil;
+    self.backgroundColor = UIColor.clearColor;
+    _face = [[UILabel alloc] initWithFrame:self.bounds];
+    _face.text = @"⚽";
+    _face.textAlignment = NSTextAlignmentCenter;
+    _face.font = [UIFont systemFontOfSize:frame.size.width * 0.74];
+    _face.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    _face.layer.shadowColor = UIColor.blackColor.CGColor;
+    _face.layer.shadowOpacity = 0.55;
+    _face.layer.shadowRadius = 3.0;
+    _face.layer.shadowOffset = CGSizeMake(0, 1);
+    [self addSubview:_face];
+
+    UIPanGestureRecognizer* pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(onPan:)];
+    [self addGestureRecognizer:pan];
+    UITapGestureRecognizer* tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(onTap:)];
+    [self addGestureRecognizer:tap];
+
+    NSUserDefaults* d = NSUserDefaults.standardUserDefaults;
+    const CGFloat ba = [d objectForKey:@"ball_alpha"]
+        ? std::clamp<CGFloat>([d doubleForKey:@"ball_alpha"], 0.2, 1.0) : 0.85;
+    self.alpha = ba;
+    return self;
+}
+
+- (void)onPan:(UIPanGestureRecognizer*)g {
+    UIView* parent = self.superview;
+    if (!parent) return;
+    if (g.state == UIGestureRecognizerStateBegan) { _dragged = YES; [self hidePanel]; }
+    CGPoint t = [g translationInView:parent];
+    [g setTranslation:CGPointZero inView:parent];
+    CGPoint c = self.center;
+    c.x += t.x; c.y += t.y;
+    const CGFloat r = self.bounds.size.width * 0.5;
+    c.x = std::clamp<CGFloat>(c.x, r, parent.bounds.size.width - r);
+    c.y = std::clamp<CGFloat>(c.y, r, parent.bounds.size.height - r);
+    self.center = c;
+    if (g.state == UIGestureRecognizerStateEnded || g.state == UIGestureRecognizerStateCancelled) {
+        NSUserDefaults* d = NSUserDefaults.standardUserDefaults;
+        if (parent.bounds.size.width > 0 && parent.bounds.size.height > 0) {
+            [d setDouble:double(c.x / parent.bounds.size.width) forKey:@"ball_x"];
+            [d setDouble:double(c.y / parent.bounds.size.height) forKey:@"ball_y"];
+        }
+    }
+}
+
+- (void)onTap:(UITapGestureRecognizer*)g {
+    if (_panel) [self hidePanel]; else [self showPanel];
+}
+
+- (void)applyBallOpacity:(CGFloat)a {
+    a = std::clamp<CGFloat>(a, 0.2, 1.0);
+    self.alpha = a;
+    [NSUserDefaults.standardUserDefaults setDouble:double(a) forKey:@"ball_alpha"];
+}
+
+- (void)hidePanel { [_panel removeFromSuperview]; _panel = nil; }
+
+- (UISlider*)sliderValue:(CGFloat)v action:(SEL)sel {
+    UISlider* s = [[UISlider alloc] init];
+    s.minimumValue = 0.2f; s.maximumValue = 1.0f; s.value = float(v);
+    s.minimumTrackTintColor = [UIColor colorWithRed:0.35 green:0.78 blue:1.0 alpha:1.0];
+    [s addTarget:self action:sel forControlEvents:UIControlEventValueChanged];
+    return s;
+}
+
+- (UILabel*)caption:(NSString*)text {
+    UILabel* l = [UILabel new];
+    l.text = text;
+    l.textColor = UIColor.whiteColor;
+    l.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+    return l;
+}
+
+- (void)showPanel {
+    UIView* parent = self.superview;
+    if (!parent) return;
+    NSUserDefaults* d = NSUserDefaults.standardUserDefaults;
+
+    const CGFloat W = 250, H = 182, pad = 14;
+    UIView* p = [[UIView alloc] initWithFrame:CGRectMake(0, 0, W, H)];
+    p.backgroundColor = [UIColor colorWithWhite:0.05 alpha:0.96];
+    p.layer.cornerRadius = 16;
+    p.layer.borderWidth = 1;
+    p.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.16].CGColor;
+
+    UILabel* title = [self caption:@"เมนูด่วน"];
+    title.font = [UIFont systemFontOfSize:15 weight:UIFontWeightBold];
+    title.frame = CGRectMake(pad, 10, W - pad * 2, 20);
+    [p addSubview:title];
+
+    // HUD on/off
+    UILabel* hudL = [self caption:@"แสดง HUD"];
+    hudL.frame = CGRectMake(pad, 40, 120, 26);
+    [p addSubview:hudL];
+    UISwitch* hud = [[UISwitch alloc] init];
+    hud.on = [d objectForKey:@"show_fps"] ? [d boolForKey:@"show_fps"] : YES;
+    hud.onTintColor = [UIColor colorWithRed:0.35 green:0.78 blue:1.0 alpha:1.0];
+    hud.transform = CGAffineTransformMakeScale(0.82, 0.82);
+    hud.frame = CGRectMake(W - pad - 52, 38, 52, 30);
+    [hud addTarget:self action:@selector(hudChanged:) forControlEvents:UIControlEventValueChanged];
+    [p addSubview:hud];
+
+    // Control-buttons opacity
+    UILabel* c1 = [self caption:@"ความทึบปุ่มบังคับ"];
+    c1.frame = CGRectMake(pad, 78, W - pad * 2, 18);
+    [p addSubview:c1];
+    const CGFloat opac = [d objectForKey:@"opacity"]
+        ? std::clamp<CGFloat>([[d stringForKey:@"opacity"] doubleValue], 0.2, 1.0) : 0.8;
+    UISlider* s1 = [self sliderValue:opac action:@selector(controlOpacityChanged:)];
+    s1.frame = CGRectMake(pad, 98, W - pad * 2, 24);
+    [p addSubview:s1];
+
+    // Ball opacity
+    UILabel* c2 = [self caption:@"ความทึบปุ่มลอย"];
+    c2.frame = CGRectMake(pad, 126, W - pad * 2, 18);
+    [p addSubview:c2];
+    UISlider* s2 = [self sliderValue:self.alpha action:@selector(ballOpacityChanged:)];
+    s2.frame = CGRectMake(pad, 146, W - pad * 2, 24);
+    [p addSubview:s2];
+
+    // Place the panel beside the ball, clamped to the parent.
+    CGFloat px = self.frame.origin.x + self.frame.size.width + 8;
+    if (px + W > parent.bounds.size.width) px = self.frame.origin.x - W - 8;
+    if (px < 8) px = 8;
+    CGFloat py = self.center.y - H * 0.5;
+    py = std::clamp<CGFloat>(py, 8, parent.bounds.size.height - H - 8);
+    p.frame = CGRectMake(px, py, W, H);
+    [parent addSubview:p];
+    _panel = p;
+}
+
+- (void)hudChanged:(UISwitch*)sw {
+    [NSUserDefaults.standardUserDefaults setBool:sw.on forKey:@"show_fps"];
+    if (self.onHudToggle) self.onHudToggle(sw.on);
+}
+- (void)controlOpacityChanged:(UISlider*)s {
+    if (self.onControlOpacity) self.onControlOpacity(s.value);
+}
+- (void)ballOpacityChanged:(UISlider*)s {
+    [self applyBallOpacity:s.value];
+}
+@end
+
 // ---- the screen -----------------------------------------------------------------
 @interface PESViewController : UIViewController <UIDocumentPickerDelegate>
 - (void)showLauncherSettingsCategory:(NSString*)category;
@@ -1159,6 +1320,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     UIViewController* _settingsController;
     UIView* _tvNote;        // shown on the phone while the game is on the TV
     bool _onTV;             // an external display is driving the game
+    PESQuickBall* _ball;    // floating quick-control ball
 }
 
 - (void)loadView
@@ -1408,6 +1570,19 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _thermalHUD.userInteractionEnabled = NO;
     [_game addSubview:_thermalHUD];
 
+    // The floating quick-control ball: HUD on/off and the two opacities, always
+    // reachable during a match without opening the settings page.
+    _ball = [[PESQuickBall alloc] initWithFrame:CGRectMake(0, 0, 58, 58)];
+    _ball.hidden = YES;
+    __weak PESViewController* weakSelf = self;
+    _ball.onControlOpacity = ^(CGFloat a) {
+        PESViewController* s = weakSelf; if (s) [s->_touch setControlOpacity:a];
+    };
+    _ball.onHudToggle = ^(BOOL on) {
+        PESViewController* s = weakSelf; if (s) s->_thermalHUD.hidden = !(on && g_started.load());
+    };
+    [_game addSubview:_ball];
+
     // When a TV is plugged in over HDMI, the game moves to the TV and the phone
     // becomes the gamepad: keep the touch controls, and cover the (now blank)
     // game view with a "playing on TV" note.
@@ -1491,6 +1666,19 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
             edgeTop + 2.0 * scale, hudW, hudH);
     }
     [_thermalHUD applySettings];
+
+    // Place the floating ball from its saved spot (fraction of the view), or
+    // the right edge, midway down, the first time.
+    {
+        NSUserDefaults* dd = NSUserDefaults.standardUserDefaults;
+        const CGFloat ballD = MAX(48.0, 58.0 * scale);
+        const CGFloat fx = [dd objectForKey:@"ball_x"] ? std::clamp<CGFloat>([dd doubleForKey:@"ball_x"], 0.0, 1.0) : 0.94;
+        const CGFloat fy = [dd objectForKey:@"ball_y"] ? std::clamp<CGFloat>([dd doubleForKey:@"ball_y"], 0.0, 1.0) : 0.48;
+        _ball.bounds = CGRectMake(0, 0, ballD, ballD);
+        CGFloat cx = std::clamp<CGFloat>(w * fx, ballD * 0.5, w - ballD * 0.5);
+        CGFloat cy = std::clamp<CGFloat>(h * fy, ballD * 0.5, h - ballD * 0.5);
+        _ball.center = CGPointMake(cx, cy);
+    }
 
     _brand.font = [UIFont systemFontOfSize:MIN(52.0, MAX(27.0, 38.0 * scale))
                                     weight:UIFontWeightBlack];
@@ -2722,6 +2910,12 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 {
     [self pollControllers];
     if (_thermalHUD) _thermalHUD.hidden = !(g_started.load() && [NSUserDefaults.standardUserDefaults boolForKey:@"show_fps"]);
+    // The floating ball rides along during a running match and sits on top.
+    if (_ball) {
+        const BOOL showBall = g_started.load() && _playRequested && _statusGone;
+        if (_ball.hidden != !showBall) _ball.hidden = !showBall;
+        if (showBall) [_game bringSubviewToFront:_ball];
+    }
     if (_thermalHUD && g_started.load() && CACurrentMediaTime() - _fpsShown > 0.5)
     {
         _fpsShown = CACurrentMediaTime();

@@ -722,10 +722,20 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
 }
 
 // Apply the control settings changed in the launcher's own Settings page.
+- (void)setControlOpacity:(CGFloat)opacity
+{
+    _opacity = std::clamp<CGFloat>(opacity, 0.2, 1.0);
+    self.alpha = _opacity;
+    NSUserDefaults* d = NSUserDefaults.standardUserDefaults;
+    [d setObject:[NSString stringWithFormat:@"%.3f", double(_opacity)] forKey:@"opacity"];
+}
+
 - (void)reloadSettings
 {
     NSUserDefaults* d = NSUserDefaults.standardUserDefaults;
     [self releaseAll];
+    _opacity = [d objectForKey:@"opacity"] ? std::clamp<CGFloat>([[d stringForKey:@"opacity"] doubleValue], 0.2, 1.0) : 0.8;
+    self.alpha = _opacity;
 
     _fullPad = [d objectForKey:@"full_pad"] ? [d boolForKey:@"full_pad"] : YES;
     _tactics = false;
