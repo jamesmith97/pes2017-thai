@@ -396,6 +396,20 @@ namespace
         return "";
     }
 
+    // The same for LB LT RB RT: SPRINT, SPECIAL, MODIFIER, MANUAL.
+    const char* RoleOf(const Press& p)
+    {
+        auto same = [&p](const Press& o) { return p.buttons == o.buttons && p.lt == o.lt && p.rt == o.rt; };
+        if (!p.lt && !p.rt && (p.buttons == bits::kA || p.buttons == bits::kB || p.buttons == bits::kX ||
+                               p.buttons == bits::kY))
+            return RoleOf(p.buttons);
+        if (same(g_roles.sprint)) return "SPRINT";
+        if (same(g_roles.special)) return "SPECIAL";
+        if (same(g_roles.modifier)) return "MODIFIER";
+        if (same(g_roles.manual)) return "MANUAL";
+        return "";
+    }
+
     // Where the player moved a control, and how big he made it.
     struct Placement
     {
@@ -611,15 +625,15 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
     add("B", button(bits::kB), Action::Press, false, true, false, false);
     add("X", button(bits::kX), Action::Press, false, true, false, false);
     add("Y", button(bits::kY), Action::Press, false, true, false, false);
-    for (Control& c : _controls)
-        if (c.press.buttons == bits::kA || c.press.buttons == bits::kB || c.press.buttons == bits::kX ||
-            c.press.buttons == bits::kY)
-            c.sub = Text(self.layer, RoleOf(c.press.buttons), 0.9);
     // The shoulders also show for set pieces (changing the taker, the wall).
     add("LB", button(kLB), Action::Press, false, true, false, false, true);
     add("LT", lt, Action::Press, false, true, false, false, true);
     add("RB", button(bits::kRightShoulder), Action::Press, false, true, false, false, true);
     add("RT", rt, Action::Press, false, true, false, false, true);
+    // Every full-pad button gets what it does under its letter.
+    for (Control& c : _controls)
+        if (!c.sub && c.action == Action::Press && !c.inGestures && *RoleOf(c.press))
+            c.sub = Text(self.layer, RoleOf(c.press), 0.9);
     // The gestures' own small buttons.
     add("SWITCH", button(kLB), Action::Press, true, false, false, false);
     add("CANCEL", cancel, Action::Press, true, false, false, false);
@@ -748,7 +762,7 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
 
     LoadRoles(d);
     for (Control& c : _controls)
-        if (c.sub) Put(c.sub, ios::l10n::Tr(RoleOf(c.press.buttons)));
+        if (c.sub) Put(c.sub, ios::l10n::Tr(RoleOf(c.press)));
     [self layOut];
     [self showLayout];
     [self drawState];

@@ -113,6 +113,10 @@ namespace ios::l10n
             { "LFT THR", "ทะลุโด่ง" },
             { "THRU", "ทะลุ" },
             { "LOB", "โยน" },   // the full pad's B (type 1): lofted pass / cross
+            { "SPRINT", "วิ่งเร็ว" },     // full pad shoulders: RB (type 1) / RT (type 2)
+            { "SPECIAL", "พิเศษ" },       // special controls
+            { "MODIFIER", "เสริม" },      // LB: one-two, chip, lofted through, runs
+            { "MANUAL", "แมนนวล" },       // LT
             { "SHOT", "ยิง" },
             { "LOW SHOT", "ยิงต่ำ" },
             { "L SHOT", "ยิงต่ำ" },
