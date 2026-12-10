@@ -382,6 +382,10 @@ namespace
         unsigned attackIn = 0, defendIn = 0;
         int row = 0;
         Press then;             // Sequence: pressed after `press` (d-pad ◀, then a direction)
+        // The full pad's A B X Y: what the button does, in the player's
+        // language, under its letter, and its defending action smaller below.
+        CATextLayer* word = nil;
+        CATextLayer* defWord = nil;
     };
 
     // Where the player moved a control, and how big he made it.
@@ -599,6 +603,13 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
     add("B", button(bits::kB), Action::Press, false, true, false, false);
     add("X", button(bits::kX), Action::Press, false, true, false, false);
     add("Y", button(bits::kY), Action::Press, false, true, false, false);
+    for (Control& c : _controls)
+        if (c.inFullPad && !c.inGestures && std::strlen(c.label) == 1)
+        {
+            c.word = Text(self.layer, "", 1.0);
+            c.defWord = Text(self.layer, "", 0.0);
+            c.defWord.foregroundColor = [UIColor colorWithRed:0.55 green:0.8 blue:1.0 alpha:0.9].CGColor;
+        }
     // The shoulders also show for set pieces (changing the taker, the wall).
     add("LB", button(kLB), Action::Press, false, true, false, false, true);
     add("LT", lt, Action::Press, false, true, false, false, true);
@@ -1112,7 +1123,22 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
         c.shape.path = [UIBezierPath bezierPathWithOvalInRect:circle].CGPath;
         const size_t length = std::strlen(c.label);
         const CGFloat size = length > 4 ? c.radius * 0.36 : length > 2 ? c.radius * 0.5 : c.radius * 0.75;
-        PlaceText(c.text, c.centre, c.radius * 2.4, size);
+        if (!c.word)
+        {
+            PlaceText(c.text, c.centre, c.radius * 2.4, size);
+            continue;
+        }
+        // A B X Y: the letter small on top, the action in the middle, the
+        // defending action below, following the game's Button Configuration.
+        const uint16_t bit = c.press.buttons;
+        const Gesture g = Make(bit == g_roles.pass ? Act::Pass : bit == g_roles.shoot ? Act::Shot
+                             : bit == g_roles.lob ? Act::Lofted : bit == g_roles.through ? Act::Through : Act::None, false);
+        Put(c.word, g.exists ? ios::l10n::Tr(g.name) : @"");
+        Put(c.defWord, g.exists ? ios::l10n::Tr(g.defence) : @"");
+        PlaceText(c.text, CGPointMake(c.centre.x, c.centre.y - c.radius * 0.5), c.radius * 2, c.radius * 0.34);
+        c.text.foregroundColor = ControlRim(c.label);   // the letter in its Xbox colour
+        FitText(c.word, CGPointMake(c.centre.x, c.centre.y + c.radius * 0.02), c.radius * 1.75, c.radius * 0.4);
+        FitText(c.defWord, CGPointMake(c.centre.x, c.centre.y + c.radius * 0.5), c.radius * 1.6, c.radius * 0.22);
     }
     for (Radial* r : { &_shoot, &_through, &_pass })
     {
@@ -1161,10 +1187,12 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
     {
         const bool on = [self visible:c];
         c.shape.hidden = c.text.hidden = !on;
+        if (c.word) c.word.hidden = c.defWord.hidden = !on;
         if (!on) c.owner = nil;
         // In EDIT, what the player hid shows faintly, to be shown again.
         const float faint = _editing && [self hiddenByPlayer:c.label] ? 0.35f : 1.0f;
         c.shape.opacity = c.text.opacity = faint;
+        if (c.word) c.word.opacity = c.defWord.opacity = faint;
     }
     if (Control* c = [self control:"PAD"]) Put(c->text, ios::l10n::Tr(_fullPad ? "GEST" : "PAD"));
     if (Control* c = [self control:"EDIT"]) Put(c->text, ios::l10n::Tr(_editing ? "DONE" : "EDIT"));
