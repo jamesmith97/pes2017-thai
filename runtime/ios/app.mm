@@ -1840,17 +1840,32 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 - (void)showAbout
 {
     if (!self.isViewLoaded || !self.view.window || self.presentedViewController) return;
-    NSString* message =
-        @"PES2017 Launcher v1.3.1 (Thai)\n"
-         @"Native iOS Port · รายการที่เพิ่ม/ปรับปรุงจากต้นฉบับ\n\n"
-         @"• พอร์ตตัวเกมให้ทำงานบน iOS แบบ Native\n"
-         @"• เพิ่ม Launcher ภาษาไทย และเมนูจัดการไฟล์เกม\n"
-         @"• เพิ่มดาวน์โหลด ISO จาก GoFile, Pixeldrain และ Google Drive\n"
-         @"• เพิ่มตรวจสอบไฟล์ ISO และติดตั้งเกมอัตโนมัติ\n"
-         @"• เพิ่มแสดงสถานะ/ความคืบหน้า พร้อมพัก ทำต่อ และยกเลิกดาวน์โหลด\n"
-         @"• เพิ่มนำเข้า MOD / PATCH และจัดการไฟล์เกม\n"
-         @"• เพิ่มหน้าตั้งค่าเกมและการควบคุมสำหรับ iOS\n"
-         @"• ปรับปรุงการตรวจสอบไฟล์ติดตั้งและการกู้คืนเมื่อเกิดข้อผิดพลาด";
+    NSString* build = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"] ?: @"?";
+    NSString* message = [NSString stringWithFormat:
+        @"PES2017 Launcher v1.3.1 (Thai) · build %@\n"
+         @"Native iOS Port · by JPCPhone\n\n"
+         @"🎮 ตัวเกม\n"
+         @"• พอร์ตเกมให้รันบน iOS แบบ Native\n"
+         @"• เพลงประกอบ (BGM) เล่นได้ครบ\n"
+         @"• เล่น 2 คน 1 เครื่อง (ทัช + จอย)\n"
+         @"• ต่อจอทีวีผ่าน HDMI (มือถือเป็นจอย)\n\n"
+         @"🖼 ภาพและความลื่น\n"
+         @"• ความละเอียด 540p / 720p / 720p+FSR / 1080p+FSR\n"
+         @"• 60 / 30 FPS และ 30 + Frame Generation\n"
+         @"• ปรับความละเอียดอัตโนมัติ + โหมดแรมน้อย\n\n"
+         @"🕹 การควบคุม\n"
+         @"• ปุ่มทัชภาษาไทย บอกหน้าที่ทุกปุ่ม\n"
+         @"• เลย์เอาต์ปุ่ม 3 ชุด สลับได้กลางเกม (1 2 3)\n"
+         @"• ปุ่มลอย ⚽ เปิด/ปิด HUD และปรับความทึบ\n\n"
+         @"📊 HUD\n"
+         @"• FPS, แรม, อุณหภูมิ และแบตเตอรี่\n"
+         @"• ปรับขนาด / ความทึบ / ตำแหน่ง\n\n"
+         @"📥 ติดตั้งและอัพเดท\n"
+         @"• ดาวน์โหลดพร้อมติดตั้ง ISO ไม่ต้องเก็บไฟล์ 8.7 GB\n"
+         @"• ดาวน์โหลดเร็วขึ้น 8 สายพร้อมกัน, พัก/ทำต่อได้\n"
+         @"• รองรับ GoFile, Pixeldrain, Google Drive\n"
+         @"• นำเข้า MOD / PATCH\n"
+         @"• แจ้งเตือนเมื่อมีอัพเดทใหม่", build];
     UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"เกี่ยวกับ PES2017"
         message:message preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"ปิด" style:UIAlertActionStyleCancel handler:nil]];
