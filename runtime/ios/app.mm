@@ -431,6 +431,9 @@ namespace
             resolution = @"fsr1080";
             [d setObject:resolution forKey:@"resolution"];
         }
+        // 1080p is the heaviest mode: it needs the lighter texture format and
+        // the load-driven scaler, set further down, to stay stable (see below).
+        const bool heavy1080 = [resolution isEqualToString:@"fsr1080"];
         if ([resolution isEqualToString:@"performance"])
             setenv("PES17_SCENE_SCALE", "0.75", 0);
         else if ([resolution isEqualToString:@"sharp"])
@@ -438,12 +441,18 @@ namespace
             setenv("PES17_SCENE_SCALE", "1", 0);
             setenv("PES17_UPSCALER", "fsr", 0);
         }
-        else if ([resolution isEqualToString:@"fsr1080"])
+        else if (heavy1080)
         {
             // Draw the scene at a real 1920x1080 (1.5x) and let FSR take it the
             // rest of the way to the screen. Between Sharp and HD for heat.
             setenv("PES17_SCENE_SCALE", "1.5", 0);
             setenv("PES17_UPSCALER", "fsr", 0);
+            // 1080p is GPU-bound: without a cushion the frame time spikes into
+            // stutter, and the 1920x1080 passes plus the full texture set ran a
+            // 6 GB A16 out of GPU memory and lost the device (crash). The load
+            // scaler lets the scene drop below 1.5x when a frame runs long, so
+            // it stays smooth and never pins at the ceiling under pressure.
+            setenv("PES17_LOAD_SCALE", "1", 0);
         }
         else
             setenv("PES17_SCENE_SCALE", "1", 0);
@@ -476,7 +485,15 @@ namespace
         const bool lowMemory = allowedMB < 3500;
         if (lowMemory && ![d boolForKey:@"astc"])
             LOGI("ios: %u MB allowed; compressed textures on regardless of the setting", allowedMB);
-        if (lowMemory || [d boolForKey:@"astc"])
+        // 1080p decoded to RGBA8 is four times the texture memory of ASTC, and
+        // that is what tipped a 6 GB A16 into repeated iOS memory warnings: the
+        // budget was cut to a quarter, textures thrashed (evicted ~600 MB a
+        // pass), and the churn ended in a GPU page fault that lost the device.
+        // ASTC (near-lossless) keeps 1080p inside the budget, so force it there
+        // whatever the setting, the same way the low-RAM path does.
+        if (heavy1080 && !lowMemory && ![d boolForKey:@"astc"])
+            LOGI("ios: 1080p mode; compressed textures on regardless of the setting");
+        if (lowMemory || heavy1080 || [d boolForKey:@"astc"])
         {
             setenv("PES17_BC_ASTC", "1", 0);
             const std::string files = android::GetPaths().files;
