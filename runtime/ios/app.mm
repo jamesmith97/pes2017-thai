@@ -666,6 +666,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 
 // ---- the view the game draws into ---------------------------------------------
 @interface PESGameView : UIView
+@property (nonatomic, assign) BOOL onExternal;   // this view is the TV's, not the phone's
 @end
 
 @implementation PESGameView
@@ -674,7 +675,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 - (void)layoutSubviews
 {
     [super layoutSubviews];
-    const CGFloat scale = self.window ? self.window.screen.nativeScale : UIScreen.mainScreen.nativeScale;
+    UIScreen* screen = self.window ? self.window.screen : UIScreen.mainScreen;
+    const CGFloat scale = screen.nativeScale;
     self.contentScaleFactor = scale;
     CAMetalLayer* layer = (CAMetalLayer*)self.layer;
     const CGSize size = CGSizeMake(self.bounds.size.width * scale, self.bounds.size.height * scale);
@@ -684,9 +686,29 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     // Info.plist no longer opts in to ProMotion's 120 Hz, so the panel runs at
     // 60 for this app; the presenter is told so even where the screen could go
     // higher, and the 30 FPS cap gives the renderer a longer frame budget.
-    const double most = double(UIScreen.mainScreen.maximumFramesPerSecond);
+    const double most = double(screen.maximumFramesPerSecond);
     const double hz = most > 0 ? std::min(most, 60.0) : 60.0;
-    ios::detail::SetLayer((__bridge void*)layer, uint32_t(size.width), uint32_t(size.height), hz);
+    if (_onExternal)
+        ios::detail::SetExternalLayer((__bridge void*)layer, uint32_t(size.width), uint32_t(size.height), hz);
+    else
+        ios::detail::SetLayer((__bridge void*)layer, uint32_t(size.width), uint32_t(size.height), hz);
+}
+@end
+
+// The window shown on a connected TV: nothing but the game, at the TV's own
+// size. The phone keeps the touch controls and plays the part of the gamepad.
+@interface PESExternalViewController : UIViewController
+@end
+
+@implementation PESExternalViewController
+- (void)viewDidLoad
+{
+    [super viewDidLoad];
+    self.view.backgroundColor = UIColor.blackColor;
+    PESGameView* game = [[PESGameView alloc] initWithFrame:self.view.bounds];
+    game.onExternal = YES;
+    game.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [self.view addSubview:game];
 }
 @end
 
@@ -1050,6 +1072,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     UIButton* _resumeButton;
     UIButton* _cancelButton;
     UIViewController* _settingsController;
+    UIView* _tvNote;        // shown on the phone while the game is on the TV
+    bool _onTV;             // an external display is driving the game
 }
 
 - (void)loadView
@@ -1298,6 +1322,51 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _thermalHUD.hidden = YES;
     _thermalHUD.userInteractionEnabled = NO;
     [_game addSubview:_thermalHUD];
+
+    // When a TV is plugged in over HDMI, the game moves to the TV and the phone
+    // becomes the gamepad: keep the touch controls, and cover the (now blank)
+    // game view with a "playing on TV" note.
+    extern NSString* const kPESExternalDisplayChanged;
+    [NSNotificationCenter.defaultCenter addObserverForName:kPESExternalDisplayChanged
+        object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification* note) {
+            self->_onTV = [note.object boolValue];
+            [self showTVNote:self->_onTV];
+        }];
+    // An external display may already be connected at launch.
+    if (@available(iOS 16.0, *)) {
+        for (UIScene* s in UIApplication.sharedApplication.connectedScenes) {
+            if ([s.session.role isEqualToString:UIWindowSceneSessionRoleExternalDisplayNonInteractive]) {
+                _onTV = YES; break;
+            }
+        }
+        if (_onTV) [self showTVNote:YES];
+    }
+}
+
+// Cover (or uncover) the game view on the phone with a "playing on TV" note.
+- (void)showTVNote:(BOOL)on
+{
+    if (!on) { _tvNote.hidden = YES; return; }
+    if (!_tvNote) {
+        _tvNote = [[UIView alloc] initWithFrame:_game.bounds];
+        _tvNote.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        _tvNote.backgroundColor = [UIColor colorWithRed:0.015 green:0.025 blue:0.055 alpha:1];
+        _tvNote.userInteractionEnabled = NO;   // touch passes through to the controls
+
+        UILabel* label = [[UILabel alloc] initWithFrame:_tvNote.bounds];
+        label.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        label.numberOfLines = 0;
+        label.textAlignment = NSTextAlignmentCenter;
+        label.textColor = UIColor.whiteColor;
+        label.font = [UIFont systemFontOfSize:22 weight:UIFontWeightSemibold];
+        label.text = @"📺 กำลังเล่นบนทีวี\n\nใช้มือถือเป็นจอยควบคุม";
+        [_tvNote addSubview:label];
+        // Below the touch controls, so the buttons stay usable on top.
+        [_game insertSubview:_tvNote belowSubview:_touch];
+    }
+    _tvNote.frame = _game.bounds;
+    _tvNote.hidden = NO;
+    [_game insertSubview:_tvNote belowSubview:_touch];
 }
 
 - (void)viewDidLayoutSubviews
@@ -2651,8 +2720,9 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     }
     // The on-screen controls give way to a real pad.
     // Keep them hidden on the launcher and until the first real game frame is presented.
-    // A connected hardware controller still hides the touch controls.
-    const BOOL hide = (!padIsPlayer2 && user > 0) || !_playRequested || !g_started.load() || !_statusGone;
+    // A connected hardware controller still hides the touch controls — except
+    // while the game is on a TV, where the phone itself is the gamepad.
+    const BOOL hide = (!padIsPlayer2 && user > 0 && !_onTV) || !_playRequested || !g_started.load() || !_statusGone;
     if (_touch.hidden != hide) _touch.hidden = hide;
 }
 @end
@@ -2753,9 +2823,14 @@ handleEventsForBackgroundURLSession:(NSString *)identifier
     configurationForConnectingSceneSession:(UISceneSession*)session
                                    options:(UISceneConnectionOptions*)options
 {
-    UISceneConfiguration* config = [[UISceneConfiguration alloc] initWithName:@"Default"
+    // A TV plugged in over HDMI (or AirPlay) connects as an external-display
+    // scene: give it its own delegate that shows only the game on the TV.
+    BOOL external = [session.role isEqualToString:UIWindowSceneSessionRoleExternalDisplayNonInteractive];
+    if (@available(iOS 16.0, *)) {} else
+        external = external || [session.role isEqualToString:@"UIWindowSceneSessionRoleExternalDisplay"];
+    UISceneConfiguration* config = [[UISceneConfiguration alloc] initWithName:(external ? @"External" : @"Default")
                                                                   sessionRole:session.role];
-    config.delegateClass = NSClassFromString(@"PESSceneDelegate");
+    config.delegateClass = NSClassFromString(external ? @"PESExternalSceneDelegate" : @"PESSceneDelegate");
     return config;
 }
 
@@ -2837,6 +2912,40 @@ handleEventsForBackgroundURLSession:(NSString *)identifier
 - (void)sceneWillResignActive:(UIScene*)scene { [self.app applicationWillResignActive:UIApplication.sharedApplication]; }
 - (void)sceneDidEnterBackground:(UIScene*)scene { [self.app applicationDidEnterBackground:UIApplication.sharedApplication]; }
 - (void)sceneDidBecomeActive:(UIScene*)scene { [self.app applicationDidBecomeActive:UIApplication.sharedApplication]; }
+@end
+
+// The TV's scene. It puts the game on the external screen and tells the phone's
+// view controller to switch to "playing on TV" (keep the touch controls, show a
+// note where the game was). Unplugging restores the phone.
+NSString* const kPESExternalDisplayChanged = @"PESExternalDisplayChanged";
+
+@interface PESExternalSceneDelegate : UIResponder <UIWindowSceneDelegate>
+@property (nonatomic, strong) UIWindow* window;
+@end
+
+@implementation PESExternalSceneDelegate
+- (void)scene:(UIScene*)scene willConnectToSession:(UISceneSession*)session
+      options:(UISceneConnectionOptions*)options
+{
+    if (![scene isKindOfClass:UIWindowScene.class]) return;
+    UIWindowScene* windowScene = (UIWindowScene*)scene;
+    self.window = [[UIWindow alloc] initWithWindowScene:windowScene];
+    self.window.rootViewController = [PESExternalViewController new];
+    self.window.hidden = NO;
+    LOGI("ios: external display connected (%g x %g)",
+         windowScene.screen.bounds.size.width, windowScene.screen.bounds.size.height);
+    [NSNotificationCenter.defaultCenter postNotificationName:kPESExternalDisplayChanged
+                                                      object:@YES];
+}
+
+- (void)sceneDidDisconnect:(UIScene*)scene
+{
+    self.window = nil;
+    ios::detail::ClearExternalLayer();
+    LOGI("ios: external display disconnected");
+    [NSNotificationCenter.defaultCenter postNotificationName:kPESExternalDisplayChanged
+                                                      object:@NO];
+}
 @end
 
 int main(int argc, char* argv[])

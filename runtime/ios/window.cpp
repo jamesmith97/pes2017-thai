@@ -24,6 +24,12 @@ namespace
     void* g_layer = nullptr;                    // CAMetalLayer*, retained by the view
     uint32_t g_width = 0, g_height = 0;
     double g_refreshHz = 60.0;
+    // The phone's own layer, remembered while an external display takes over,
+    // so it can be restored when the display is unplugged.
+    void* g_phoneLayer = nullptr;
+    uint32_t g_phoneWidth = 0, g_phoneHeight = 0;
+    double g_phoneHz = 60.0;
+    bool g_external = false;                     // an external display is presenting
     std::atomic<uint64_t> g_generation{ 0 };
     std::atomic<uint32_t> g_holders{ 0 };
     std::atomic<bool> g_paused{ false };
@@ -84,21 +90,57 @@ void android::WindowReleased() { g_wake.notify_all(); }
 
 namespace ios::detail
 {
+    // Make `layer` the one the presenter draws into (caller holds g_lock).
+    void ApplyLayerLocked(void* layer, uint32_t width, uint32_t height, double refreshHz)
+    {
+        const bool changed = layer != g_layer || width != g_width || height != g_height;
+        g_layer = layer;
+        g_width = width;
+        g_height = height;
+        if (refreshHz > 20.0 && refreshHz < 500.0) g_refreshHz = refreshHz;
+        // The same layer at a new size is still a change: the presenter makes
+        // its swapchain again.
+        if (changed) g_generation.fetch_add(1, std::memory_order_release);
+    }
+
     void SetLayer(void* layer, uint32_t width, uint32_t height, double refreshHz)
     {
         {
             std::lock_guard lock(g_lock);
-            const bool changed = layer != g_layer || width != g_width || height != g_height;
-            g_layer = layer;
-            g_width = width;
-            g_height = height;
-            if (refreshHz > 20.0 && refreshHz < 500.0) g_refreshHz = refreshHz;
-            // The same layer at a new size is still a change: the presenter
-            // makes its swapchain again.
-            if (changed) g_generation.fetch_add(1, std::memory_order_release);
+            // Remember the phone's layer; while an external display is on, it
+            // keeps presenting and the phone's updates only wait in the wings.
+            g_phoneLayer = layer;
+            g_phoneWidth = width;
+            g_phoneHeight = height;
+            if (refreshHz > 20.0 && refreshHz < 500.0) g_phoneHz = refreshHz;
+            if (!g_external) ApplyLayerLocked(layer, width, height, refreshHz);
         }
         g_wake.notify_all();
-        LOGI("ios: layer %p, %ux%u at %.2f Hz", layer, width, height, refreshHz);
+        LOGI("ios: layer %p, %ux%u at %.2f Hz%s", layer, width, height, refreshHz,
+             g_external ? " (phone, external display active)" : "");
+    }
+
+    void SetExternalLayer(void* layer, uint32_t width, uint32_t height, double refreshHz)
+    {
+        {
+            std::lock_guard lock(g_lock);
+            g_external = true;
+            ApplyLayerLocked(layer, width, height, refreshHz);
+        }
+        g_wake.notify_all();
+        LOGI("ios: external display layer %p, %ux%u at %.2f Hz", layer, width, height, refreshHz);
+    }
+
+    void ClearExternalLayer()
+    {
+        {
+            std::lock_guard lock(g_lock);
+            g_external = false;
+            // Back to the phone, at whatever size it is now.
+            ApplyLayerLocked(g_phoneLayer, g_phoneWidth, g_phoneHeight, g_phoneHz);
+        }
+        g_wake.notify_all();
+        LOGI("ios: external display gone; back to the phone layer %p, %ux%u", g_phoneLayer, g_phoneWidth, g_phoneHeight);
     }
 
     void SetPaused(bool paused)
