@@ -45,6 +45,13 @@
 // one last touched; RESET puts them all back. Kept in NSUserDefaults
 // ("touch_layout": label -> x, y as fractions of the screen, and a size).
 //
+// LAYOUTS 1 2 3: three small buttons switch between three saved layouts,
+// each with its own placements and its own pad mode (full pad or gestures).
+// Layout 1 is "touch_layout", so what players had before stays as layout 1;
+// 2 and 3 are "touch_layout_2" and "_3", and start as a copy of the layout
+// in use when first picked. The three buttons stay where the player put them
+// in every layout.
+//
 // Every gesture is decided within the gesture window (Settings, 50 ms by
 // default) or as soon as the thumb moves the swipe distance (Settings: a
 // share of the button's radius), and modifiers go down a
@@ -335,7 +342,11 @@ namespace
         double modifiersFrom = 0, faceFrom = 0;
     };
 
-    enum class Action { Press, Tactics, FullPad, Edit, Reset, SetPiece, Finder, Situation, Side, Sequence, Grow, Shrink, StickHome, SkillArea };
+    enum class Action { Press, Tactics, FullPad, Edit, Reset, SetPiece, Finder, Situation, Side, Sequence, Grow, Shrink, StickHome, SkillArea, Slot };
+
+    // The layout switch buttons, and where each layout is kept.
+    const char* const kSlotLabels[] = { "1", "2", "3" };
+    NSString* SlotKey(int slot) { return slot <= 1 ? @"touch_layout" : [NSString stringWithFormat:@"touch_layout_%d", slot]; }
 
     // Everything else: plain buttons.
     struct Control
@@ -479,6 +490,7 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
 
     // Editing.
     bool _editing;
+    int _slot;                  // the layout in use, 1 to 3
     std::map<std::string, Placement> _placed;
     std::string _selected;
     UITouch* _dragTouch;
@@ -537,6 +549,7 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
         [_bump prepare];
         [_thump prepare];
     }
+    _slot = int(std::clamp<NSInteger>([d integerForKey:@"touch_slot"], 1, 3));
     [self loadPlacements];
 
     // The skill area under everything else.
@@ -585,6 +598,7 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
     add("START", button(bits::kStart), Action::Press, true, true, false, false);
     add("EDIT", Press{}, Action::Edit, true, true, false, false);
     add("RESET", Press{}, Action::Reset, true, true, false, true);
+    for (int i = 0; i < 3; i++) add(kSlotLabels[i], Press{}, Action::Slot, true, true, false, false, false, i + 1);
     // EDIT's size buttons, for the selected control (pinching works too), and
     // the stick's own spot: where a fixed stick sits, and how big it is.
     add("SIZE −", Press{}, Action::Shrink, true, true, false, true);
@@ -824,7 +838,7 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
 - (void)loadPlacements
 {
     _placed.clear();
-    NSDictionary* saved = [NSUserDefaults.standardUserDefaults dictionaryForKey:@"touch_layout"];
+    NSDictionary* saved = [NSUserDefaults.standardUserDefaults dictionaryForKey:SlotKey(_slot)];
     for (NSString* key in saved)
     {
         NSArray* v = saved[key];
@@ -843,7 +857,37 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
     NSMutableDictionary* out = [NSMutableDictionary dictionary];
     for (const auto& [key, p] : _placed)
         out[[NSString stringWithUTF8String:key.c_str()]] = @[ @(p.x), @(p.y), @(p.size), @(p.hidden ? 1 : 0) ];
-    [NSUserDefaults.standardUserDefaults setObject:out forKey:@"touch_layout"];
+    out[@"_pad"] = @(_fullPad);   // not an array, so loadPlacements passes over it
+    [NSUserDefaults.standardUserDefaults setObject:out forKey:SlotKey(_slot)];
+}
+
+// Switch to layout 1, 2 or 3: its placements and its pad mode. One never
+// used starts as a copy of the one in use. The switch buttons keep their
+// places.
+- (void)useSlot:(int)slot
+{
+    if (slot == _slot || slot < 1 || slot > 3) return;
+    NSUserDefaults* d = NSUserDefaults.standardUserDefaults;
+    [self releaseAll];
+    [self savePlacements];
+    std::map<std::string, Placement> keep;
+    for (const char* k : kSlotLabels)
+        if (auto it = _placed.find(k); it != _placed.end()) keep[k] = it->second;
+    NSDictionary* there = [d dictionaryForKey:SlotKey(slot)];
+    _slot = slot;
+    [d setInteger:slot forKey:@"touch_slot"];
+    if (there)
+    {
+        [self loadPlacements];
+        NSNumber* pad = there[@"_pad"];
+        if ([pad isKindOfClass:NSNumber.class]) _fullPad = pad.boolValue;
+    }
+    for (const auto& [k, p] : keep) _placed[k] = p;
+    [d setBool:_fullPad forKey:@"full_pad"];
+    [self savePlacements];
+    _tactics = false;
+    _selected.clear();
+    [self layOut];
 }
 
 - (Control*)control:(const char*)label
@@ -955,6 +999,9 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
     place("RESET", w * 0.5 - smallR * 9.0, top, smallR);
     place("SIZE −", w * 0.5 - smallR * 2.6, top + smallR * 2.8, smallR);
     place("SIZE +", w * 0.5 + smallR * 2.6, top + smallR * 2.8, smallR);
+    // The layout switch, a row of three small buttons under the top row,
+    // clear of SIZE − and SIZE + while editing.
+    for (int i = 0; i < 3; i++) place(kSlotLabels[i], w * 0.5 - smallR * (9.0 - 2.0 * i), top + smallR * 2.8, smallR * 0.75);
     // The stick's spot: low on the left, clear of the corner.
     place("STICK", safe.left + std::max<CGFloat>(_stickRadius * 1.6, w * 0.16), h - safe.bottom - _stickRadius * 1.5, _stickRadius);
     // SET beside the PASS button, over the gap towards the stick; the side
@@ -1323,7 +1370,7 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
     const bool dead = [self deadLayout];
     for (Control& c : _controls)
     {
-        const bool active = c.action == Action::Situation && c.code == int(_sit);
+        const bool active = (c.action == Action::Situation && c.code == int(_sit)) || (c.action == Action::Slot && c.code == _slot);
         c.shape.fillColor = c.owner ? Held()
                           : active ? [UIColor colorWithRed:0.95 green:0.7 blue:0.15 alpha:0.8].CGColor
                           : (c.attackIn || c.defendIn) ? [UIColor colorWithRed:0.35 green:0.28 blue:0.05 alpha:0.6].CGColor
@@ -1549,6 +1596,12 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
                 return;
             case Action::Reset: case Action::Grow: case Action::Shrink: case Action::StickHome: case Action::SkillArea: break;
             case Action::SetPiece: break;
+            case Action::Slot:
+                if (_bump) [_bump impactOccurred];
+                [self useSlot:c->code];
+                [self showLayout];
+                [self drawState];
+                return;
             case Action::Situation:
                 [self setSit:c->code == int(_sit) ? Sit::Play : Sit(c->code)];
                 break;
