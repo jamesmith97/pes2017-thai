@@ -87,6 +87,14 @@ jobs:
           fi
 
       - name: Room and tools
+        timeout-minutes: 12
+        env:
+          # Build 146 sat 25 minutes in brew after linking: no auto update,
+          # cleanup or dependents check, and only what the runner lacks.
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
+          HOMEBREW_NO_ANALYTICS: "1"
         run: |
           df -h / | tail -1
           free_gb=$(df -g / | awk 'NR==2 {print $4}')
@@ -100,7 +108,9 @@ jobs:
             wait
           fi
           df -h / | tail -1
-          brew install ninja ccache zstd xcodegen >/dev/null
+          missing=""
+          for tool in ninja ccache zstd xcodegen; do command -v "$tool" >/dev/null || missing="$missing $tool"; done
+          [ -z "$missing" ] || brew install $missing >/dev/null
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
 
