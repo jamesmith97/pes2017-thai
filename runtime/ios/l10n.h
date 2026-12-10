@@ -115,7 +115,7 @@ namespace ios::l10n
             { "LOB", "โยน" },   // the full pad's B (type 1): lofted pass / cross
             { "SPRINT", "วิ่งเร็ว" },     // full pad shoulders: RB (type 1) / RT (type 2)
             { "SPECIAL", "พิเศษ" },       // special controls
-            { "MODIFIER", "เสริม" },      // LB: one-two, chip, lofted through, runs
+            { "MODIFIER", "เปลี่ยนตัว" },  // LB: switches player; also one-two, chip, lofted through, runs
             { "MANUAL", "แมนนวล" },       // LT
             { "SHOT", "ยิง" },
             { "LOW SHOT", "ยิงต่ำ" },
