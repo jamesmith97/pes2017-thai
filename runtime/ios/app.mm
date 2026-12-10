@@ -34,6 +34,7 @@
 #import "download.h"
 #import "remote_image.h"
 
+#include <filesystem>
 #include <pthread.h>
 #include <unistd.h>
 #include <mach/mach.h>
@@ -218,6 +219,40 @@ namespace
         // A previous install may have stopped halfway through. The installer
         // leaves this guard until all XEX/CPK files have been committed.
         const std::string guard = g_gameFolder + "/.installing";
+        if (access(guard.c_str(), F_OK) == 0 && !g_installing.load())
+        {
+            // An install from a link that stopped keeps its guard and its
+            // .part files, to resume. If the player then copied the files in
+            // with the Files app, each .part has a finished file beside it:
+            // drop those leftovers, and once none is left the guard goes too
+            // (the checks below still need a good XEX and a CPK).
+            namespace fs = std::filesystem;
+            std::error_code ec;
+            int dropped = 0, left = 0;
+            for (const auto& entry : fs::recursive_directory_iterator(g_gameFolder, ec))
+            {
+                const fs::path part = entry.path();
+                if (part.extension() != ".part" || !entry.is_regular_file(ec)) continue;
+                fs::path done = part;
+                done.replace_extension();
+                std::error_code sizeError;
+                if (fs::is_regular_file(done, sizeError) && fs::file_size(done, sizeError) > 0 && !sizeError)
+                {
+                    if (fs::remove(part, sizeError)) dropped++;
+                }
+                else
+                    left++;
+            }
+            if (!ec && left == 0)
+            {
+                std::error_code removeError;
+                fs::remove(guard, removeError);
+                LOGI("install: an install that stopped was finished by hand (%d leftover .part file(s) removed); "
+                     "the folder is checked as a whole game now", dropped);
+            }
+            else
+                LOGI("install: an install that stopped is unfinished (%d file(s) still partly downloaded)", left);
+        }
         if (access(guard.c_str(), F_OK) == 0) return false;
 
         const std::string xex = g_gameFolder + "/default.xex";
