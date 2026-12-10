@@ -423,14 +423,9 @@ namespace
         // and rewriting them at every launch silently discards the player's choices.
 
         NSString* resolution = [d stringForKey:@"resolution"] ?: @"native";
-        // HD (PES17_SCALE=2) left the Settings page: on the A16 it ran at about
-        // 45 fps and drew the players and crowd black. A phone set to it gets
-        // Sharp, and the page shows that.
-        if ([resolution isEqualToString:@"hd"])
-        {
-            resolution = @"sharp";
-            [d setObject:resolution forKey:@"resolution"];
-        }
+        // HD (PES17_SCALE=2) renders the whole scene at 1440p, then the
+        // screen downsamples it. It is sharper but heavy: on an A16 it ran
+        // about 45 fps. Offered as an experimental choice; the player picks it.
         if ([resolution isEqualToString:@"performance"])
             setenv("PES17_SCENE_SCALE", "0.75", 0);
         else if ([resolution isEqualToString:@"sharp"])
@@ -1854,17 +1849,12 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     NSString* heading = @"การตั้งค่า";
     if ([category isEqualToString:@"display"]) {
         heading = @"การแสดงผล";
-        // The Sharp option upscales 720p with FSR to the screen's own
-        // resolution, so show the panel's real output height (its shorter
-        // side in pixels), which is above 1080p on modern iPhones.
-        const CGRect nativePx = UIScreen.mainScreen.nativeBounds;
-        const long outputP = lround(MIN(nativePx.size.width, nativePx.size.height));
-        NSString* sharpTitle = [NSString stringWithFormat:@"Sharp · 720p → %ldp (FSR)", outputP];
         items = @[
             @{@"key":@"resolution", @"title":@"ความละเอียด", @"options":@[
                 @{@"title":@"ประหยัด · 960 × 540", @"value":@"performance"},
                 @{@"title":@"Native · 1280 × 720", @"value":@"native"},
-                @{@"title":sharpTitle, @"value":@"sharp"}]},
+                @{@"title":@"Sharp · 720p + FSR", @"value":@"sharp"},
+                @{@"title":@"HD · วาดจริง 1440p (ทดลอง)", @"value":@"hd"}]},
             @{@"key":@"widescreen", @"title":@"อัตราส่วนเต็มจอ", @"options":@[
                 @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]}
         ];
@@ -2070,17 +2060,12 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     NSString* heading = @"การตั้งค่า";
     if ([category isEqualToString:@"display"]) {
         heading = @"การแสดงผล";
-        // The Sharp option upscales 720p with FSR to the screen's own
-        // resolution, so show the panel's real output height (its shorter
-        // side in pixels), which is above 1080p on modern iPhones.
-        const CGRect nativePx = UIScreen.mainScreen.nativeBounds;
-        const long outputP = lround(MIN(nativePx.size.width, nativePx.size.height));
-        NSString* sharpTitle = [NSString stringWithFormat:@"Sharp · 720p → %ldp (FSR)", outputP];
         items = @[
             @{@"key":@"resolution", @"title":@"ความละเอียด", @"options":@[
                 @{@"title":@"ประหยัด · 960 × 540", @"value":@"performance"},
                 @{@"title":@"Native · 1280 × 720", @"value":@"native"},
-                @{@"title":sharpTitle, @"value":@"sharp"}]},
+                @{@"title":@"Sharp · 720p + FSR", @"value":@"sharp"},
+                @{@"title":@"HD · วาดจริง 1440p (ทดลอง)", @"value":@"hd"}]},
             @{@"key":@"widescreen", @"title":@"อัตราส่วนเต็มจอ", @"options":@[
                 @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]}
         ];

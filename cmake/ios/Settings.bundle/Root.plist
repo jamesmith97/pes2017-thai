@@ -23,7 +23,8 @@
 			<array>
 				<string>Performance</string>
 				<string>Native (720p)</string>
-				<string>Sharp (720p → screen, FSR)</string>
+				<string>Sharp (720p + FSR)</string>
+				<string>HD (renders 1440p, experimental)</string>
 			</array>
 			<key>Type</key>
 			<string>PSMultiValueSpecifier</string>
@@ -32,6 +33,7 @@
 				<string>performance</string>
 				<string>native</string>
 				<string>sharp</string>
+				<string>hd</string>
 			</array>
 		</dict>
 		<dict>
