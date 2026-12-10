@@ -14,13 +14,13 @@
 #include <vector>
 
 // The installer reads each file front to back in 8 MB pieces, so the reader
-// fetches 16 MB blocks and keeps the next two coming while one is used:
-// three requests in flight, enough to fill a home connection, about 64 MB
-// of memory at most.
+// fetches 16 MB blocks and keeps the next seven coming while one is used:
+// eight requests in flight, since a free file host is slow per connection
+// (2.8 MB/s with three), about 190 MB of memory at most while installing.
 namespace
 {
     constexpr uint64_t kBlock = 16ull << 20;
-    constexpr int kReadAhead = 2;
+    constexpr int kReadAhead = 7;
     constexpr size_t kKeepBlocks = 4;
     constexpr int kAttempts = 6;
 
@@ -41,7 +41,7 @@ namespace
             NSURLSessionConfiguration* config = NSURLSessionConfiguration.ephemeralSessionConfiguration;
             config.timeoutIntervalForRequest = 60;
             config.timeoutIntervalForResource = 600;
-            config.HTTPMaximumConnectionsPerHost = 4;
+            config.HTTPMaximumConnectionsPerHost = 8;
             config.requestCachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
             config.URLCache = nil;
             return [NSURLSession sessionWithConfiguration:config];
@@ -202,7 +202,19 @@ namespace
                 std::lock_guard lock(lock_);
                 Slot& slot = slots_[index];
                 slot.fetching = false;
-                if (ok) slot.data = std::make_shared<const std::vector<uint8_t>>(std::move(bytes));
+                if (ok)
+                {
+                    slot.data = std::make_shared<const std::vector<uint8_t>>(std::move(bytes));
+                    // Every 32 blocks (512 MB), the speed over them, for the log.
+                    const auto now = std::chrono::steady_clock::now();
+                    if (fetched_++ % 32 == 0)
+                    {
+                        if (fetched_ > 1)
+                            LOGI("remote: %.1f MB/s over the last 512 MB, %d requests in flight",
+                                 512.0 / std::chrono::duration<double>(now - since_).count(), inFlight_);
+                        since_ = now;
+                    }
+                }
                 else slot.failed = true;
                 --inFlight_;
                 changed_.notify_all();
@@ -232,6 +244,8 @@ namespace
         std::condition_variable changed_;
         std::map<uint64_t, Slot> slots_;
         uint64_t clock_ = 0;
+        uint64_t fetched_ = 0;
+        std::chrono::steady_clock::time_point since_ = std::chrono::steady_clock::now();
         int inFlight_ = 0;
         bool closing_ = false;
     };
