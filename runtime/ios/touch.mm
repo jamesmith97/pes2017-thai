@@ -95,6 +95,21 @@ namespace
     CGColorRef Rim() { return [UIColor colorWithWhite:1.0 alpha:0.6].CGColor; }
     CGColorRef Picked() { return [UIColor colorWithRed:1.0 green:0.85 blue:0.3 alpha:1.0].CGColor; }
 
+    // Distinct Xbox face-button colours, matching the requested controller look.
+    CGColorRef ControlRim(const char* label)
+    {
+        if (!label) return Rim();
+        if (std::strcmp(label, "A") == 0) return [UIColor colorWithRed:0.28 green:0.88 blue:0.55 alpha:0.95].CGColor;
+        if (std::strcmp(label, "B") == 0) return [UIColor colorWithRed:0.95 green:0.38 blue:0.38 alpha:0.95].CGColor;
+        if (std::strcmp(label, "X") == 0) return [UIColor colorWithRed:0.35 green:0.65 blue:1.0 alpha:0.95].CGColor;
+        if (std::strcmp(label, "Y") == 0) return [UIColor colorWithRed:1.0 green:0.82 blue:0.28 alpha:0.95].CGColor;
+        if (std::strcmp(label, "LB") == 0 || std::strcmp(label, "LT") == 0)
+            return [UIColor colorWithRed:0.35 green:0.78 blue:1.0 alpha:0.9].CGColor;
+        if (std::strcmp(label, "RB") == 0 || std::strcmp(label, "RT") == 0)
+            return [UIColor colorWithRed:0.3 green:0.85 blue:0.58 alpha:0.9].CGColor;
+        return Rim();
+    }
+
     struct Press
     {
         uint16_t buttons = 0;
@@ -1376,7 +1391,7 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
                           : (c.attackIn || c.defendIn) ? [UIColor colorWithRed:0.35 green:0.28 blue:0.05 alpha:0.6].CGColor
                           : Idle();
         const bool picked = _editing && _selected == c.label;
-        c.shape.strokeColor = picked ? Picked() : Rim();
+        c.shape.strokeColor = picked ? Picked() : ControlRim(c.label);
         c.shape.lineWidth = picked ? 3 : 2;
     }
     for (Radial* r : { &_shoot, &_through, &_pass })
