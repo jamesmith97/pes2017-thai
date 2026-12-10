@@ -2691,6 +2691,75 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     if (@available(iOS 15.0, *)) _tick.preferredFrameRateRange = CAFrameRateRangeMake(60, 60, 60);
     [_tick addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
     [self startWhenFilesAreThere];
+    [self checkForUpdateOnce];
+}
+
+// ---- in-app update check ---------------------------------------------------------
+// On launch, read a small public manifest (updates.json) and, if it names a build
+// newer than this one, offer a one-tap link to the latest IPA. iOS cannot replace
+// the app's own signed code, so the install still goes through ESign; this only
+// tells the player an update exists and where to get it.
+- (void)checkForUpdateOnce
+{
+    static BOOL done = NO;
+    if (done) return;
+    done = YES;
+    NSURL* manifest = [NSURL URLWithString:
+        @"https://raw.githubusercontent.com/jamesmith97/pes2017-thai/claude/project-thread-ruaa7d/updates.json"];
+    if (!manifest) return;
+    NSURLSessionConfiguration* cfg = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+    cfg.requestCachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
+    cfg.timeoutIntervalForRequest = 12.0;
+    NSURLSession* session = [NSURLSession sessionWithConfiguration:cfg];
+    __weak PESViewController* weakSelf = self;
+    NSURLSessionDataTask* task = [session dataTaskWithURL:manifest
+        completionHandler:^(NSData* data, NSURLResponse* response, NSError* error) {
+            if (!data || error) return;
+            NSError* je = nil;
+            id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:&je];
+            if (![obj isKindOfClass:NSDictionary.class]) return;
+            NSDictionary* m = (NSDictionary*)obj;
+            const NSInteger latest = [m[@"latest_build"] integerValue];
+            const NSInteger current = [[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"] integerValue];
+            if (latest <= 0 || latest <= current) return;
+            NSString* skip = [NSUserDefaults.standardUserDefaults stringForKey:@"update_skip_build"];
+            if (skip && skip.integerValue == latest) return;
+            NSString* ver = [m[@"version"] isKindOfClass:NSString.class] ? m[@"version"] : @"";
+            NSString* notes = [m[@"notes"] isKindOfClass:NSString.class] ? m[@"notes"] : @"";
+            NSString* url = [m[@"url"] isKindOfClass:NSString.class] ? m[@"url"] : @"";
+            dispatch_async(dispatch_get_main_queue(), ^{
+                PESViewController* s = weakSelf;
+                if (s) [s showUpdateAlertForBuild:latest version:ver notes:notes url:url];
+            });
+        }];
+    [task resume];
+}
+
+- (void)showUpdateAlertForBuild:(NSInteger)build version:(NSString*)version notes:(NSString*)notes url:(NSString*)url
+{
+    NSString* head = version.length ? [NSString stringWithFormat:@"เวอร์ชัน %@ (build %ld)", version, (long)build]
+                                    : [NSString stringWithFormat:@"build %ld", (long)build];
+    NSString* message = notes.length ? [NSString stringWithFormat:@"%@\n\n%@", head, notes] : head;
+    UIAlertController* a = [UIAlertController alertControllerWithTitle:@"มีอัพเดทใหม่ 🎉"
+                                                              message:message
+                                                       preferredStyle:UIAlertControllerStyleAlert];
+    NSURL* link = url.length ? [NSURL URLWithString:url] : nil;
+    if (link) {
+        [a addAction:[UIAlertAction actionWithTitle:@"ดาวน์โหลด" style:UIAlertActionStyleDefault
+            handler:^(UIAlertAction* _) {
+                [UIApplication.sharedApplication openURL:link options:@{} completionHandler:nil];
+            }]];
+    }
+    [a addAction:[UIAlertAction actionWithTitle:@"ข้ามเวอร์ชันนี้" style:UIAlertActionStyleDestructive
+        handler:^(UIAlertAction* _) {
+            [NSUserDefaults.standardUserDefaults setObject:[NSString stringWithFormat:@"%ld", (long)build]
+                                                    forKey:@"update_skip_build"];
+        }]];
+    [a addAction:[UIAlertAction actionWithTitle:@"ภายหลัง" style:UIAlertActionStyleCancel handler:nil]];
+
+    UIViewController* top = self;
+    while (top.presentedViewController) top = top.presentedViewController;
+    [top presentViewController:a animated:YES completion:nil];
 }
 
 - (void)chooseGameImage
