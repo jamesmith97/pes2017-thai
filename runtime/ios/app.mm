@@ -1380,6 +1380,14 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     version.tag = 1703;
     [_launcher addSubview:version];
 
+    UILabel* credit = [[UILabel alloc] initWithFrame:CGRectZero];
+    credit.text = @"by JPCPhone";
+    credit.textColor = [UIColor colorWithRed:0.55 green:0.8 blue:1.0 alpha:0.95];
+    credit.font = [UIFont systemFontOfSize:11 weight:UIFontWeightBold];
+    credit.textAlignment = NSTextAlignmentRight;
+    credit.tag = 1704;
+    [_launcher addSubview:credit];
+
     _filesButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [_filesButton setTitle:@"▱  จัดการไฟล์เกม" forState:UIControlStateNormal];
     [_filesButton addTarget:self action:@selector(showGameManager) forControlEvents:UIControlEventTouchUpInside];
@@ -1692,8 +1700,12 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     version.font = [UIFont systemFontOfSize:MAX(8.0, 11.0 * scale) weight:UIFontWeightSemibold];
     version.frame = CGRectMake(w - edgeRight - usableW * 0.43, edgeTop + 2.0 * scale,
                                usableW * 0.43, 25.0 * scale);
+    UILabel* credit = (UILabel*)[_launcher viewWithTag:1704];
+    credit.font = [UIFont systemFontOfSize:MAX(8.0, 11.0 * scale) weight:UIFontWeightBold];
+    credit.frame = CGRectMake(w - edgeRight - usableW * 0.43, CGRectGetMaxY(version.frame),
+                              usableW * 0.43, 18.0 * scale);
 
-    const CGFloat headerBottom = MAX(CGRectGetMaxY(subtitle.frame), CGRectGetMaxY(version.frame));
+    const CGFloat headerBottom = MAX(CGRectGetMaxY(subtitle.frame), CGRectGetMaxY(credit.frame));
     const CGFloat menuTop = headerBottom + 10.0 * scale;
     const CGFloat menuH = MIN(compact ? 45.0 * scale : 58.0 * scale,
                               MAX(36.0 * scale, h * 0.105));
