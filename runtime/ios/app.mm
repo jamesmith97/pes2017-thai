@@ -1974,6 +1974,12 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     // overlays over the disc, PES17_MOD_DIR), grouped by the folder they are in so
     // the player's own folder names (e.g. มอดเสื้อผ้า) show as headings.
     NSString* modsRoot = [NSString stringWithUTF8String:g_modsFolder.c_str()];
+    // Show sizes in GB once they pass 1000 MB, otherwise in MB.
+    NSString* (^fmtSize)(unsigned long long) = ^NSString*(unsigned long long bytes){
+        double mb = double(bytes) / (1024.0 * 1024.0);
+        if (mb >= 1000.0) return [NSString stringWithFormat:@"%.2f GB", mb / 1024.0];
+        return [NSString stringWithFormat:@"%.1f MB", mb];
+    };
     NSMutableArray<NSString*>* groupOrder = [NSMutableArray array];
     NSMutableDictionary<NSString*, NSMutableArray<NSString*>*>* groupFiles = [NSMutableDictionary dictionary];
     NSMutableDictionary<NSString*, NSNumber*>* groupSize = [NSMutableDictionary dictionary];
@@ -1985,25 +1991,26 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     if ([rel.lastPathComponent hasPrefix:@"."]) continue;
     unsigned long long size = [[[fm attributesOfItemAtPath:full error:nil] objectForKey:NSFileSize] unsignedLongLongValue];
     modTotal += size; modCount++;
-    const double mb = double(size) / (1024.0 * 1024.0);
     NSArray<NSString*>* comps = rel.pathComponents;
     if (comps.count >= 2) {
         NSString* folder = comps.firstObject;
         NSString* inner = [[comps subarrayWithRange:NSMakeRange(1, comps.count - 1)] componentsJoinedByString:@"/"];
-        if (!groupFiles[folder]) { groupFiles[folder] = [NSMutableArray array]; groupSize[folder] = @0ULL; [groupOrder addObject:folder]; }
-        if (groupFiles[folder].count < 12) [groupFiles[folder] addObject:[NSString stringWithFormat:@"   • %@ · %.1f MB", inner, mb]];
+        (void)inner;
+        if (!groupSize[folder]) { groupSize[folder] = @0ULL; [groupOrder addObject:folder]; }
         groupSize[folder] = @(groupSize[folder].unsignedLongLongValue + size);
-    } else if (looseFiles.count < 12) {
-        [looseFiles addObject:[NSString stringWithFormat:@"• %@ · %.1f MB", rel, mb]];
+    } else {
+        [looseFiles addObject:[NSString stringWithFormat:@"📄 %@ · %@", rel, fmtSize(size)]];
     }
     }
+    (void)groupFiles;
     NSMutableString* modsBody = [NSMutableString string];
+    // Show only the mod/folder names and their total size — not the inner .cpk list.
     for (NSString* folder in groupOrder) {
-    [modsBody appendFormat:@"📁 %@ · %.1f MB\n%@\n", folder, double(groupSize[folder].unsignedLongLongValue) / (1024.0 * 1024.0), [groupFiles[folder] componentsJoinedByString:@"\n"]];
+    [modsBody appendFormat:@"📁 %@ · %@\n", folder, fmtSize(groupSize[folder].unsignedLongLongValue)];
     }
-    if (looseFiles.count) [modsBody appendFormat:@"ไฟล์เดี่ยว (นอกโฟลเดอร์):\n%@\n", [looseFiles componentsJoinedByString:@"\n"]];
+    for (NSString* loose in looseFiles) [modsBody appendFormat:@"%@\n", loose];
     NSString* modsText = modCount
-    ? [NSString stringWithFormat:@"มอด/แพทช์ที่ลงไว้: %lu ไฟล์ (%.1f MB)\n%@", (unsigned long)modCount, double(modTotal) / (1024.0 * 1024.0), modsBody]
+    ? [NSString stringWithFormat:@"มอด/แพทช์ที่ลงไว้: %lu ไฟล์ (%@)\n%@", (unsigned long)modCount, fmtSize(modTotal), modsBody]
     : @"มอด/แพทช์ที่ลงไว้: — ยังไม่ได้ลง";
     NSString* detail = [NSString stringWithFormat:@"ตำแหน่ง: PES2017/Game\nสถานะ: %@\nCPK: %lu ไฟล์ %@\nขนาดรวม: %.2f GB\n\n%@",
     (hasXex && cpk > 0 && hasNxeart) ? @"พบไฟล์หลัก" : @"ไฟล์เกมยังไม่ครบ", (unsigned long)cpk, (cpk >= 31) ? @"(ครบ ✓)" : @"", double(total) / (1024.0 * 1024.0 * 1024.0), modsText];
