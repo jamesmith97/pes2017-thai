@@ -17,6 +17,7 @@
 // happened to each item. A save that is replaced is kept as <name>.bak.
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -35,13 +36,19 @@ namespace install
     int ImportPatches(const PatchFolders& folders, std::string& report);
 
     // Repairs an already-installed mod tree: any file that is actually an Xbox
-    // content package (CON/LIVE/PIRS) copied in raw -- e.g. a patch's
-    // DpFileList.bin that ships inside a CON -- is unpacked in place and the raw
-    // container removed, so the game reads the files inside it. Returns how many
-    // packages were unpacked. Safe to call every launch; it does nothing when the
-    // tree holds no stray packages.
+    // content package (CON/LIVE/PIRS) copied in raw -- e.g. a patch whose .cpk
+    // archives and DpFileList.bin ship inside CON containers -- is unpacked in
+    // place and the raw container removed, so the game reads the files inside it.
+    // Returns how many packages were unpacked. Safe to call every launch; it does
+    // nothing once the tree holds no stray packages (unpacked files are real CPKs).
+    //
+    // Unpacking reads a whole container into memory, so this must run OFF the
+    // launch/main thread (a few hundred MB per archive). `progress`, if set, is
+    // called before each unpack with (doneSoFar, total, name) for a UI notice.
+    using RepairProgress = std::function<void(int done, int total, const std::string& name)>;
     int RepairModPackages(const std::filesystem::path& mods,
-                          const std::filesystem::path& saves, std::string& report);
+                          const std::filesystem::path& saves, std::string& report,
+                          const RepairProgress& progress = {});
 
     // An Xbox 360 content package of any kind (CON, LIVE, PIRS), read into its
     // files by path ("folder/file" for nested ones). Exposed for tests.

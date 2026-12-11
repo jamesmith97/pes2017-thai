@@ -113,6 +113,12 @@ namespace
     std::string g_selectedDiscImage;
     std::mutex g_installLock;
     std::string g_installText;
+    // Unpacking CON-wrapped patch archives (a few hundred MB each) runs off the
+    // main thread; the game must not start until it finishes, or it would read a
+    // container as a .cpk and hang on the loading screen.
+    std::atomic<bool> g_repairingPatches{ false };
+    std::mutex g_repairLock;
+    std::string g_repairText;
 
     bool RemoveInstalledDiscImage(const std::string& image)
     {
@@ -1335,6 +1341,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     bool _onTV;             // an external display is driving the game
     PESQuickBall* _ball;    // floating quick-control ball
     bool _ballShown;        // last tick's ball visibility, to bring to front only on change
+    bool _wasRepairing;     // last tick's patch-unpack state, to resume start when it ends
     UIButton* _updateButton;      // manual "check for update" button on the launcher
     UIView* _updateCheckOverlay;  // centered "checking for update" notice
     bool _updateChecking;         // a check is already in flight
@@ -1856,6 +1863,17 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 - (void)playGame
 {
     if (g_installing.load() || g_started.load()) return;
+    if (g_repairingPatches.load())
+    {
+        // Patch archives are still being unpacked; starting now would read a
+        // container as a .cpk and hang. Remember the intent and start when done.
+        _playRequested = true;
+        std::lock_guard lock(g_repairLock);
+        _status.hidden = NO;
+        _status.text = [NSString stringWithUTF8String:(g_repairText + " · กรุณารอสักครู่").c_str()];
+        [_downloadPanel bringSubviewToFront:_status];
+        return;
+    }
     _playRequested = true;
     ApplyUserSettings(); // Apply the latest launcher choices before the renderer starts.
     [self startWhenFilesAreThere];
@@ -3036,6 +3054,18 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     // Do not auto-install an older image or replace launcher state while a
     // multi-gigabyte document-picker import is still copying in the background.
     if (g_importingDisc.load()) return;
+    // Hold game start while patch archives are being unpacked (tick() refreshes
+    // the notice and calls here again once g_repairingPatches clears).
+    if (g_repairingPatches.load())
+    {
+        _launcher.hidden = NO;
+        _touch.hidden = YES;
+        std::lock_guard lock(g_repairLock);
+        _status.hidden = NO;
+        _status.text = [NSString stringWithUTF8String:g_repairText.c_str()];
+        [_downloadPanel bringSubviewToFront:_status];
+        return;
+    }
     if (IsGameInstalled())
     {
         if (!_playRequested)
@@ -3168,6 +3198,27 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 - (void)tick
 {
     [self pollControllers];
+    // While patch archives unpack on the background thread, keep the notice fresh
+    // on the launcher; the moment it finishes, pick up where startup left off
+    // (show PLAY, or start the game if the player already tapped PLAY).
+    {
+        const bool repairing = g_repairingPatches.load();
+        if (repairing)
+        {
+            std::lock_guard lock(g_repairLock);
+            _launcher.hidden = NO;
+            _status.hidden = NO;
+            _status.text = [NSString stringWithUTF8String:g_repairText.c_str()];
+            [_downloadPanel bringSubviewToFront:_status];
+            _wasRepairing = true;
+            return;
+        }
+        if (_wasRepairing)
+        {
+            _wasRepairing = false;
+            [self startWhenFilesAreThere];
+        }
+    }
     if (_thermalHUD) _thermalHUD.hidden = !(g_started.load() && [NSUserDefaults.standardUserDefaults boolForKey:@"show_fps"]);
     // The floating ball rides along during a running match and sits on top.
     if (_ball) {
@@ -3349,13 +3400,33 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         [ifm removeItemAtPath:[NSString stringWithUTF8String:(g_modsFolder + "/Inbox").c_str()] error:nil];
         if (imported) LOGI("ios: %d patch item(s) imported:\n%s", imported, report.c_str());
 
-        // Repair installs made before packages were unpacked: an Xbox patch ships
-        // DpFileList.bin (and sometimes .cpk) inside CON containers, and an older
-        // folder import copied those in raw. Unpack any that are still sitting in
-        // the mod tree so the game reads the files inside them, not the container.
-        std::string repairReport;
-        const int repaired = install::RepairModPackages(g_modsFolder, saves, repairReport);
-        if (repaired) LOGI("ios: repaired %d stray content package(s):\n%s", repaired, repairReport.c_str());
+        // Repair installs where patch archives are CON-wrapped: an Xbox patch ships
+        // its .cpk (and DpFileList.bin) inside CON containers, and a folder import
+        // copied those in raw. Unpack any still sitting in the mod tree so the game
+        // reads the files inside them, not the container. This reads a few hundred
+        // MB per archive, so it runs on a background thread; the game start is
+        // gated on g_repairingPatches (tick / startWhenFilesAreThere) until done.
+        g_repairingPatches.store(true);
+        {
+            std::lock_guard lock(g_repairLock);
+            g_repairText = "กำลังเตรียมแพทช์…";
+        }
+        const std::string modsFolder = g_modsFolder;
+        const std::string savesFolder = saves;
+        std::thread([modsFolder, savesFolder] {
+            std::string repairReport;
+            auto progress = [](int done, int total, const std::string& name) {
+                std::lock_guard lock(g_repairLock);
+                if (total <= 0) { g_repairText = "กำลังเตรียมแพทช์…"; return; }
+                char buf[192];
+                std::snprintf(buf, sizeof buf, "กำลังแกะแพทช์ %d/%d%s%s", done + (done < total ? 1 : 0), total,
+                              name.empty() ? "" : " · ", name.c_str());
+                g_repairText = buf;
+            };
+            const int repaired = install::RepairModPackages(modsFolder, savesFolder, repairReport, progress);
+            if (repaired) LOGI("ios: repaired %d stray content package(s):\n%s", repaired, repairReport.c_str());
+            g_repairingPatches.store(false);
+        }).detach();
     }
     // Retain the download coordinator from process launch so background-session
     // restoration can be wired here without tying its lifetime to a view controller.

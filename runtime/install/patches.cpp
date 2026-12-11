@@ -337,6 +337,9 @@ namespace
             report += "  not a readable content package: " + error + "\n";
             return false;
         }
+        // The extracted files are now copied into `package`; drop the raw container
+        // bytes so peak memory is ~one archive, not two (matters for big patch .cpk).
+        std::vector<uint8_t>().swap(bytes);
         // The package's own file name is the name the game saved it under; an
         // extension added on the way (".bin", ".con") is not part of it.
         std::string name = file.filename().string();
@@ -606,15 +609,15 @@ int install::ImportPatches(const PatchFolders& folders, std::string& report)
     return imported;
 }
 
-int install::RepairModPackages(const fs::path& mods, const fs::path& saves, std::string& report)
+int install::RepairModPackages(const fs::path& mods, const fs::path& saves, std::string& report,
+                               const RepairProgress& progress)
 {
-    // This runs on the launch thread. Unpacking reads a whole file into memory
-    // (ReadFile/UnpackPackage), so a multi-GB file that happens to carry content-
-    // package magic would allocate gigabytes and the iOS watchdog kills the app at
-    // launch (a black-screen crash loop). A DpFileList.bin / option-file container
-    // is tiny; anything large is left for the (offline) importer, never unpacked
-    // here. The whole pass is also wrapped so a parse error can never brick launch.
-    constexpr uintmax_t kMaxRepairBytes = 64ull * 1024 * 1024;
+    // MUST run off the launch/main thread: unpacking reads a whole container into
+    // memory (a few hundred MB per patch .cpk), one at a time, freeing between
+    // files. Doing this synchronously at launch trips the iOS watchdog. A sane
+    // upper bound guards against a pathological multi-GB file that happens to
+    // carry package magic. The whole pass is wrapped so a parse error can't crash.
+    constexpr uintmax_t kMaxRepairBytes = 1600ull * 1024 * 1024;
     int repaired = 0;
     LOGI("patches: scanning %s for stray content packages", mods.string().c_str());
     try
@@ -631,19 +634,21 @@ int install::RepairModPackages(const fs::path& mods, const fs::path& saves, std:
             if (leaf.empty() || leaf[0] == '.') continue;
             const uintmax_t bytes = fs::file_size(it->path(), ec);
             if (ec) { ec.clear(); continue; }
+            if (!LooksLikePackage(it->path())) continue;   // only reads the first 4 bytes
             if (bytes > kMaxRepairBytes)
             {
-                // Only read the first bytes to tell whether it is a (too-big)
-                // package, for a diagnostic note -- never load the whole file.
-                if (LooksLikePackage(it->path()))
-                    LOGK("DpFileList/repair: %s is a %llu-byte content package; too large to unpack at launch, left as-is",
-                         leaf.c_str(), (unsigned long long)bytes);
+                LOGK("DpFileList/repair: %s is a %llu-byte content package; beyond the repair limit, left as-is",
+                     leaf.c_str(), (unsigned long long)bytes);
                 continue;
             }
-            if (LooksLikePackage(it->path())) packages.push_back(it->path());
+            packages.push_back(it->path());
         }
+        const int total = int(packages.size());
+        int index = 0;
         for (const fs::path& pkg : packages)
         {
+            if (progress) progress(index, total, pkg.filename().string());
+            index++;
             bool intoMods = false;
             std::string one;
             // Unpack into the folder the container sits in, then drop the raw
@@ -658,6 +663,7 @@ int install::RepairModPackages(const fs::path& mods, const fs::path& saves, std:
                 repaired++;
             }
         }
+        if (progress && total) progress(total, total, "");
     }
     catch (const std::exception& e) { LOGK("DpFileList/repair: aborted (%s)", e.what()); }
     catch (...) { LOGK("DpFileList/repair: aborted (unknown error)"); }
