@@ -608,35 +608,59 @@ int install::ImportPatches(const PatchFolders& folders, std::string& report)
 
 int install::RepairModPackages(const fs::path& mods, const fs::path& saves, std::string& report)
 {
-    std::error_code ec;
-    if (!fs::exists(mods, ec)) return 0;
-    // Collect first: unpacking mutates the tree, so we don't iterate it live.
-    std::vector<fs::path> packages;
-    for (auto it = fs::recursive_directory_iterator(mods, ec);
-         !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
-    {
-        if (!it->is_regular_file(ec)) continue;
-        const std::string leaf = it->path().filename().string();
-        if (leaf.empty() || leaf[0] == '.') continue;
-        if (LooksLikePackage(it->path())) packages.push_back(it->path());
-    }
+    // This runs on the launch thread. Unpacking reads a whole file into memory
+    // (ReadFile/UnpackPackage), so a multi-GB file that happens to carry content-
+    // package magic would allocate gigabytes and the iOS watchdog kills the app at
+    // launch (a black-screen crash loop). A DpFileList.bin / option-file container
+    // is tiny; anything large is left for the (offline) importer, never unpacked
+    // here. The whole pass is also wrapped so a parse error can never brick launch.
+    constexpr uintmax_t kMaxRepairBytes = 64ull * 1024 * 1024;
     int repaired = 0;
-    for (const fs::path& pkg : packages)
+    LOGI("patches: scanning %s for stray content packages", mods.string().c_str());
+    try
     {
-        bool intoMods = false;
-        std::string one;
-        // Unpack into the folder the container sits in, then drop the raw container
-        // -- but only if it is still a container. When the package held a single
-        // file of the same name (a DpFileList.bin inside DpFileList.bin), the
-        // extraction already overwrote the raw container with the real file, and
-        // removing it would delete the good file we just wrote.
-        if (UnpackPackage(pkg, saves, pkg.parent_path(), one, intoMods))
+        std::error_code ec;
+        if (!fs::exists(mods, ec)) return 0;
+        // Collect first: unpacking mutates the tree, so we don't iterate it live.
+        std::vector<fs::path> packages;
+        for (auto it = fs::recursive_directory_iterator(mods, ec);
+             !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
         {
-            if (fs::exists(pkg, ec) && LooksLikePackage(pkg)) fs::remove(pkg, ec);
-            report += "repaired " + fs::relative(pkg, mods, ec).generic_string() + ":\n" + one;
-            repaired++;
+            if (!it->is_regular_file(ec)) continue;
+            const std::string leaf = it->path().filename().string();
+            if (leaf.empty() || leaf[0] == '.') continue;
+            const uintmax_t bytes = fs::file_size(it->path(), ec);
+            if (ec) { ec.clear(); continue; }
+            if (bytes > kMaxRepairBytes)
+            {
+                // Only read the first bytes to tell whether it is a (too-big)
+                // package, for a diagnostic note -- never load the whole file.
+                if (LooksLikePackage(it->path()))
+                    LOGK("DpFileList/repair: %s is a %llu-byte content package; too large to unpack at launch, left as-is",
+                         leaf.c_str(), (unsigned long long)bytes);
+                continue;
+            }
+            if (LooksLikePackage(it->path())) packages.push_back(it->path());
+        }
+        for (const fs::path& pkg : packages)
+        {
+            bool intoMods = false;
+            std::string one;
+            // Unpack into the folder the container sits in, then drop the raw
+            // container -- but only if it is still a container. When the package
+            // held a single file of the same name (a DpFileList.bin inside
+            // DpFileList.bin), the extraction already overwrote the raw container
+            // with the real file, so removing it would delete what we just wrote.
+            if (UnpackPackage(pkg, saves, pkg.parent_path(), one, intoMods))
+            {
+                if (fs::exists(pkg, ec) && LooksLikePackage(pkg)) fs::remove(pkg, ec);
+                report += "repaired " + fs::relative(pkg, mods, ec).generic_string() + ":\n" + one;
+                repaired++;
+            }
         }
     }
+    catch (const std::exception& e) { LOGK("DpFileList/repair: aborted (%s)", e.what()); }
+    catch (...) { LOGK("DpFileList/repair: aborted (unknown error)"); }
     if (repaired) LOGI("patches: repaired %d stray content package(s) in %s", repaired, mods.string().c_str());
     return repaired;
 }
