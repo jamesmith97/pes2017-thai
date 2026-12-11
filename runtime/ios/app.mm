@@ -1943,17 +1943,33 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     unsigned long long total = 0;
     NSUInteger cpk = 0;
     BOOL hasXex = NO, hasNxeart = NO;
-    NSMutableArray<NSString*>* rows = [NSMutableArray array];
-    for (NSString* name in [names sortedArrayUsingSelector:@selector(localizedCaseInsensitiveCompare:)]) {
+    // Scan the game folder for the summary only -- the per-file list is not shown.
+    for (NSString* name in names) {
     NSString* full = [root stringByAppendingPathComponent:name]; BOOL directory = NO;
     if (![fm fileExistsAtPath:full isDirectory:&directory] || directory) continue;
     unsigned long long size = [[[fm attributesOfItemAtPath:full error:nil] objectForKey:NSFileSize] unsignedLongLongValue];
     total += size; NSString* lower = name.lowercaseString;
     if ([lower hasSuffix:@".cpk"]) cpk++; if ([lower isEqualToString:@"default.xex"]) hasXex = YES; if ([lower isEqualToString:@"nxeart"]) hasNxeart = YES;
-    [rows addObject:[NSString stringWithFormat:@"%@ · %.1f MB", name, double(size) / (1024.0 * 1024.0)]];
     }
-    NSString* detail = [NSString stringWithFormat:@"ตำแหน่ง: PES2017/Game\nสถานะ: %@\ndefault.xex: %@\nCPK: %lu ไฟล์\nnxeart: %@\nขนาดรวม: %.2f GB\n\n%@",
-    (hasXex && cpk > 0 && hasNxeart) ? @"พบไฟล์หลัก" : @"ไฟล์เกมยังไม่ครบ", hasXex ? @"พบ" : @"ไม่พบ", (unsigned long)cpk, hasNxeart ? @"พบ" : @"ไม่พบ", double(total) / (1024.0 * 1024.0 * 1024.0), rows.count ? [rows componentsJoinedByString:@"\n"] : @"ยังไม่มีไฟล์เกมในโฟลเดอร์นี้"];
+    // The mods / patches the player has installed (PES2017/Mods -- what the game
+    // overlays over the disc, PES17_MOD_DIR). Listed with their paths and sizes.
+    NSString* modsRoot = [NSString stringWithUTF8String:g_modsFolder.c_str()];
+    NSMutableArray<NSString*>* mods = [NSMutableArray array];
+    NSUInteger modCount = 0; unsigned long long modTotal = 0;
+    for (NSString* rel in [fm enumeratorAtPath:modsRoot]) {
+    NSString* full = [modsRoot stringByAppendingPathComponent:rel]; BOOL dir = NO;
+    if (![fm fileExistsAtPath:full isDirectory:&dir] || dir) continue;
+    if ([rel.lastPathComponent hasPrefix:@"."]) continue;
+    unsigned long long size = [[[fm attributesOfItemAtPath:full error:nil] objectForKey:NSFileSize] unsignedLongLongValue];
+    modTotal += size; modCount++;
+    if (mods.count < 20) [mods addObject:[NSString stringWithFormat:@"• %@ · %.1f MB", rel, double(size) / (1024.0 * 1024.0)]];
+    }
+    if (modCount > mods.count) [mods addObject:[NSString stringWithFormat:@"…และอีก %lu ไฟล์", (unsigned long)(modCount - mods.count)]];
+    NSString* modsText = modCount
+    ? [NSString stringWithFormat:@"มอด/แพทช์ที่ลงไว้: %lu ไฟล์ (%.1f MB)\n%@", (unsigned long)modCount, double(modTotal) / (1024.0 * 1024.0), [mods componentsJoinedByString:@"\n"]]
+    : @"มอด/แพทช์ที่ลงไว้: — ยังไม่ได้ลง";
+    NSString* detail = [NSString stringWithFormat:@"ตำแหน่ง: PES2017/Game\nสถานะ: %@\nCPK: %lu ไฟล์ %@\nขนาดรวม: %.2f GB\n\n%@",
+    (hasXex && cpk > 0 && hasNxeart) ? @"พบไฟล์หลัก" : @"ไฟล์เกมยังไม่ครบ", (unsigned long)cpk, (cpk >= 31) ? @"(ครบ ✓)" : @"", double(total) / (1024.0 * 1024.0 * 1024.0), modsText];
     UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"จัดการไฟล์เกม PES 2017" message:detail preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"นำเข้า / ติดตั้ง ISO" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) { [self chooseGameImage]; }]];
     [alert addAction:[UIAlertAction actionWithTitle:@"นำเข้า MOD / PATCH" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) { [self chooseMods]; }]];
