@@ -50,7 +50,9 @@ target_link_libraries(pes17 PRIVATE
     "-framework CoreAudio" "-framework CoreGraphics"
     # FFmpeg's decode.c (the XMA decoder's host, third_party/ffmpeg-xenia) calls
     # iconv for subtitle text; Android's libc has it built in, iOS has libiconv.
-    iconv)
+    iconv
+    # zlib (in the SDK): install/patches.cpp uses it to unzip dropped .zip patches.
+    z)
 
 # MoltenVK.framework is copied into the app's Frameworks/ after the build
 # (.github/workflows/ios.yml); dlopen finds it through this.

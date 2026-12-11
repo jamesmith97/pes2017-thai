@@ -382,7 +382,9 @@ namespace
                 "  A save already there under that name is kept as saves/<name>.bak.\n"
                 "* Any other file, e.g. dt80_x36.cpk: moved to PES2017/Mods and read instead of\n"
                 "  the disc's file with the same name.\n"
-                "* A folder: its contents are merged into PES2017/Mods, keeping their paths.\n\n"
+                "* A folder: its contents are merged into PES2017/Mods, keeping their paths.\n"
+                "* A .zip: unpacked and its files merged into PES2017/Mods (a single wrapper\n"
+                "  folder inside is stepped into automatically).\n\n"
                 "What was imported is listed in imported.txt; the originals go to done/.\n"
                 "To undo a mod, delete it from PES2017/Mods.\n", f);
             std::fclose(f);

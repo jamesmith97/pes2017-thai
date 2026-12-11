@@ -20,6 +20,11 @@
 #include <ctime>
 #include <fstream>
 #include <set>
+#include <vector>
+
+#ifdef PES17_IOS
+#include <zlib.h>   // the iOS SDK ships zlib; used to unzip dropped .zip patches
+#endif
 
 namespace fs = std::filesystem;
 
@@ -158,6 +163,90 @@ namespace
         in.seekg(0);
         return bool(in.read(reinterpret_cast<char*>(bytes.data()), std::streamsize(bytes.size())));
     }
+
+    // A .zip the player dropped (by extension or by the local-file signature).
+    bool LooksLikeZip(const fs::path& path)
+    {
+        std::string ext = path.extension().string();
+        for (char& c : ext) c = char(std::tolower(uint8_t(c)));
+        if (ext == ".zip") return true;
+        char magic[4] = {};
+        std::ifstream in(path, std::ios::binary);
+        return in.read(magic, 4) && std::memcmp(magic, "PK\x03\x04", 4) == 0;
+    }
+
+#ifdef PES17_IOS
+    uint16_t Le16(const uint8_t* p) { return uint16_t(p[0]) | uint16_t(p[1]) << 8; }
+    uint32_t Le32(const uint8_t* p) { return uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24; }
+
+    bool InflateRaw(const uint8_t* in, size_t inSize, std::vector<uint8_t>& out, size_t expected)
+    {
+        out.assign(expected, 0);
+        if (!expected) return true;
+        z_stream s{};
+        if (inflateInit2(&s, -MAX_WBITS) != Z_OK) return false;
+        s.next_in = const_cast<Bytef*>(in);
+        s.avail_in = uInt(inSize);
+        s.next_out = out.data();
+        s.avail_out = uInt(expected);
+        const int r = inflate(&s, Z_FINISH);
+        inflateEnd(&s);
+        return (r == Z_STREAM_END || r == Z_OK) && s.total_out == expected;
+    }
+
+    // Unzip into destDir, keeping each entry's path. STORE and DEFLATE only; a
+    // zip64 entry (size 0xFFFFFFFF) or another method is skipped with a note.
+    bool ExtractZip(const fs::path& zipPath, const fs::path& destDir, std::string& report)
+    {
+        std::vector<uint8_t> z;
+        if (!ReadFile(zipPath, z) || z.size() < 22) { report += "  could not read the zip\n"; return false; }
+        // End-of-central-directory record: scan back for PK\x05\x06.
+        size_t eocd = SIZE_MAX;
+        for (size_t i = z.size() - 22 + 1; i-- > 0; )
+        {
+            if (z[i] == 0x50 && z[i + 1] == 0x4B && z[i + 2] == 0x05 && z[i + 3] == 0x06) { eocd = i; break; }
+            if (z.size() - i > size_t(0xFFFF) + 22) break;
+        }
+        if (eocd == SIZE_MAX) { report += "  not a valid zip (no directory)\n"; return false; }
+        const uint16_t count = Le16(&z[eocd + 10]);
+        uint32_t cd = Le32(&z[eocd + 16]);
+        std::error_code ec;
+        int wrote = 0;
+        for (uint16_t i = 0; i < count && size_t(cd) + 46 <= z.size(); i++)
+        {
+            if (Le32(&z[cd]) != 0x02014b50) break;
+            const uint16_t method     = Le16(&z[cd + 10]);
+            const uint32_t compSize   = Le32(&z[cd + 20]);
+            const uint32_t uncompSize = Le32(&z[cd + 24]);
+            const uint16_t nameLen    = Le16(&z[cd + 28]);
+            const uint16_t extraLen   = Le16(&z[cd + 30]);
+            const uint16_t commentLen = Le16(&z[cd + 32]);
+            const uint32_t localOff   = Le32(&z[cd + 42]);
+            std::string name(reinterpret_cast<const char*>(&z[cd + 46]), std::min<size_t>(nameLen, z.size() - cd - 46));
+            cd += 46u + nameLen + extraLen + commentLen;
+            if (name.empty() || name.back() == '/') continue;              // a directory entry
+            for (char& c : name) if (c == '\\') c = '/';
+            if (name.find("..") != std::string::npos || name.front() == '/') continue;  // unsafe path
+            if (compSize == 0xFFFFFFFFu || uncompSize == 0xFFFFFFFFu) { report += "  " + name + ": zip64 not supported\n"; continue; }
+            if (size_t(localOff) + 30 > z.size() || Le32(&z[localOff]) != 0x04034b50) continue;
+            const uint16_t lNameLen  = Le16(&z[localOff + 26]);
+            const uint16_t lExtraLen = Le16(&z[localOff + 28]);
+            const size_t dataAt = size_t(localOff) + 30 + lNameLen + lExtraLen;
+            if (dataAt + compSize > z.size()) continue;
+            std::vector<uint8_t> data;
+            if (method == 0) data.assign(z.begin() + dataAt, z.begin() + dataAt + compSize);
+            else if (method == 8) { if (!InflateRaw(&z[dataAt], compSize, data, uncompSize)) { report += "  could not unpack " + name + "\n"; continue; } }
+            else { report += "  " + name + ": unsupported compression\n"; continue; }
+            const fs::path out = destDir / fs::path(name);
+            fs::create_directories(out.parent_path(), ec);
+            std::ofstream o(out, std::ios::binary);
+            o.write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()));
+            wrote++;
+        }
+        if (!wrote) { report += "  the zip had nothing to extract\n"; return false; }
+        return true;
+    }
+#endif  // PES17_IOS
 
     bool LooksLikePackage(const fs::path& path)
     {
@@ -416,6 +505,39 @@ int install::ImportPatches(const PatchFolders& folders, std::string& report)
             ok = moved > 0;
             if (ok) fs::remove_all(item, ec);
             else report += "  nothing in it to use\n";
+        }
+        else if (LooksLikeZip(item))
+        {
+#ifdef PES17_IOS
+            // Unzip into a scratch folder, then treat it like a dropped folder:
+            // its files go into mods, keeping their paths. A single wrapper folder
+            // (common in patch zips) is stepped into first so the archives land at
+            // the mod root, not one level too deep.
+            const fs::path scratch = folders.inbox / (".unzip_" + name);
+            fs::remove_all(scratch, ec);
+            fs::create_directories(scratch, ec);
+            if (ExtractZip(item, scratch, report))
+            {
+                fs::path src = scratch;
+                for (int depth = 0; depth < 6; depth++)
+                {
+                    std::vector<fs::path> kids;
+                    for (auto& e : fs::directory_iterator(src, ec))
+                        if (e.path().filename().string()[0] != '.') kids.push_back(e.path());
+                    if (kids.size() == 1 && fs::is_directory(kids[0], ec)) src = kids[0];
+                    else break;
+                }
+                const int moved = MergeFolder(src, folders.mods, report);
+                ok = moved > 0;
+                report += ok ? "  zip unpacked -> mods/ (" + std::to_string(moved) + " file(s))\n"
+                             : "  nothing usable in the zip\n";
+            }
+            fs::remove_all(scratch, ec);
+            if (ok) fs::remove(item, ec);
+#else
+            report += "  zip import is not available on this platform\n";
+            ok = false;
+#endif
         }
         else if (LooksLikePackage(item))
         {
