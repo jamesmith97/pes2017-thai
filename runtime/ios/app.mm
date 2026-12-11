@@ -1335,6 +1335,9 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     bool _onTV;             // an external display is driving the game
     PESQuickBall* _ball;    // floating quick-control ball
     bool _ballShown;        // last tick's ball visibility, to bring to front only on change
+    UIButton* _updateButton;      // manual "check for update" button on the launcher
+    UIView* _updateCheckOverlay;  // centered "checking for update" notice
+    bool _updateChecking;         // a check is already in flight
 }
 
 - (void)loadView
@@ -1425,6 +1428,12 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     [_bugReportButton addTarget:self action:@selector(showBugReport) forControlEvents:UIControlEventTouchUpInside];
     [self styleLauncherButton:_bugReportButton primary:NO];
     [_launcher addSubview:_bugReportButton];
+
+    _updateButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_updateButton setTitle:@"⟳  อัพเดท" forState:UIControlStateNormal];
+    [_updateButton addTarget:self action:@selector(checkForUpdateTapped) forControlEvents:UIControlEventTouchUpInside];
+    [self styleLauncherButton:_updateButton primary:NO];
+    [_launcher addSubview:_updateButton];
 
     _playButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [_playButton setTitle:@"▶  PLAY GAME" forState:UIControlStateNormal];
@@ -1722,13 +1731,14 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     const CGFloat menuTop = headerBottom + 10.0 * scale;
     const CGFloat menuH = MIN(compact ? 45.0 * scale : 58.0 * scale,
                               MAX(36.0 * scale, h * 0.105));
-    const CGFloat gap = MAX(6.0 * scale, usableW * 0.012);
-    const CGFloat menuW = (usableW - gap * 3.0) / 4.0;
+    const CGFloat gap = MAX(5.0 * scale, usableW * 0.010);
+    const CGFloat menuW = (usableW - gap * 4.0) / 5.0;
 
     _filesButton.frame = CGRectMake(edgeX, menuTop, menuW, menuH);
     _settingsButton.frame = CGRectMake(edgeX + (menuW + gap), menuTop, menuW, menuH);
     _aboutButton.frame = CGRectMake(edgeX + (menuW + gap) * 2.0, menuTop, menuW, menuH);
     _bugReportButton.frame = CGRectMake(edgeX + (menuW + gap) * 3.0, menuTop, menuW, menuH);
+    _updateButton.frame = CGRectMake(edgeX + (menuW + gap) * 4.0, menuTop, menuW, menuH);
     const CGFloat panelTop = menuTop + menuH + 10.0 * scale;
     const CGFloat panelBottom = MAX(8.0 * scale, edgeBottom);
     const CGFloat panelH = MAX(118.0 * scale, h - panelTop - panelBottom);
@@ -2778,9 +2788,78 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     static BOOL done = NO;
     if (done) return;
     done = YES;
+    [self checkForUpdate:NO];   // automatic launch check: silent unless an update exists
+}
+
+// Tapped the launcher's "⟳ อัพเดท" button.
+- (void)checkForUpdateTapped
+{
+    [self checkForUpdate:YES];  // manual check: always report the result to the player
+}
+
+// Show / hide a centered "checking for update" notice over the current screen.
+- (void)showUpdateCheckingNotice:(BOOL)show
+{
+    if (show) {
+        if (_updateCheckOverlay) return;
+        UIView* host = self.view;
+        UIView* box = [[UIView alloc] initWithFrame:CGRectZero];
+        box.backgroundColor = [UIColor colorWithRed:0.015 green:0.035 blue:0.075 alpha:0.94];
+        box.layer.cornerRadius = 16;
+        box.layer.borderWidth = 1.2;
+        box.layer.borderColor = [UIColor colorWithRed:0.10 green:0.55 blue:0.95 alpha:0.85].CGColor;
+        box.alpha = 0.0;
+
+        UIActivityIndicatorView* spin = [[UIActivityIndicatorView alloc]
+            initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
+        spin.color = UIColor.whiteColor;
+        [spin startAnimating];
+
+        UILabel* label = [UILabel new];
+        label.text = @"กำลังตรวจสอบอัพเดทล่าสุด…";
+        label.textColor = UIColor.whiteColor;
+        label.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
+
+        UIStackView* stack = [[UIStackView alloc] initWithArrangedSubviews:@[spin, label]];
+        stack.axis = UILayoutConstraintAxisHorizontal;
+        stack.alignment = UIStackViewAlignmentCenter;
+        stack.spacing = 12;
+        stack.translatesAutoresizingMaskIntoConstraints = NO;
+        [box addSubview:stack];
+        box.translatesAutoresizingMaskIntoConstraints = NO;
+        [host addSubview:box];
+        [NSLayoutConstraint activateConstraints:@[
+            [box.centerXAnchor constraintEqualToAnchor:host.centerXAnchor],
+            [box.centerYAnchor constraintEqualToAnchor:host.centerYAnchor],
+            [stack.leadingAnchor constraintEqualToAnchor:box.leadingAnchor constant:22],
+            [stack.trailingAnchor constraintEqualToAnchor:box.trailingAnchor constant:-22],
+            [stack.topAnchor constraintEqualToAnchor:box.topAnchor constant:16],
+            [stack.bottomAnchor constraintEqualToAnchor:box.bottomAnchor constant:-16],
+        ]];
+        _updateCheckOverlay = box;
+        [UIView animateWithDuration:0.2 animations:^{ box.alpha = 1.0; }];
+    } else {
+        UIView* box = _updateCheckOverlay;
+        _updateCheckOverlay = nil;
+        if (!box) return;
+        [UIView animateWithDuration:0.2 animations:^{ box.alpha = 0.0; }
+                         completion:^(BOOL f){ [box removeFromSuperview]; }];
+    }
+}
+
+- (void)checkForUpdate:(BOOL)manual
+{
+    if (_updateChecking) return;
+    _updateChecking = true;
+    [self showUpdateCheckingNotice:YES];
     NSURL* manifest = [NSURL URLWithString:
         @"https://raw.githubusercontent.com/jamesmith97/pes17-th-releases/main/updates.json"];
-    if (!manifest) return;
+    if (!manifest) {
+        _updateChecking = false;
+        [self showUpdateCheckingNotice:NO];
+        if (manual) [self showUpdateResultMessage:@"ตรวจสอบอัพเดทไม่สำเร็จ ลองใหม่อีกครั้ง"];
+        return;
+    }
     NSURLSessionConfiguration* cfg = [NSURLSessionConfiguration ephemeralSessionConfiguration];
     cfg.requestCachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
     cfg.timeoutIntervalForRequest = 12.0;
@@ -2788,25 +2867,55 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     __weak PESViewController* weakSelf = self;
     NSURLSessionDataTask* task = [session dataTaskWithURL:manifest
         completionHandler:^(NSData* data, NSURLResponse* response, NSError* error) {
-            if (!data || error) return;
-            NSError* je = nil;
-            id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:&je];
-            if (![obj isKindOfClass:NSDictionary.class]) return;
-            NSDictionary* m = (NSDictionary*)obj;
-            const NSInteger latest = [m[@"latest_build"] integerValue];
-            const NSInteger current = [[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"] integerValue];
-            if (latest <= 0 || latest <= current) return;
-            NSString* skip = [NSUserDefaults.standardUserDefaults stringForKey:@"update_skip_build"];
-            if (skip && skip.integerValue == latest) return;
-            NSString* ver = [m[@"version"] isKindOfClass:NSString.class] ? m[@"version"] : @"";
-            NSString* notes = [m[@"notes"] isKindOfClass:NSString.class] ? m[@"notes"] : @"";
-            NSString* url = [m[@"url"] isKindOfClass:NSString.class] ? m[@"url"] : @"";
+            // Parse off the network thread, then act on the main thread.
+            NSInteger latest = 0;
+            NSString* ver = @"", *notes = @"", *url = @"";
+            BOOL ok = NO;
+            if (data && !error) {
+                id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+                if ([obj isKindOfClass:NSDictionary.class]) {
+                    NSDictionary* m = (NSDictionary*)obj;
+                    latest = [m[@"latest_build"] integerValue];
+                    ver = [m[@"version"] isKindOfClass:NSString.class] ? m[@"version"] : @"";
+                    notes = [m[@"notes"] isKindOfClass:NSString.class] ? m[@"notes"] : @"";
+                    url = [m[@"url"] isKindOfClass:NSString.class] ? m[@"url"] : @"";
+                    ok = (latest > 0);
+                }
+            }
             dispatch_async(dispatch_get_main_queue(), ^{
                 PESViewController* s = weakSelf;
-                if (s) [s showUpdateAlertForBuild:latest version:ver notes:notes url:url];
+                if (!s) return;
+                s->_updateChecking = false;
+                [s showUpdateCheckingNotice:NO];
+                if (!ok) {
+                    if (manual) [s showUpdateResultMessage:@"ตรวจสอบอัพเดทไม่สำเร็จ ตรวจสอบอินเทอร์เน็ตแล้วลองใหม่"];
+                    return;
+                }
+                const NSInteger current = [[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"] integerValue];
+                if (latest <= current) {
+                    if (manual) [s showUpdateResultMessage:@"คุณใช้เวอร์ชันล่าสุดแล้ว ✓"];
+                    return;
+                }
+                if (!manual) {
+                    NSString* skip = [NSUserDefaults.standardUserDefaults stringForKey:@"update_skip_build"];
+                    if (skip && skip.integerValue == latest) return;  // honoured only for the silent launch check
+                }
+                [s showUpdateAlertForBuild:latest version:ver notes:notes url:url];
             });
         }];
     [task resume];
+}
+
+// A small informational alert for the manual check (up to date / failed).
+- (void)showUpdateResultMessage:(NSString*)message
+{
+    UIAlertController* a = [UIAlertController alertControllerWithTitle:@"ตรวจสอบอัพเดท"
+                                                              message:message
+                                                       preferredStyle:UIAlertControllerStyleAlert];
+    [a addAction:[UIAlertAction actionWithTitle:@"ตกลง" style:UIAlertActionStyleDefault handler:nil]];
+    UIViewController* top = self;
+    while (top.presentedViewController) top = top.presentedViewController;
+    [top presentViewController:a animated:YES completion:nil];
 }
 
 - (void)showUpdateAlertForBuild:(NSInteger)build version:(NSString*)version notes:(NSString*)notes url:(NSString*)url
