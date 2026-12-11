@@ -1142,6 +1142,11 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _face.layer.shadowOpacity = 0.55;
     _face.layer.shadowRadius = 3.0;
     _face.layer.shadowOffset = CGSizeMake(0, 1);
+    // The ball never changes shape, so cache it as a bitmap. Without this a layer
+    // shadow with no shadowPath is re-rendered off-screen every time the ball moves,
+    // which makes dragging stutter; rasterising makes a drag just blit the cache.
+    _face.layer.shouldRasterize = YES;
+    _face.layer.rasterizationScale = UIScreen.mainScreen.scale;
     [self addSubview:_face];
 
     UIPanGestureRecognizer* pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(onPan:)];
@@ -1329,6 +1334,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     UIView* _tvNote;        // shown on the phone while the game is on the TV
     bool _onTV;             // an external display is driving the game
     PESQuickBall* _ball;    // floating quick-control ball
+    bool _ballShown;        // last tick's ball visibility, to bring to front only on change
 }
 
 - (void)loadView
@@ -3051,7 +3057,11 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     if (_ball) {
         const BOOL showBall = g_started.load() && _playRequested && _statusGone;
         if (_ball.hidden != !showBall) _ball.hidden = !showBall;
-        if (showBall) [_game bringSubviewToFront:_ball];
+        // Only reorder the view on the hidden->shown change, not every frame:
+        // a per-frame bringSubviewToFront dirties the layer tree 60x/s and makes
+        // dragging the ball stutter.
+        if (showBall && !_ballShown) [_game bringSubviewToFront:_ball];
+        _ballShown = showBall;
     }
     if (_thermalHUD && g_started.load() && CACurrentMediaTime() - _fpsShown > 0.5)
     {
