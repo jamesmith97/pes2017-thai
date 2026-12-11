@@ -3348,6 +3348,14 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         // among the mod archives now that the game reads PES2017/Mods -- remove it.
         [ifm removeItemAtPath:[NSString stringWithUTF8String:(g_modsFolder + "/Inbox").c_str()] error:nil];
         if (imported) LOGI("ios: %d patch item(s) imported:\n%s", imported, report.c_str());
+
+        // Repair installs made before packages were unpacked: an Xbox patch ships
+        // DpFileList.bin (and sometimes .cpk) inside CON containers, and an older
+        // folder import copied those in raw. Unpack any that are still sitting in
+        // the mod tree so the game reads the files inside them, not the container.
+        std::string repairReport;
+        const int repaired = install::RepairModPackages(g_modsFolder, saves, repairReport);
+        if (repaired) LOGI("ios: repaired %d stray content package(s):\n%s", repaired, repairReport.c_str());
     }
     // Retain the download coordinator from process launch so background-session
     // restoration can be wired here without tying its lifetime to a view controller.

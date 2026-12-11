@@ -273,8 +273,15 @@ namespace
         return true;
     }
 
+    bool UnpackPackage(const fs::path& file, const fs::path& saves, const fs::path& mods,
+                       std::string& report, bool& intoMods);
+
     // A folder's files into game/mods, keeping their paths; existing ones are replaced.
-    int MergeFolder(const fs::path& from, const fs::path& mods, std::string& report)
+    // A file that is itself an Xbox content package (CON/LIVE/PIRS) is unpacked, not
+    // copied raw: Xbox 360 patches ship DpFileList.bin and some .cpk inside CON
+    // containers, and the game must read the files that are *inside* them, not the
+    // container (reading a CON as a flat DpFileList.bin yields garbage names).
+    int MergeFolder(const fs::path& from, const fs::path& mods, const fs::path& saves, std::string& report)
     {
         int moved = 0;
         std::error_code ec;
@@ -285,6 +292,16 @@ namespace
         {
             const fs::path relative = fs::relative(file, from, ec);
             std::string error;
+            if (LooksLikePackage(file))
+            {
+                // Unpack into the same subfolder this file sits in, so the extracted
+                // DpFileList.bin / archives land beside the folder's other files.
+                const fs::path dest = mods / relative.parent_path();
+                bool intoMods = false;
+                report += "  " + relative.generic_string() + " is an Xbox package; unpacking\n";
+                if (UnpackPackage(file, saves, dest, report, intoMods)) { moved++; continue; }
+                report += "  (could not unpack; copying it as-is)\n";
+            }
             if (MoveInto(file, mods / relative, error))
             {
                 report += "  mods/" + relative.generic_string() + "\n";
@@ -501,7 +518,7 @@ int install::ImportPatches(const PatchFolders& folders, std::string& report)
         bool ok = false;
         if (fs::is_directory(item, ec))
         {
-            const int moved = MergeFolder(item, folders.mods, report);
+            const int moved = MergeFolder(item, folders.mods, folders.saves, report);
             ok = moved > 0;
             if (ok) fs::remove_all(item, ec);
             else report += "  nothing in it to use\n";
@@ -527,7 +544,7 @@ int install::ImportPatches(const PatchFolders& folders, std::string& report)
                     if (kids.size() == 1 && fs::is_directory(kids[0], ec)) src = kids[0];
                     else break;
                 }
-                const int moved = MergeFolder(src, folders.mods, report);
+                const int moved = MergeFolder(src, folders.mods, folders.saves, report);
                 ok = moved > 0;
                 report += ok ? "  zip unpacked -> mods/ (" + std::to_string(moved) + " file(s))\n"
                              : "  nothing usable in the zip\n";
@@ -587,4 +604,39 @@ int install::ImportPatches(const PatchFolders& folders, std::string& report)
         LOGI("patches: %d of %zu item(s) imported from %s", imported, items.size(), folders.inbox.string().c_str());
     }
     return imported;
+}
+
+int install::RepairModPackages(const fs::path& mods, const fs::path& saves, std::string& report)
+{
+    std::error_code ec;
+    if (!fs::exists(mods, ec)) return 0;
+    // Collect first: unpacking mutates the tree, so we don't iterate it live.
+    std::vector<fs::path> packages;
+    for (auto it = fs::recursive_directory_iterator(mods, ec);
+         !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
+    {
+        if (!it->is_regular_file(ec)) continue;
+        const std::string leaf = it->path().filename().string();
+        if (leaf.empty() || leaf[0] == '.') continue;
+        if (LooksLikePackage(it->path())) packages.push_back(it->path());
+    }
+    int repaired = 0;
+    for (const fs::path& pkg : packages)
+    {
+        bool intoMods = false;
+        std::string one;
+        // Unpack into the folder the container sits in, then drop the raw container
+        // -- but only if it is still a container. When the package held a single
+        // file of the same name (a DpFileList.bin inside DpFileList.bin), the
+        // extraction already overwrote the raw container with the real file, and
+        // removing it would delete the good file we just wrote.
+        if (UnpackPackage(pkg, saves, pkg.parent_path(), one, intoMods))
+        {
+            if (fs::exists(pkg, ec) && LooksLikePackage(pkg)) fs::remove(pkg, ec);
+            report += "repaired " + fs::relative(pkg, mods, ec).generic_string() + ":\n" + one;
+            repaired++;
+        }
+    }
+    if (repaired) LOGI("patches: repaired %d stray content package(s) in %s", repaired, mods.string().c_str());
+    return repaired;
 }

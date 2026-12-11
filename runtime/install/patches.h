@@ -34,6 +34,15 @@ namespace install
     // `report` is what was written to imported.txt.
     int ImportPatches(const PatchFolders& folders, std::string& report);
 
+    // Repairs an already-installed mod tree: any file that is actually an Xbox
+    // content package (CON/LIVE/PIRS) copied in raw -- e.g. a patch's
+    // DpFileList.bin that ships inside a CON -- is unpacked in place and the raw
+    // container removed, so the game reads the files inside it. Returns how many
+    // packages were unpacked. Safe to call every launch; it does nothing when the
+    // tree holds no stray packages.
+    int RepairModPackages(const std::filesystem::path& mods,
+                          const std::filesystem::path& saves, std::string& report);
+
     // An Xbox 360 content package of any kind (CON, LIVE, PIRS), read into its
     // files by path ("folder/file" for nested ones). Exposed for tests.
     struct ContentPackage
