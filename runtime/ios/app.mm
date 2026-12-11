@@ -372,16 +372,19 @@ namespace
         if (FILE* f = std::fopen(path.c_str(), "w"))
         {
             std::fputs(
-                "Drop patches here, then close the game fully and open it again.\n\n"
+                "วางไฟล์แพทช์ไว้ในโฟลเดอร์นี้ (PES2017/Inbox) แล้วปิดเกมสนิทและเปิดใหม่\n"
+                "แพทช์ต้องเป็นของเวอร์ชัน Xbox 360 เท่านั้น\n"
+                "Drop patch files in this folder (PES2017/Inbox), then close the game fully\n"
+                "and open it again. Patches must be for the Xbox 360 version.\n\n"
                 "* An Xbox 360 save package (CON/LIVE/PIRS file), e.g. an edit / option file with\n"
                 "  player names, teams and kits: unpacked into saves/<its name>/.\n"
                 "  Keep the package's original file name - it is the name the game looks for.\n"
                 "  A save already there under that name is kept as saves/<name>.bak.\n"
-                "* Any other file, e.g. dt80_x36.cpk: moved to game/mods/ and read instead of the\n"
-                "  disc's file with the same name. It must be made for the Xbox 360 version.\n"
-                "* A folder: its contents are merged into game/mods/, keeping their paths.\n\n"
+                "* Any other file, e.g. dt80_x36.cpk: moved to PES2017/Mods and read instead of\n"
+                "  the disc's file with the same name.\n"
+                "* A folder: its contents are merged into PES2017/Mods, keeping their paths.\n\n"
                 "What was imported is listed in imported.txt; the originals go to done/.\n"
-                "To undo a mod, delete it from game/mods/.\n", f);
+                "To undo a mod, delete it from PES2017/Mods.\n", f);
             std::fclose(f);
         }
     }
@@ -3127,6 +3130,10 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     MakeFolder(g_downloadsFolder);
     MakeFolder(g_modsFolder);
     MakeFolder(g_logsFolder);
+    // The game reads the mod overlay from PES17_MOD_DIR (files.cpp ModDir); without
+    // this it fell back to Game/mods while every import wrote to PES2017/Mods, so no
+    // patch ever applied. Point the overlay at the folder the imports fill.
+    setenv("PES17_MOD_DIR", g_modsFolder.c_str(), 1);
     // Migrate the previous lowercase Game directory without overwriting data.
     NSFileManager* fm = NSFileManager.defaultManager;
     BOOL isDirectory = NO;
@@ -3150,17 +3157,31 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     install::SetGameFolder(g_gameFolder);
     ios::remote::Install();
 
-    // Patches dropped into Documents/patches since the last start: content
-    // packages (an edit save) become saves, anything else goes to game/mods
-    // in place of the disc's file (runtime/install/patches.h).
+    // Patches the player drops into PES2017/Inbox: a content package (an edit
+    // save) becomes a save, anything else (a .cpk, DpFileList.bin, a folder) goes
+    // into PES2017/Mods, which the game now reads (PES17_MOD_DIR set above).
+    // Older builds advertised Mods/Inbox and scanned Documents/patches, so sweep
+    // those too -- so a patch already dropped there is not stranded.
     {
-        install::PatchFolders folders{ paths.external + "/patches", g_modsFolder,
-                                       paths.external + "/saves" };
-        MakeFolder(paths.external + "/saves");
-        MakeFolder(g_gameFolder + "/mods");
-        WriteInboxReadme(g_modsFolder + "/Inbox");
+        const std::string inbox = paths.external + "/Inbox";
+        const std::string saves = paths.external + "/saves";
+        MakeFolder(saves);
+        MakeFolder(inbox);
+        WriteInboxReadme(inbox);
         std::string report;
-        const int imported = install::ImportPatches(folders, report);
+        int imported = 0;
+        NSFileManager* ifm = NSFileManager.defaultManager;
+        for (const std::string& from : { inbox, g_modsFolder + "/Inbox", paths.external + "/patches" })
+        {
+            if (![ifm fileExistsAtPath:[NSString stringWithUTF8String:from.c_str()]]) continue;
+            install::PatchFolders folders{ from, g_modsFolder, saves };
+            std::string one;
+            imported += install::ImportPatches(folders, one);  // clears its own report
+            report += one;
+        }
+        // The stale Mods/Inbox (README, imported.txt, done/) would otherwise list
+        // among the mod archives now that the game reads PES2017/Mods -- remove it.
+        [ifm removeItemAtPath:[NSString stringWithUTF8String:(g_modsFolder + "/Inbox").c_str()] error:nil];
         if (imported) LOGI("ios: %d patch item(s) imported:\n%s", imported, report.c_str());
     }
     // Retain the download coordinator from process launch so background-session
