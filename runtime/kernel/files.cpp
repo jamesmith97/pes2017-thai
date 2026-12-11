@@ -240,7 +240,21 @@ namespace
         }
         if (!writable)
         {
-            if (fs::is_directory(ModDir(), ec) && ResolveInsensitive(ModDir(), relative, resolved)) return true;
+            if (fs::is_directory(ModDir(), ec))
+            {
+                // A mod file straight in the mod folder wins first.
+                if (ResolveInsensitive(ModDir(), relative, resolved)) return true;
+                // Then look one level down, so the player can keep mods in named
+                // folders they choose (e.g. Mods/มอดเสื้อผ้า/dt13_x36.cpk). The game
+                // still asks for the file by its disc name; whichever folder holds a
+                // match wins (so do not put the same file name in two folders).
+                for (auto& e : fs::directory_iterator(ModDir(), ec))
+                {
+                    if (!e.is_directory(ec)) continue;
+                    if (e.path().filename().string().front() == '.') continue;
+                    if (ResolveInsensitive(e.path(), relative, resolved)) return true;
+                }
+            }
         }
         return ResolveInsensitive(root, relative, resolved);
     }

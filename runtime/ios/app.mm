@@ -385,6 +385,9 @@ namespace
                 "* A folder: its contents are merged into PES2017/Mods, keeping their paths.\n"
                 "* A .zip: unpacked and its files merged into PES2017/Mods (a single wrapper\n"
                 "  folder inside is stepped into automatically).\n\n"
+                "You can also organise mods yourself: make your own folders inside PES2017/Mods\n"
+                "(e.g. a folder per mod) and put the .cpk files inside. The game reads one level\n"
+                "of folders, so keep each file name unique across folders.\n\n"
                 "What was imported is listed in imported.txt; the originals go to done/.\n"
                 "To undo a mod, delete it from PES2017/Mods.\n", f);
             std::fclose(f);
