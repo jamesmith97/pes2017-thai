@@ -141,6 +141,9 @@ static NSURL *PESResumeDataURL(void) {
 @property(nonatomic, strong) NSMutableSet<NSString *> *visitedRedirectURLs;
 @property(nonatomic, copy) NSDictionary<NSString *, NSString *> *requestHeaders;
 @property(nonatomic, copy) NSString *initialRequestHost;
+// One-shot: when YES, skip the XDVDFS image check for this download (patch
+// archives are not Xbox ISOs). Reset to NO at the start of every download.
+@property(nonatomic) BOOL skipImageValidation;
 @end
 
 @implementation PESDownloadManager
@@ -344,9 +347,18 @@ static NSURL *PESResumeDataURL(void) {
     [self startURL:url headers:@{} progress:progress completion:completion];
 }
 
+- (void)startPatchURL:(NSURL *)url progress:(PESDownloadProgress)progress
+           completion:(PESDownloadCompletion)completion {
+    // -startURL: resets skipImageValidation to NO, so set it afterwards. Both
+    // run synchronously before the download completes and the sniff reads it.
+    [self startURL:url headers:@{} progress:progress completion:completion];
+    self.skipImageValidation = YES;
+}
+
 - (void)startURL:(NSURL *)url headers:(NSDictionary<NSString *, NSString *> *)headers
         progress:(PESDownloadProgress)progress completion:(PESDownloadCompletion)completion {
     [self cancel];
+    self.skipImageValidation = NO;
     PESRequestDownloadNotifications();
     LOGI("download: start %s (%u headers)", PESLogURL(url), (unsigned)headers.count);
     NSUInteger generation = ++self.generation;
@@ -690,7 +702,7 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLReques
     // to the installer. MIME type and filename are not trustworthy: several
     // hosts return an HTML/error payload as application/octet-stream.
     // Keep the exact sector/base candidates supported by launcher/disc.cpp.
-    {
+    if (!self.skipImageValidation) {
         std::ifstream probe(location.path.UTF8String, std::ios::binary);
         bool hasXDVDFS = false;
         constexpr uint64_t sector = 2048;

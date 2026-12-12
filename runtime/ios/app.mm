@@ -2038,7 +2038,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         handler:^(UIAlertAction* _){ [self->_downloadManager cancel]; }]];
     [self presentViewController:prog animated:YES completion:nil];
 
-    [_downloadManager startURL:url progress:^(int64_t received, int64_t expected, double speed) {
+    [_downloadManager startPatchURL:url progress:^(int64_t received, int64_t expected, double speed) {
         dispatch_async(dispatch_get_main_queue(), ^{
             if (!prog.presentingViewController) return;
             NSString* got = [NSByteCountFormatter stringFromByteCount:received countStyle:NSByteCountFormatterCountStyleFile];

@@ -17,6 +17,11 @@ typedef void (^PESDownloadCompletion)(NSURL * _Nullable fileURL, NSString * _Nul
       completion:(PESDownloadCompletion)completion;
 - (void)startURL:(NSURL *)url headers:(NSDictionary<NSString *, NSString *> *)headers
         progress:(PESDownloadProgress)progress completion:(PESDownloadCompletion)completion;
+// Like -startURL:progress:completion: but skips the Xbox 360 / XDVDFS image
+// validation, so it can fetch non-ISO payloads such as patch archives
+// (.zip / .cpk / CON packages) for the in-app patch store.
+- (void)startPatchURL:(NSURL *)url progress:(PESDownloadProgress)progress
+           completion:(PESDownloadCompletion)completion;
 - (void)pause;
 - (void)resume;
 - (void)cancel;
