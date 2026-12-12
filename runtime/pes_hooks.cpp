@@ -83,6 +83,35 @@ GUEST_HOOK(82F00CE8)
 }
 
 
+// DIAGNOSTIC (build 185): the DLC / data-pack loader is a thread pool whose
+// routine is 831D8638 (thread 2 is named SystemDlcManager; the rest are its
+// workers). On an "additional data pack" patch -- one that ships its own
+// DpFileList.bin declaring new LP-style slots -- the pool deadlocks before the
+// intro: the manager dispatches a few jobs then waits on a semaphore that is
+// never released, and the workers spin forever. To see the pool's shared
+// state, record each pool thread's start context (r3) and dump its first words
+// here; renderer_resolve's once-a-second poll then re-dumps the same blocks
+// while the scene is frozen, so a stuck count / empty queue / held lock shows.
+std::atomic<uint32_t> g_dlcCtx[8] = {};   // distinct 831D8638 start contexts, dumped by renderer_resolve
+GUEST_HOOK(831D8638)
+{
+    const uint32_t arg = ctx.r3.u32;
+    static std::atomic<int> logged{ 0 };
+    bool known = false;
+    for (int i = 0; i < 8; i++) if (g_dlcCtx[i].load() == arg) { known = true; break; }
+    if (!known && arg)
+        for (int i = 0; i < 8; i++) { uint32_t z = 0; if (g_dlcCtx[i].compare_exchange_strong(z, arg)) break; }
+    if (logged++ < 40)
+    {
+        auto w = [&](uint32_t a) -> uint32_t { return a ? uint32_t(*GuestPtr<be32>(a)) : 0; };
+        LOGW("dlc-pool-start: ctx %08X on '%s' [ctx..]= %08X %08X %08X %08X %08X %08X %08X %08X %08X %08X %08X %08X",
+             arg, crash::CurrentThreadName(),
+             w(arg), w(arg + 4), w(arg + 8), w(arg + 12), w(arg + 16), w(arg + 20),
+             w(arg + 24), w(arg + 28), w(arg + 32), w(arg + 36), w(arg + 40), w(arg + 44));
+    }
+    GUEST_ORIG(831D8638)(ctx, base);
+}
+
 // D3D's ring kicks (they store CP_RB_WPTR). See gpu::WaitAfterKick: while kits
 // are being composed, the CPU waits for the command processor after each kick,
 // so a resolve's write-back lands before the title reuses its memory.

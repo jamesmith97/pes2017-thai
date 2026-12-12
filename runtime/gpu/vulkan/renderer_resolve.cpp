@@ -930,6 +930,19 @@ void vk::renderer::Swap(uint32_t frontBuffer)
                             LOGW("datapack-poll: [84013910..84013930]= %08X %08X %08X %08X | %08X %08X %08X %08X | %08X",
                                  w(0x84013910), w(0x84013914), w(0x84013918), w(0x8401391C),
                                  w(0x84013920), w(0x84013924), w(0x84013928), w(0x8401392C), w(0x84013930));
+                            // The DLC/data-pack loader thread pool's shared state:
+                            // each context captured at 831D8638 start (see pes_hooks).
+                            // Re-dumped each second so a stuck count / empty queue /
+                            // held lock in the loader's job structure is visible.
+                            extern std::atomic<uint32_t> g_dlcCtx[8];
+                            for (int i = 0; i < 8; i++)
+                            {
+                                const uint32_t c = g_dlcCtx[i].load();
+                                if (!c) continue;
+                                LOGW("dlc-ctx-poll[%d] %08X= %08X %08X %08X %08X %08X %08X %08X %08X %08X %08X %08X %08X",
+                                     i, c, w(c), w(c + 4), w(c + 8), w(c + 12), w(c + 16), w(c + 20),
+                                     w(c + 24), w(c + 28), w(c + 32), w(c + 36), w(c + 40), w(c + 44));
+                            }
                         }
                     }
 #if defined(PES17_ANDROID) && defined(PES17_IOS)
