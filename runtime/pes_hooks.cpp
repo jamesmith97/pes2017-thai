@@ -92,7 +92,7 @@ GUEST_HOOK(82F00CE8)
 // state, record each pool thread's start context (r3) and dump its first words
 // here; renderer_resolve's once-a-second poll then re-dumps the same blocks
 // while the scene is frozen, so a stuck count / empty queue / held lock shows.
-std::atomic<uint32_t> g_dlcCtx[8] = {};   // distinct 831D8638 start contexts, dumped by renderer_resolve
+extern "C" { std::atomic<uint32_t> g_dlcCtx[8] = {}; }   // distinct 831D8638 start contexts, dumped by renderer_resolve (C linkage so renderer_resolve's namespace can reach it)
 GUEST_HOOK(831D8638)
 {
     const uint32_t arg = ctx.r3.u32;

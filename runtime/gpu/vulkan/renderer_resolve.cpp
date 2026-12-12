@@ -934,7 +934,7 @@ void vk::renderer::Swap(uint32_t frontBuffer)
                             // each context captured at 831D8638 start (see pes_hooks).
                             // Re-dumped each second so a stuck count / empty queue /
                             // held lock in the loader's job structure is visible.
-                            extern std::atomic<uint32_t> g_dlcCtx[8];
+                            extern "C" std::atomic<uint32_t> g_dlcCtx[8];
                             for (int i = 0; i < 8; i++)
                             {
                                 const uint32_t c = g_dlcCtx[i].load();
