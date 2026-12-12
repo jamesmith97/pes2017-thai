@@ -1366,6 +1366,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     UIButton* _updateButton;      // manual "check for update" button on the launcher
     UIView* _updateCheckOverlay;  // centered "checking for update" notice
     bool _updateChecking;         // a check is already in flight
+    UIButton* _patchStoreButton;  // "download patch" button on the launcher
 }
 
 - (void)loadView
@@ -1473,6 +1474,12 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     [_updateButton addTarget:self action:@selector(checkForUpdateTapped) forControlEvents:UIControlEventTouchUpInside];
     [self styleLauncherButton:_updateButton primary:NO];
     [_launcher addSubview:_updateButton];
+
+    _patchStoreButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_patchStoreButton setTitle:@"🧩  แพทช์" forState:UIControlStateNormal];
+    [_patchStoreButton addTarget:self action:@selector(showPatchStore) forControlEvents:UIControlEventTouchUpInside];
+    [self styleLauncherButton:_patchStoreButton primary:NO];
+    [_launcher addSubview:_patchStoreButton];
 
     _playButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [_playButton setTitle:@"▶  PLAY GAME" forState:UIControlStateNormal];
@@ -1775,13 +1782,14 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     const CGFloat menuH = MIN(compact ? 45.0 * scale : 58.0 * scale,
                               MAX(36.0 * scale, h * 0.105));
     const CGFloat gap = MAX(5.0 * scale, usableW * 0.010);
-    const CGFloat menuW = (usableW - gap * 4.0) / 5.0;
+    const CGFloat menuW = (usableW - gap * 5.0) / 6.0;
 
     _filesButton.frame = CGRectMake(edgeX, menuTop, menuW, menuH);
     _settingsButton.frame = CGRectMake(edgeX + (menuW + gap), menuTop, menuW, menuH);
     _aboutButton.frame = CGRectMake(edgeX + (menuW + gap) * 2.0, menuTop, menuW, menuH);
     _bugReportButton.frame = CGRectMake(edgeX + (menuW + gap) * 3.0, menuTop, menuW, menuH);
     _updateButton.frame = CGRectMake(edgeX + (menuW + gap) * 4.0, menuTop, menuW, menuH);
+    _patchStoreButton.frame = CGRectMake(edgeX + (menuW + gap) * 5.0, menuTop, menuW, menuH);
     const CGFloat panelTop = menuTop + menuH + 10.0 * scale;
     const CGFloat panelBottom = MAX(8.0 * scale, edgeBottom);
     const CGFloat panelH = MAX(118.0 * scale, h - panelTop - panelBottom);
@@ -1965,6 +1973,141 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _playRequested = true;
     ApplyUserSettings(); // Apply the latest launcher choices before the renderer starts.
     [self startWhenFilesAreThere];
+}
+
+// --- Patch store: download a patch and install it through the normal import
+// path (install::ImportPatches on the Inbox, then RepairModPackages to unpack
+// any CON-wrapped archives). Reuses PESDownloadManager. Entries are the patches
+// confirmed to load on device; the 2019/2020 pack is held back until its loader
+// hang is fixed. ---
+- (NSArray<NSDictionary*>*)patchCatalog
+{
+    return @[
+        @{ @"id": @"thai", @"name": @"แพทช์ภาษาไทย",
+           @"desc": @"เมนู ชื่อทีม และข้อความในเกมเป็นภาษาไทย",
+           @"url": @"https://pixeldrain.com/api/file/EEoYPrzc" },
+        @{ @"id": @"kits", @"name": @"แพทช์ เสื้อ ทีม ตราสโมสร",
+           @"desc": @"ชุดแข่ง โลโก้ และตราสโมสร",
+           @"url": @"https://pixeldrain.com/api/file/c7Zyys54" },
+    ];
+}
+
+- (void)patchAlert:(NSString*)title message:(NSString*)msg
+{
+    UIAlertController* a = [UIAlertController alertControllerWithTitle:title message:msg
+        preferredStyle:UIAlertControllerStyleAlert];
+    [a addAction:[UIAlertAction actionWithTitle:@"ตกลง" style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:a animated:YES completion:nil];
+}
+
+- (void)showPatchStore
+{
+    if (!self.isViewLoaded || !self.view.window || self.presentedViewController) return;
+    if (_downloadManager.isRunning || g_installing.load()) {
+        [self patchAlert:@"กำลังดาวน์โหลดอื่นอยู่" message:@"รอให้ดาวน์โหลด/ติดตั้งที่ค้างอยู่เสร็จก่อนนะครับ"];
+        return;
+    }
+    UIAlertController* sheet = [UIAlertController alertControllerWithTitle:@"ดาวน์โหลดแพทช์"
+        message:@"เลือกแพทช์ที่จะดาวน์โหลด ระบบจะติดตั้งให้เอง" preferredStyle:UIAlertControllerStyleActionSheet];
+    NSUserDefaults* ud = NSUserDefaults.standardUserDefaults;
+    for (NSDictionary* p in [self patchCatalog]) {
+        NSString* key = [@"installed_patch_" stringByAppendingString:p[@"id"]];
+        BOOL installed = [ud boolForKey:key];
+        NSString* title = installed
+            ? [NSString stringWithFormat:@"✓ %@ (ติดตั้งแล้ว · โหลดซ้ำได้)", p[@"name"]]
+            : [NSString stringWithFormat:@"⬇ %@", p[@"name"]];
+        [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault
+            handler:^(UIAlertAction* _){ [self startPatchDownload:p]; }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:@"ปิด" style:UIAlertActionStyleCancel handler:nil]];
+    sheet.popoverPresentationController.sourceView = _patchStoreButton;
+    sheet.popoverPresentationController.sourceRect = _patchStoreButton.bounds;
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)startPatchDownload:(NSDictionary*)p
+{
+    NSURL* url = [NSURL URLWithString:p[@"url"]];
+    if (!url) { [self patchAlert:@"ลิงก์ไม่ถูกต้อง" message:p[@"name"]]; return; }
+    if (!_downloadManager) _downloadManager = [PESDownloadManager sharedManager];
+
+    UIAlertController* prog = [UIAlertController
+        alertControllerWithTitle:[NSString stringWithFormat:@"กำลังดาวน์โหลด\n%@", p[@"name"]]
+        message:@"เริ่มดาวน์โหลด…" preferredStyle:UIAlertControllerStyleAlert];
+    [prog addAction:[UIAlertAction actionWithTitle:@"ยกเลิก" style:UIAlertActionStyleCancel
+        handler:^(UIAlertAction* _){ [self->_downloadManager cancel]; }]];
+    [self presentViewController:prog animated:YES completion:nil];
+
+    [_downloadManager startURL:url progress:^(int64_t received, int64_t expected, double speed) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!prog.presentingViewController) return;
+            NSString* got = [NSByteCountFormatter stringFromByteCount:received countStyle:NSByteCountFormatterCountStyleFile];
+            if (expected > 0) {
+                double pct = 100.0 * double(received) / double(expected);
+                NSString* tot = [NSByteCountFormatter stringFromByteCount:expected countStyle:NSByteCountFormatterCountStyleFile];
+                prog.message = [NSString stringWithFormat:@"%.0f%% · %@ / %@ · %.1f MB/s",
+                    pct, got, tot, speed / 1048576.0];
+            } else {
+                prog.message = [NSString stringWithFormat:@"%@ · %.1f MB/s", got, speed / 1048576.0];
+            }
+        });
+    } completion:^(NSURL* fileURL, NSString* sha256, NSError* error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [prog dismissViewControllerAnimated:YES completion:^{
+                if (error || !fileURL) {
+                    [self patchAlert:@"ดาวน์โหลดไม่สำเร็จ"
+                        message:(error.localizedDescription ?: @"ไม่พบไฟล์ที่ดาวน์โหลด")];
+                    return;
+                }
+                [self installDownloadedPatch:p fileURL:fileURL];
+            }];
+        });
+    }];
+}
+
+- (void)installDownloadedPatch:(NSDictionary*)p fileURL:(NSURL*)fileURL
+{
+    std::filesystem::path ext = std::filesystem::path(g_modsFolder).parent_path();
+    std::filesystem::path inbox = ext / "Inbox";
+    std::filesystem::path savesP = ext / "saves";
+    std::error_code ec; std::filesystem::create_directories(inbox, ec);
+
+    NSString* origName = fileURL.lastPathComponent;
+    if (origName.length == 0 || [origName rangeOfString:@"."].location == NSNotFound)
+        origName = [NSString stringWithFormat:@"%@.patch", p[@"id"]];   // import detects zip/CON by magic
+    NSString* destPath = [NSString stringWithUTF8String:(inbox / origName.UTF8String).c_str()];
+    NSFileManager* fm = NSFileManager.defaultManager;
+    [fm removeItemAtPath:destPath error:nil];
+    NSError* mvErr = nil;
+    if (![fm moveItemAtPath:fileURL.path toPath:destPath error:&mvErr])
+        [fm copyItemAtPath:fileURL.path toPath:destPath error:&mvErr];
+
+    UIAlertController* inst = [UIAlertController alertControllerWithTitle:@"กำลังแกะและติดตั้งแพทช์…"
+        message:p[@"name"] preferredStyle:UIAlertControllerStyleAlert];
+    [self presentViewController:inst animated:YES completion:nil];
+
+    const std::string inboxS = inbox.string(), modsS = g_modsFolder, savesS = savesP.string();
+    NSString* pid = p[@"id"];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        std::string report;
+        install::PatchFolders folders{ inboxS, modsS, savesS };
+        int imported = install::ImportPatches(folders, report);
+        std::string repairReport;
+        install::RepairModPackages(modsS, savesS, repairReport);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [inst dismissViewControllerAnimated:YES completion:^{
+                if (imported > 0) {
+                    [NSUserDefaults.standardUserDefaults setBool:YES
+                        forKey:[@"installed_patch_" stringByAppendingString:pid]];
+                    [self patchAlert:@"ติดตั้งแพทช์เสร็จแล้ว ✓"
+                        message:@"เปิดเกมได้เลย ถ้าเกมเปิดอยู่ให้ปิดแล้วเปิดใหม่"];
+                } else {
+                    [self patchAlert:@"ติดตั้งไม่สำเร็จ"
+                        message:@"ไฟล์ที่ดาวน์โหลดมาไม่ใช่แพทช์ที่นำเข้าได้ (ลองใหม่อีกครั้ง)"];
+                }
+            }];
+        });
+    });
 }
 
 - (void)showAbout
