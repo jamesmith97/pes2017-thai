@@ -499,6 +499,27 @@ namespace
         const bool lowMemory = allowedMB < 3500;
         if (lowMemory && ![d boolForKey:@"astc"])
             LOGI("ios: %u MB allowed; compressed textures on regardless of the setting", allowedMB);
+
+        // Low-RAM profile (4 GB iPhones: 11/12/13, ~2 GB app budget). These phones
+        // play a match fine but the system kills the app at full time, when the
+        // result/stats screen loads kits and faces on top of the match's own
+        // memory (jetsam, no warning first). Lower the baseline so that spike
+        // fits: a smaller texture cache and upload arena than the default
+        // (budget/6, 192 MB), plus dynamic scene scaling so load drops resolution
+        // instead of pushing memory. A16/6 GB+ phones are untouched. perf.cpp sets
+        // these with setenv(,0) (no overwrite), so setting them here wins.
+        if (lowMemory)
+        {
+            const uint32_t tightTexMB = std::clamp(allowedMB / 8, 224u, 320u);
+            char buf[16];
+            std::snprintf(buf, sizeof buf, "%u", tightTexMB);
+            setenv("PES17_TEXTURE_BUDGET_MB", buf, 1);
+            setenv("PES17_ARENA_MB", "128", 1);
+            setenv("PES17_NO_SHADOW", "1", 1);
+            setenv("PES17_LOAD_SCALE", "1", 1);
+            LOGI("ios: low-RAM profile (%u MB allowed): textures %u MB, arena 128 MB,"
+                 " no vertex shadow, dynamic scene scale on", allowedMB, tightTexMB);
+        }
         // 1080p decoded to RGBA8 is four times the texture memory of ASTC, and
         // that is what tipped a 6 GB A16 into repeated iOS memory warnings: the
         // budget was cut to a quarter, textures thrashed (evicted ~600 MB a
