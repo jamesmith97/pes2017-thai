@@ -1042,6 +1042,13 @@ PPC_FUNC(__imp__XMsgStartIORequest)
     const Reply reply = XamMessage(ctx.r3.u32, ctx.r4.u32, ctx.r6.u32, ctx.r7.u32);
     const uint32_t overlapped = ctx.r5.u32;
     if (!overlapped) { ctx.r3.u64 = reply.result; return; }
+    // Diagnostic: does the title wait on this async call through an event or a
+    // completion routine? If a routine with no event, signalling the event
+    // alone leaves its callback un-run and the title can spin forever.
+    if (auto* ov = GuestPtr<XOverlapped>(overlapped))
+        LOGI("xmsg-async: app %02x msg %08x -> result %08x (event %08X completionRoutine %08X context %08X)",
+             ctx.r3.u32, ctx.r4.u32, reply.result, uint32_t(ov->event), uint32_t(ov->completionRoutine),
+             uint32_t(ov->completionContext));
     CompleteOverlappedEx(overlapped, reply.result, reply.extended, 0);
     ctx.r3.u64 = X_ERROR_IO_PENDING;
 }

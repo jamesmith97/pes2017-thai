@@ -886,6 +886,23 @@ void vk::renderer::Swap(uint32_t frontBuffer)
                 swaps++; worst = std::max(worst, ms);
                 dMin = std::min(dMin, g_frameDraw); dMax = std::max(dMax, g_frameDraw);
                 same = (g_frameDraw == lastDraws) ? same + 1 : 0; lastDraws = g_frameDraw;
+                // Auto-capture a loading-screen hang. The title's loader can
+                // deadlock on a very large multi-archive patch (30+ .cpk): the
+                // scene freezes (the same draw count every frame) before the
+                // intro. When it has been frozen a long stretch, dump once where
+                // every thread is and -- via the yield stacks -- which guest
+                // function the main thread is spinning in, so the wait is found.
+                {
+                    static bool autoCaptured = false;
+                    if (!autoCaptured && same > 900)
+                    {
+                        autoCaptured = true;
+                        LOGW("auto-capture: scene frozen for %u frames (possible loader hang); dumping threads", same);
+                        kernel::DumpYieldStacks(1);
+                        crash::DumpAllThreads("auto loading-stall capture");
+                        g_captureBurst = 8;
+                    }
+                }
                 if (now - windowStart >= std::chrono::seconds(1))
                 {
                     // Frames framegen made between the title's own this second: the
