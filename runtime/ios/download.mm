@@ -747,15 +747,43 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLReques
     // so a relaunch can hand the file to the installer without a lost callback.
     NSURL *documents = [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory
                                                             inDomains:NSUserDomainMask].firstObject;
-    NSURL *downloads = [documents URLByAppendingPathComponent:@"Downloads" isDirectory:YES];
+    // A patch download must NOT land in Documents/Downloads as PES2017-*.iso:
+    // that is exactly the folder/name the game-ISO scanner claims, so it would
+    // race the patch importer for the file. Put patches straight in the import
+    // Inbox with a content-typed name (sniffed magic) so ImportPatches picks
+    // them up by extension, and the game pipeline never touches them.
+    NSString *name;
+    NSURL *targetDir;
+    NSString *dirErrText;
+    if (self.skipImageValidation) {
+        targetDir = [documents URLByAppendingPathComponent:@"Inbox" isDirectory:YES];
+        dirErrText = @"สร้างโฟลเดอร์ PES2017/Inbox ไม่สำเร็จ";
+        const char *ext = "bin";
+        std::ifstream peek(location.path.UTF8String, std::ios::binary);
+        char m[4] = {};
+        if (peek && peek.read(m, 4)) {
+            if (std::memcmp(m, "PK\x03\x04", 4) == 0) ext = "zip";
+            else if (std::memcmp(m, "CON ", 4) == 0 || std::memcmp(m, "LIVE", 4) == 0 ||
+                     std::memcmp(m, "PIRS", 4) == 0) ext = "con";
+            else if (std::memcmp(m, "CPK ", 4) == 0) ext = "cpk";
+        }
+        name = [NSString stringWithFormat:@"patch-%@.%s", NSUUID.UUID.UUIDString, ext];
+    } else {
+        // Keep the completed ISO in Documents, not Caches: iOS may purge Caches
+        // while the app is suspended or before the user relaunches it. The
+        // launcher scanner searches imported disc images in this folder, so a
+        // relaunch can hand the file to the installer without a lost callback.
+        targetDir = [documents URLByAppendingPathComponent:@"Downloads" isDirectory:YES];
+        dirErrText = @"สร้างโฟลเดอร์ PES2017/Downloads ไม่สำเร็จ";
+        name = [NSString stringWithFormat:@"PES2017-%@.iso", NSUUID.UUID.UUIDString];
+    }
     NSError *directoryError = nil;
-    if (![NSFileManager.defaultManager createDirectoryAtURL:downloads
+    if (![NSFileManager.defaultManager createDirectoryAtURL:targetDir
                                 withIntermediateDirectories:YES attributes:nil error:&directoryError]) {
-        [self finish:nil digest:nil error:directoryError ?: [self error:7 text:@"สร้างโฟลเดอร์ PES2017/Downloads ไม่สำเร็จ"]];
+        [self finish:nil digest:nil error:directoryError ?: [self error:7 text:dirErrText]];
         return;
     }
-    NSString *name = [NSString stringWithFormat:@"PES2017-%@.iso", NSUUID.UUID.UUIDString];
-    NSURL *target = [downloads URLByAppendingPathComponent:name];
+    NSURL *target = [targetDir URLByAppendingPathComponent:name];
     NSError *moveError = nil;
     if (![NSFileManager.defaultManager moveItemAtURL:location toURL:target error:&moveError]) {
         [self finish:nil digest:nil error:moveError ?: [self error:7 text:@"ย้ายไฟล์ดาวน์โหลดเข้า Documents ไม่สำเร็จ"]];

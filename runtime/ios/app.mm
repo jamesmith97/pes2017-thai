@@ -2072,15 +2072,21 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     std::filesystem::path savesP = ext / "saves";
     std::error_code ec; std::filesystem::create_directories(inbox, ec);
 
-    NSString* origName = fileURL.lastPathComponent;
-    if (origName.length == 0 || [origName rangeOfString:@"."].location == NSNotFound)
-        origName = [NSString stringWithFormat:@"%@.patch", p[@"id"]];   // import detects zip/CON by magic
-    NSString* destPath = [NSString stringWithUTF8String:(inbox / origName.UTF8String).c_str()];
     NSFileManager* fm = NSFileManager.defaultManager;
-    [fm removeItemAtPath:destPath error:nil];
-    NSError* mvErr = nil;
-    if (![fm moveItemAtPath:fileURL.path toPath:destPath error:&mvErr])
-        [fm copyItemAtPath:fileURL.path toPath:destPath error:&mvErr];
+    NSString* inboxPath = [NSString stringWithUTF8String:inbox.c_str()];
+    // The patch download already lands inside the Inbox (download.mm patch mode),
+    // so only move a file that came from somewhere else — never remove+move onto
+    // itself, which would delete the download.
+    if (![fileURL.path hasPrefix:[inboxPath stringByAppendingString:@"/"]]) {
+        NSString* origName = fileURL.lastPathComponent;
+        if (origName.length == 0 || [origName rangeOfString:@"."].location == NSNotFound)
+            origName = [NSString stringWithFormat:@"%@.patch", p[@"id"]];   // import detects zip/CON by magic
+        NSString* destPath = [NSString stringWithUTF8String:(inbox / origName.UTF8String).c_str()];
+        [fm removeItemAtPath:destPath error:nil];
+        NSError* mvErr = nil;
+        if (![fm moveItemAtPath:fileURL.path toPath:destPath error:&mvErr])
+            [fm copyItemAtPath:fileURL.path toPath:destPath error:&mvErr];
+    }
 
     UIAlertController* inst = [UIAlertController alertControllerWithTitle:@"กำลังแกะและติดตั้งแพทช์…"
         message:p[@"name"] preferredStyle:UIAlertControllerStyleAlert];
@@ -2092,8 +2098,10 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         std::string report;
         install::PatchFolders folders{ inboxS, modsS, savesS };
         int imported = install::ImportPatches(folders, report);
+        LOGI("patch-store: imported %d; report:\n%s", imported, report.c_str());
         std::string repairReport;
         install::RepairModPackages(modsS, savesS, repairReport);
+        LOGI("patch-store: repair report:\n%s", repairReport.c_str());
         dispatch_async(dispatch_get_main_queue(), ^{
             [inst dismissViewControllerAnimated:YES completion:^{
                 if (imported > 0) {
