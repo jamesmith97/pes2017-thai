@@ -1433,6 +1433,17 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     credit.tag = 1704;
     [_launcher addSubview:credit];
 
+    // Memory-unlock status: whether the re-signed app kept the increased-memory
+    // entitlement (4 GB phones crash at full time without it). Tapping it explains.
+    UILabel* mem = [[UILabel alloc] initWithFrame:CGRectZero];
+    mem.tag = 1705;
+    mem.textAlignment = NSTextAlignmentRight;
+    mem.font = [UIFont systemFontOfSize:10.5 weight:UIFontWeightSemibold];
+    mem.userInteractionEnabled = YES;
+    [mem addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(showMemoryInfo)]];
+    [_launcher addSubview:mem];
+    [self refreshMemoryBadge:mem];
+
     _filesButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [_filesButton setTitle:@"▱  จัดการไฟล์เกม" forState:UIControlStateNormal];
     [_filesButton addTarget:self action:@selector(showGameManager) forControlEvents:UIControlEventTouchUpInside];
@@ -1754,8 +1765,12 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     credit.font = [UIFont systemFontOfSize:MAX(8.0, 11.0 * scale) weight:UIFontWeightBold];
     credit.frame = CGRectMake(w - edgeRight - usableW * 0.43, CGRectGetMaxY(version.frame),
                               usableW * 0.43, 18.0 * scale);
+    UILabel* mem = (UILabel*)[_launcher viewWithTag:1705];
+    mem.font = [UIFont systemFontOfSize:MAX(8.0, 10.5 * scale) weight:UIFontWeightSemibold];
+    mem.frame = CGRectMake(w - edgeRight - usableW * 0.50, CGRectGetMaxY(credit.frame) + 1.0 * scale,
+                           usableW * 0.50, 16.0 * scale);
 
-    const CGFloat headerBottom = MAX(CGRectGetMaxY(subtitle.frame), CGRectGetMaxY(credit.frame));
+    const CGFloat headerBottom = MAX(CGRectGetMaxY(subtitle.frame), CGRectGetMaxY(mem.frame));
     const CGFloat menuTop = headerBottom + 10.0 * scale;
     const CGFloat menuH = MIN(compact ? 45.0 * scale : 58.0 * scale,
                               MAX(36.0 * scale, h * 0.105));
@@ -1863,6 +1878,58 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         button.transform = CGAffineTransformIdentity;
         button.alpha = 1.0;
     } completion:nil];
+}
+
+// A 4 GB phone without the increased-memory-limit entitlement is given only
+// ~57% of its RAM; with it (or on a bigger phone), noticeably more. We judge
+// "unlocked / enough" from the share of RAM iOS actually allows this app --
+// which is also what decides whether it survives the match-end memory spike --
+// so there is no need to read the signed entitlement (which would pull in the
+// Security framework and force a cold rebuild).
+- (BOOL)memoryIsUnlocked
+{
+    const uint32_t allowedMB = android::perf::AvailableMemoryMB();
+    const uint32_t totalMB = android::perf::TotalMemoryMB();
+    if (allowedMB >= 3500) return YES;                       // plenty on its own
+    return totalMB > 0 && allowedMB * 100u >= totalMB * 68u; // >=68% of RAM = entitlement granted
+}
+
+- (void)refreshMemoryBadge:(UILabel*)mem
+{
+    if (!mem) mem = (UILabel*)[_launcher viewWithTag:1705];
+    if (!mem) return;
+    const uint32_t allowedMB = android::perf::AvailableMemoryMB();
+    const uint32_t totalMB = android::perf::TotalMemoryMB();
+    if ([self memoryIsUnlocked])
+    {
+        mem.text = [NSString stringWithFormat:@"🔓 แรมพร้อม · %u MB", allowedMB];
+        mem.textColor = [UIColor colorWithRed:0.35 green:1.0 blue:0.55 alpha:0.95];
+    }
+    else
+    {
+        mem.text = [NSString stringWithFormat:@"🔒 ยังไม่ปลดแรม (เสี่ยงเด้ง) · %u/%u MB · แตะ", allowedMB, totalMB];
+        mem.textColor = [UIColor colorWithRed:1.0 green:0.72 blue:0.25 alpha:0.98];
+    }
+}
+
+- (void)showMemoryInfo
+{
+    if (!self.isViewLoaded || !self.view.window || self.presentedViewController) return;
+    const uint32_t allowedMB = android::perf::AvailableMemoryMB();
+    const uint32_t totalMB = android::perf::TotalMemoryMB();
+    const BOOL ok = [self memoryIsUnlocked];
+    NSString* head = ok ? @"✓ หน่วยความจำพร้อมใช้งาน"
+                        : @"⚠ แอพได้หน่วยความจำน้อยกว่าที่ควร";
+    NSString* body = [NSString stringWithFormat:
+        @"%@\n\nเครื่องนี้: แรม %u MB · แอพใช้ได้ %u MB\n\n"
+         "ถ้าได้น้อยและเครื่องแรมน้อย (4GB) อาจเด้งตอนจบเกม แก้โดยเซ็น/ติดตั้งใหม่ด้วย "
+         "AltStore Classic 2.2+ หรือ ESign ที่เปิดตัวเลือก entitlement เพิ่มหน่วยความจำ "
+         "(increased memory limit) แล้วแรมที่แอพใช้ได้จะเพิ่มขึ้น",
+        head, totalMB, allowedMB];
+    UIAlertController* a = [UIAlertController alertControllerWithTitle:@"สถานะหน่วยความจำ"
+        message:body preferredStyle:UIAlertControllerStyleAlert];
+    [a addAction:[UIAlertAction actionWithTitle:@"ตกลง" style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:a animated:YES completion:nil];
 }
 
 - (void)styleLauncherButton:(UIButton*)button primary:(BOOL)primary
