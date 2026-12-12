@@ -246,6 +246,15 @@ void kernel::ReportWaits()
                 LOGW("sync:   -> handle %08X is mutant [held by '%s', depth %u]", handle,
                      m->owner ? (m->ownerName ? m->ownerName : "?") : "nobody", m->depth);
             }
+            else if (auto* s = dynamic_cast<Semaphore*>(obj.get()))
+            {
+                // The producer side: whether the DLC-loader semaphore was ever
+                // released (count/releases) and by whom pinpoints the orphan.
+                LOGW("sync:   -> handle %08X is semaphore [count=%d, limit=%d, releases=%u, created by '%s' @ %08X, last released by '%s' @ %08X]",
+                     handle, s->count, s->limit, s->setCounter,
+                     s->creatorThread ? s->creatorThread : "?", s->creatorLr,
+                     s->lastSignalerThread ? s->lastSignalerThread : "none", s->lastSignalerLr);
+            }
             else
             {
                 LOGW("sync:   -> handle %08X is %s [created by '%s' @ %08X]",
