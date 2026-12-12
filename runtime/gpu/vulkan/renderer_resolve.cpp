@@ -913,6 +913,25 @@ void vk::renderer::Swap(uint32_t frontBuffer)
                     madeBefore = madeNow;
                     LOGW("tele: fps %u worst %u draws %u-%u same %u swap %u made %u", swaps, worst, dMin, dMax, same,
                          count, made);
+                    // While the scene is frozen (a possible loader hang), sample the
+                    // data-pack loader's completion word at the fixed global 0x84013920
+                    // and its neighbours once a second, so we can see whether the count
+                    // is stuck (a true deadlock) or crawling (pathologically slow), and
+                    // what target it is waiting to reach.
+                    if (same > 200)
+                    {
+                        static uint32_t shots = 0;
+                        if (shots++ < 40)
+                        {
+                            const uint8_t* b = guest::Base();
+                            auto w = [&](uint32_t a) {
+                                uint32_t v; std::memcpy(&v, b + a, 4); return __builtin_bswap32(v);
+                            };
+                            LOGW("datapack-poll: [84013910..84013930]= %08X %08X %08X %08X | %08X %08X %08X %08X | %08X",
+                                 w(0x84013910), w(0x84013914), w(0x84013918), w(0x8401391C),
+                                 w(0x84013920), w(0x84013924), w(0x84013928), w(0x8401392C), w(0x84013930));
+                        }
+                    }
 #if defined(PES17_ANDROID) && defined(PES17_IOS)
                     // The frame rate counter (Settings > Show frame rate) reads this.
                     {
