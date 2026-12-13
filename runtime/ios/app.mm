@@ -948,6 +948,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 @property(nonatomic, strong) UIView *batteryNub;    // the little tip
 @property(nonatomic, strong) UIView *batteryFill;   // how full, by width
 @property(nonatomic, strong) UILabel *batteryLabel; // "แบต 85%" (⚡ while charging)
+@property(nonatomic, strong) UILabel *clockLabel;   // "เวลา 23:48", right of the battery
 - (void)updateFPS:(double)fps thermalState:(NSProcessInfoThermalState)state;
 - (void)applySettings;
 @end
@@ -1011,6 +1012,10 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     self.batteryLabel.font = [UIFont monospacedDigitSystemFontOfSize:12 weight:UIFontWeightSemibold];
     self.batteryLabel.textColor = UIColor.whiteColor;
     [self addSubview:self.batteryLabel];
+    self.clockLabel = [UILabel new];
+    self.clockLabel.font = [UIFont monospacedDigitSystemFontOfSize:12 weight:UIFontWeightSemibold];
+    self.clockLabel.textColor = UIColor.whiteColor;
+    [self addSubview:self.clockLabel];
 
     [self applySettings];
     return self;
@@ -1039,6 +1044,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     self.availableLabel.font = [UIFont monospacedDigitSystemFontOfSize:12.0 * scale weight:UIFontWeightMedium];
     self.thermalLabel.font = [UIFont systemFontOfSize:12.0 * scale weight:UIFontWeightSemibold];
     self.batteryLabel.font = [UIFont monospacedDigitSystemFontOfSize:12.0 * scale weight:UIFontWeightSemibold];
+    self.clockLabel.font = [UIFont monospacedDigitSystemFontOfSize:12.0 * scale weight:UIFontWeightSemibold];
     CGFloat inset = 11.0 * scale;
     CGFloat topRowY = 3.0 * scale;
     self.fpsLabel.frame = CGRectMake(inset, topRowY, width * 0.57 - inset, 23.0 * scale);
@@ -1055,7 +1061,9 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     self.batteryNub.frame = CGRectMake(CGRectGetMaxX(self.batteryBody.frame), batY + batBodyH * 0.3,
                                        2.0 * scale, batBodyH * 0.4);
     self.batteryLabel.frame = CGRectMake(inset + 2.0 * scale + batBodyW + 8.0 * scale, batY - 3.0 * scale,
-                                         width - inset - batBodyW - 18.0 * scale, 18.0 * scale);
+                                         width * 0.51 - inset - batBodyW - 12.0 * scale, 18.0 * scale);
+    // Clock on the same row, lined up with the "ว่าง" column above.
+    self.clockLabel.frame = CGRectMake(width * 0.51, batY - 3.0 * scale, width * 0.45, 18.0 * scale);
     self.thermalDot.layer.cornerRadius = 5.5 * scale;
     self.thermalDot.frame = CGRectMake(inset + 2.0 * scale, height - 19.0 * scale, 11.0 * scale, 11.0 * scale);
     self.thermalLabel.frame = CGRectMake(inset + 23.0 * scale, height - 22.0 * scale, width - inset - 34.0 * scale, 18.0 * scale);
@@ -1137,6 +1145,15 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         else if (!charging && level <= 0.20f) fillColor = UIColor.systemYellowColor;
         self.batteryFill.backgroundColor = fillColor;
     }
+
+    // Clock: the phone's local time, 24-hour.
+    static NSDateFormatter *clockFormat = [] {
+        NSDateFormatter *f = [NSDateFormatter new];
+        f.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+        f.dateFormat = @"HH:mm";
+        return f;
+    }();
+    self.clockLabel.text = [NSString stringWithFormat:@"เวลา %@", [clockFormat stringFromDate:NSDate.date]];
     [self layoutBatteryFill];
 }
 @end
