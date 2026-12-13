@@ -2082,10 +2082,10 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
                     NSString* tot = [NSByteCountFormatter stringFromByteCount:int64_t(total) countStyle:NSByteCountFormatterCountStyleFile];
                     double pct = total ? 100.0 * double(received) / double(total) : 0;
                     if (speed > 0)
-                        prog.message = [NSString stringWithFormat:@"%.0f%% · %@ / %@ · %.1f MB/s (8 สาย)",
+                        prog.message = [NSString stringWithFormat:@"%.0f%% · %@ / %@ · %.1f MB/s (4 สาย)",
                             pct, got, tot, speed / 1048576.0];
                     else
-                        prog.message = [NSString stringWithFormat:@"%.0f%% · %@ / %@ (8 สาย)", pct, got, tot];
+                        prog.message = [NSString stringWithFormat:@"%.0f%% · %@ / %@ (4 สาย)", pct, got, tot];
                 });
             }, why);
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -3762,6 +3762,26 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         const std::string modsFolder = g_modsFolder;
         const std::string savesFolder = saves;
         std::thread([modsFolder, savesFolder] {
+            // Unfinished patch downloads (patch-*.part, full size but partly
+            // empty) left by a killed or failed download: in PatchInbox, and
+            // ones an older build swept into Mods. They are never a patch.
+            {
+                namespace fs = std::filesystem;
+                const fs::path mods(modsFolder);
+                for (const fs::path& dir : { mods.parent_path() / "PatchInbox", mods })
+                {
+                    std::error_code dec;
+                    for (const auto& e : fs::directory_iterator(dir, dec))
+                    {
+                        const std::string n = e.path().filename().string();
+                        if (n.rfind("patch-", 0) == 0 && e.path().extension() == ".part")
+                        {
+                            std::error_code rec;
+                            if (fs::remove(e.path(), rec)) LOGI("patches: removed unfinished download %s", n.c_str());
+                        }
+                    }
+                }
+            }
             std::string repairReport;
             auto progress = [](int done, int total, const std::string& name) {
                 std::lock_guard lock(g_repairLock);

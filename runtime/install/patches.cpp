@@ -509,6 +509,8 @@ int install::ImportPatches(const PatchFolders& folders, std::string& report)
     {
         const std::string name = entry.path().filename().string();
         if (name.empty() || name[0] == '.' || name == "done" || name == "imported.txt" || name == "README.txt") continue;
+        // An unfinished patch download (patch-*.part) is not a patch.
+        if (name.size() > 5 && name.compare(name.size() - 5, 5, ".part") == 0) continue;
         items.push_back(entry.path());
     }
     std::sort(items.begin(), items.end());

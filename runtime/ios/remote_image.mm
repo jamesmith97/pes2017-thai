@@ -346,7 +346,8 @@ bool ios::remote::DownloadToFile(NSURL* url, NSDictionary<NSString*, NSString*>*
 
     // Eight connections: a free file host throttles hard per connection, so
     // parallel ranges are what saturates the link (same reason as the installer).
-    constexpr int kWorkers = 8;
+    // Four, not eight: Pixeldrain answered 403 once a fifth range was open.
+    constexpr int kWorkers = 4;
     dispatch_group_t group = dispatch_group_create();
     dispatch_queue_t q = dispatch_get_global_queue(QOS_CLASS_UTILITY, 0);
     for (int w = 0; w < kWorkers; w++)
@@ -366,6 +367,15 @@ bool ios::remote::DownloadToFile(NSURL* url, NSDictionary<NSString*, NSString*>*
                 {
                     if (failedP->load() || (cancel && cancel->load())) return;
                     @autoreleasepool { ok = Fetch(url, headers, from, to, buf, nullptr, w2, track); }
+                    // Refused (403/429): retrying only gets refused again; stop so
+                    // the caller switches to one stream at once.
+                    if (!ok && (w2.rfind("HTTP 403", 0) == 0 || w2.rfind("HTTP 429", 0) == 0))
+                    {
+                        LOGW("patch-download: piece %llu refused: %s", (unsigned long long)idx, w2.c_str());
+                        { std::lock_guard<std::mutex> g(*lockP); *whyP = w2; }
+                        failedP->store(true);
+                        return;
+                    }
                     if (!ok)
                     {
                         LOGW("patch-download: piece %llu attempt %d: %s", (unsigned long long)idx, attempt + 1, w2.c_str());
