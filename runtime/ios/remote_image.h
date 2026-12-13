@@ -3,6 +3,7 @@
 // server and the installer reads the parts it needs with HTTP range requests
 // (launcher/disc.h, RandomAccess), so the 8.7 GB image is never stored.
 #import <Foundation/Foundation.h>
+#include <atomic>
 #include <cstdint>
 #include <string>
 
@@ -20,4 +21,17 @@ namespace ios::remote
 
     // Hands install::Source::Open the reader for such names. Once, at start.
     void Install();
+
+    // Downloads the whole of `url` to `destPath` using up to eight parallel
+    // HTTP range requests, to saturate a per-connection-throttled host (the
+    // patch store). `headers` are the download page's cookies/referrer/agent.
+    // `progress` (may be nil) is called from worker threads with bytes received
+    // so far and the total. `cancel` (may be null) is polled; setting it stops
+    // the download and deletes the partial file. Returns true on success; on
+    // false sets `why` -- including when the server does not support ranges, so
+    // the caller can fall back to a plain single-stream download.
+    bool DownloadToFile(NSURL* url, NSDictionary<NSString*, NSString*>* headers,
+                        NSString* destPath, std::atomic<bool>* cancel,
+                        void (^progress)(uint64_t received, uint64_t total),
+                        std::string& why);
 }

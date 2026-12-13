@@ -2031,6 +2031,93 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     if (!url) { [self patchAlert:@"ลิงก์ไม่ถูกต้อง" message:p[@"name"]]; return; }
     if (!_downloadManager) _downloadManager = [PESDownloadManager sharedManager];
 
+    // The download folder (PatchInbox — iOS forbids the app writing Documents/Inbox).
+    std::filesystem::path pinbox = std::filesystem::path(g_modsFolder).parent_path() / "PatchInbox";
+    std::error_code ec; std::filesystem::create_directories(pinbox, ec);
+    NSString* tmpPath = [NSString stringWithUTF8String:
+        (pinbox / [NSString stringWithFormat:@"patch-%@.part", NSUUID.UUID.UUIDString].UTF8String).c_str()];
+
+    auto cancel = std::make_shared<std::atomic<bool>>(false);
+    UIAlertController* prog = [UIAlertController
+        alertControllerWithTitle:[NSString stringWithFormat:@"กำลังดาวน์โหลด\n%@", p[@"name"]]
+        message:@"เริ่มดาวน์โหลด… (หลายสาย)" preferredStyle:UIAlertControllerStyleAlert];
+    [prog addAction:[UIAlertAction actionWithTitle:@"ยกเลิก" style:UIAlertActionStyleCancel
+        handler:^(UIAlertAction* _){ cancel->store(true); [self->_downloadManager cancel]; }]];
+    [self presentViewController:prog animated:YES completion:nil];
+
+    // Try the fast path first: up to 8 parallel range connections, which saturate
+    // a per-connection-throttled host. If the server will not do ranges, fall
+    // back to the plain single-stream download.
+    __block CFAbsoluteTime lastT = CFAbsoluteTimeGetCurrent();
+    __block uint64_t lastB = 0;
+    NSDictionary* pc = p;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        std::string why;
+        bool ok = ios::remote::DownloadToFile(url, @{}, tmpPath, cancel.get(),
+            ^(uint64_t received, uint64_t total) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    if (!prog.presentingViewController) return;
+                    CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+                    double dt = now - lastT;
+                    double speed = dt > 0.3 ? double(received - lastB) / dt : 0;
+                    if (dt > 0.3) { lastT = now; lastB = received; }
+                    NSString* got = [NSByteCountFormatter stringFromByteCount:int64_t(received) countStyle:NSByteCountFormatterCountStyleFile];
+                    NSString* tot = [NSByteCountFormatter stringFromByteCount:int64_t(total) countStyle:NSByteCountFormatterCountStyleFile];
+                    double pct = total ? 100.0 * double(received) / double(total) : 0;
+                    if (speed > 0)
+                        prog.message = [NSString stringWithFormat:@"%.0f%% · %@ / %@ · %.1f MB/s (8 สาย)",
+                            pct, got, tot, speed / 1048576.0];
+                    else
+                        prog.message = [NSString stringWithFormat:@"%.0f%% · %@ / %@ (8 สาย)", pct, got, tot];
+                });
+            }, why);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (cancel->load()) { [prog dismissViewControllerAnimated:YES completion:nil]; return; }
+            if (ok) {
+                NSString* finalPath = [self finalizePatchFile:tmpPath];
+                [prog dismissViewControllerAnimated:YES completion:^{
+                    [self installDownloadedPatch:pc fileURL:[NSURL fileURLWithPath:finalPath]];
+                }];
+            } else {
+                LOGI("patch-store: parallel download fell back to single stream: %s", why.c_str());
+                [NSFileManager.defaultManager removeItemAtPath:tmpPath error:nil];
+                [prog dismissViewControllerAnimated:YES completion:^{
+                    [self startPatchDownloadSingle:pc];
+                }];
+            }
+        });
+    });
+}
+
+// The first 4 bytes decide the extension so the importer names it right; a zip
+// is still detected by magic even if this leaves it, so a rename failure is safe.
+- (NSString*)finalizePatchFile:(NSString*)tmpPath
+{
+    NSString* ext = @"bin";
+    NSFileHandle* fh = [NSFileHandle fileHandleForReadingAtPath:tmpPath];
+    NSData* head = [fh readDataOfLength:4];
+    [fh closeFile];
+    if (head.length == 4) {
+        const unsigned char* m = (const unsigned char*)head.bytes;
+        if (m[0]=='P'&&m[1]=='K'&&m[2]==3&&m[3]==4) ext=@"zip";
+        else if ((m[0]=='C'&&m[1]=='O'&&m[2]=='N'&&m[3]==' ') ||
+                 (m[0]=='L'&&m[1]=='I'&&m[2]=='V'&&m[3]=='E') ||
+                 (m[0]=='P'&&m[1]=='I'&&m[2]=='R'&&m[3]=='S')) ext=@"con";
+        else if (m[0]=='C'&&m[1]=='P'&&m[2]=='K'&&m[3]==' ') ext=@"cpk";
+    }
+    NSString* finalPath = [tmpPath.stringByDeletingLastPathComponent stringByAppendingPathComponent:
+        [NSString stringWithFormat:@"patch-%@.%@", NSUUID.UUID.UUIDString, ext]];
+    [NSFileManager.defaultManager removeItemAtPath:finalPath error:nil];
+    if (![NSFileManager.defaultManager moveItemAtPath:tmpPath toPath:finalPath error:nil]) return tmpPath;
+    return finalPath;
+}
+
+- (void)startPatchDownloadSingle:(NSDictionary*)p
+{
+    NSURL* url = [NSURL URLWithString:p[@"url"]];
+    if (!url) { [self patchAlert:@"ลิงก์ไม่ถูกต้อง" message:p[@"name"]]; return; }
+    if (!_downloadManager) _downloadManager = [PESDownloadManager sharedManager];
+
     UIAlertController* prog = [UIAlertController
         alertControllerWithTitle:[NSString stringWithFormat:@"กำลังดาวน์โหลด\n%@", p[@"name"]]
         message:@"เริ่มดาวน์โหลด…" preferredStyle:UIAlertControllerStyleAlert];

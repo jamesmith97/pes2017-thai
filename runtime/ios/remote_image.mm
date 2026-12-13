@@ -4,6 +4,7 @@
 #include "../log.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
@@ -12,6 +13,9 @@
 #include <mutex>
 #include <thread>
 #include <vector>
+
+#include <fcntl.h>
+#include <unistd.h>
 
 // The installer reads each file front to back in 8 MB pieces, so the reader
 // fetches 16 MB blocks and keeps the next seven coming while one is used:
@@ -289,4 +293,85 @@ std::string ios::remote::Register(NSURL* url, NSDictionary<NSString*, NSString*>
 void ios::remote::Install()
 {
     install::SetRemoteOpener(&Open);
+}
+
+bool ios::remote::DownloadToFile(NSURL* url, NSDictionary<NSString*, NSString*>* headers,
+                                 NSString* destPath, std::atomic<bool>* cancel,
+                                 void (^progress)(uint64_t received, uint64_t total),
+                                 std::string& why)
+{
+    // Only https, and only a server that answers range requests with a total
+    // size (Probe does a bytes=0-0 fetch). When either is not true, return
+    // false so the caller falls back to a plain single-stream download.
+    if (![url.scheme.lowercaseString isEqualToString:@"https"]) { why = "not https"; return false; }
+    uint64_t size = 0;
+    if (!Probe(url, headers, size, why)) return false;
+    if (size == 0) { why = "empty file"; return false; }
+
+    const char* path = destPath.fileSystemRepresentation;
+    int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) { why = "cannot create the download file"; return false; }
+    if (ftruncate(fd, off_t(size)) != 0) { close(fd); unlink(path); why = "cannot reserve space"; return false; }
+
+    const uint64_t blocks = (size + kBlock - 1) / kBlock;
+    std::atomic<uint64_t> next{ 0 };
+    std::atomic<uint64_t> received{ 0 };
+    std::atomic<bool> failed{ false };
+    std::string failWhy;
+    std::mutex failLock;
+    // Blocks cannot capture a std::atomic/std::mutex by value, so capture
+    // pointers; these locals outlive the workers (we wait on the group below).
+    std::atomic<uint64_t>* nextP = &next;
+    std::atomic<uint64_t>* recvP = &received;
+    std::atomic<bool>* failedP = &failed;
+    std::string* whyP = &failWhy;
+    std::mutex* lockP = &failLock;
+
+    // Eight connections: a free file host throttles hard per connection, so
+    // parallel ranges are what saturates the link (same reason as the installer).
+    constexpr int kWorkers = 8;
+    dispatch_group_t group = dispatch_group_create();
+    dispatch_queue_t q = dispatch_get_global_queue(QOS_CLASS_UTILITY, 0);
+    for (int w = 0; w < kWorkers; w++)
+    {
+        dispatch_group_async(group, q, ^{
+            for (;;)
+            {
+                if (failedP->load() || (cancel && cancel->load())) return;
+                const uint64_t idx = nextP->fetch_add(1);
+                if (idx >= blocks) return;
+                const uint64_t from = idx * kBlock;
+                const uint64_t to = std::min(size, from + kBlock) - 1;
+                std::vector<uint8_t> buf;
+                std::string w2;
+                bool ok = false;
+                for (int attempt = 0; attempt < kAttempts && !ok; attempt++)
+                {
+                    if (cancel && cancel->load()) return;
+                    @autoreleasepool { ok = Fetch(url, headers, from, to, buf, nullptr, w2); }
+                    if (!ok) [NSThread sleepForTimeInterval:0.3 * (attempt + 1)];
+                }
+                if (!ok)
+                {
+                    { std::lock_guard<std::mutex> g(*lockP); *whyP = w2; }
+                    failedP->store(true);
+                    return;
+                }
+                if (pwrite(fd, buf.data(), buf.size(), off_t(from)) != ssize_t(buf.size()))
+                {
+                    { std::lock_guard<std::mutex> g(*lockP); *whyP = "could not write the download"; }
+                    failedP->store(true);
+                    return;
+                }
+                const uint64_t got = recvP->fetch_add(buf.size()) + buf.size();
+                if (progress) progress(got, size);
+            }
+        });
+    }
+    dispatch_group_wait(group, DISPATCH_TIME_FOREVER);
+    close(fd);
+
+    if (cancel && cancel->load()) { unlink(path); why = "cancelled"; return false; }
+    if (failed.load()) { unlink(path); std::lock_guard<std::mutex> g(failLock); why = failWhy; return false; }
+    return true;
 }
