@@ -2191,6 +2191,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         LOGI("patch-store: imported %d; report:\n%s", imported, report.c_str());
         std::string repairReport;
         install::RepairModPackages(modsS, savesS, repairReport);
+        // Several mods may each ship a DpFileList.bin: join them into one.
+        install::MergeDpFileLists(modsS, repairReport);
         LOGI("patch-store: repair report:\n%s", repairReport.c_str());
         dispatch_async(dispatch_get_main_queue(), ^{
             [inst dismissViewControllerAnimated:YES completion:^{
@@ -3754,6 +3756,10 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
             };
             const int repaired = install::RepairModPackages(modsFolder, savesFolder, repairReport, progress);
             if (repaired) LOGI("ios: repaired %d stray content package(s):\n%s", repaired, repairReport.c_str());
+            // Several mods may each ship a DpFileList.bin (the extra data packs
+            // to load); only one would be read, so join them before the game starts.
+            std::string mergeReport;
+            install::MergeDpFileLists(modsFolder, mergeReport);
             g_repairingPatches.store(false);
         }).detach();
     }

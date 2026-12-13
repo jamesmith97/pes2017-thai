@@ -19,6 +19,7 @@
 #include <cstring>
 #include <ctime>
 #include <fstream>
+#include <iterator>
 #include <set>
 #include <vector>
 
@@ -669,4 +670,132 @@ int install::RepairModPackages(const fs::path& mods, const fs::path& saves, std:
     catch (...) { LOGK("DpFileList/repair: aborted (unknown error)"); }
     if (repaired) LOGI("patches: repaired %d stray content package(s) in %s", repaired, mods.string().c_str());
     return repaired;
+}
+
+int install::MergeDpFileLists(const fs::path& mods, std::string& report)
+{
+    // Record layout (kernel/files.cpp CloseListGaps): 48 bytes each, big-endian
+    // slot number at +4, archive name at +16; the first record has the highest
+    // slot, and the game loads slots from the highest down to 1.
+    constexpr size_t kRecord = 48;
+    constexpr size_t kMaxRecords = 64;
+    const fs::path root = mods / "DpFileList.bin";
+    const fs::path marker = mods / ".dpfilelist_merged";
+    const fs::path keep = mods / ".dpfilelist_sources";   // a list that sat at the root
+    int merged = 0;
+    try
+    {
+        std::error_code ec;
+        if (!fs::is_directory(mods, ec)) return 0;
+        // The marker holds the exact bytes last generated: the root list is ours
+        // only while it still matches (a newly installed mod may have replaced it).
+        auto readAll = [](const fs::path& f) {
+            std::ifstream in(f, std::ios::binary);
+            return std::vector<uint8_t>((std::istreambuf_iterator<char>(in)), {});
+        };
+        const bool ours = fs::exists(marker, ec) && fs::exists(root, ec) && readAll(marker) == readAll(root);
+        if (fs::exists(marker, ec) && !ours) fs::remove(marker, ec);
+
+        // A list a mod put at the root is a source too: park it before the root
+        // is overwritten (dot folders are skipped by the game's subfolder lookup).
+        if (fs::exists(root, ec) && !ours)
+        {
+            fs::create_directories(keep, ec);
+            // Several mods may have been dropped at the root over time: keep each.
+            fs::path dest = keep / "DpFileList.bin";
+            for (int k = 2; fs::exists(dest, ec); k++) dest = keep / (std::to_string(k)) / "DpFileList.bin";
+            fs::create_directories(dest.parent_path(), ec);
+            fs::rename(root, dest, ec);
+        }
+
+        auto lower = [](std::string s) { for (char& c : s) c = char(std::tolower(uint8_t(c))); return s; };
+        std::vector<fs::path> sources;
+        for (auto it = fs::recursive_directory_iterator(mods, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
+        {
+            if (!it->is_regular_file(ec)) continue;
+            if (lower(it->path().filename().string()) != "dpfilelist.bin") continue;
+            if (it->path() == root) continue;   // the generated one (any other root list was parked)
+            sources.push_back(it->path());
+        }
+        std::sort(sources.begin(), sources.end());
+
+        // Read the lists that have the layout; a CON-wrapped one (not yet
+        // unpacked) or anything else is skipped.
+        std::vector<std::array<uint8_t, kRecord>> records;
+        std::set<std::string> names;
+        size_t biggest = 0;
+        int usable = 0;
+        for (const fs::path& src : sources)
+        {
+            std::ifstream in(src, std::ios::binary);
+            std::vector<uint8_t> d((std::istreambuf_iterator<char>(in)), {});
+            if (d.size() < kRecord || std::memcmp(d.data(), "CON ", 4) == 0 ||
+                std::memcmp(d.data(), "LIVE", 4) == 0 || std::memcmp(d.data(), "PIRS", 4) == 0) continue;
+            bool ok = true, any = false;
+            for (size_t at = 0; at + kRecord <= d.size(); at += kRecord)
+            {
+                const uint8_t* r = d.data() + at;
+                if (!r[16]) continue;
+                const uint32_t n = uint32_t(r[4]) << 24 | uint32_t(r[5]) << 16 | uint32_t(r[6]) << 8 | r[7];
+                if (n == 0 || n > 1024) { ok = false; break; }
+                any = true;
+            }
+            if (!ok || !any) continue;
+            usable++;
+            biggest = std::max(biggest, d.size());
+            for (size_t at = 0; at + kRecord <= d.size(); at += kRecord)
+            {
+                const uint8_t* r = d.data() + at;
+                if (!r[16]) continue;
+                const std::string name = lower(std::string(reinterpret_cast<const char*>(r + 16),
+                                                           strnlen(reinterpret_cast<const char*>(r + 16), 32)));
+                if (!names.insert(name).second) continue;
+                if (records.size() >= kMaxRecords)
+                {
+                    report += "  DpFileList: more than 64 archives, " + name + " left out\n";
+                    continue;
+                }
+                std::array<uint8_t, kRecord> rec;
+                std::memcpy(rec.data(), r, kRecord);
+                records.push_back(rec);
+            }
+        }
+
+        if (usable < 2)
+        {
+            // Nothing to merge: undo an earlier merge and put a parked root list back.
+            if (ours) { fs::remove(root, ec); fs::remove(marker, ec); }
+            if (usable == 1 && !fs::exists(root, ec) && fs::exists(keep / "DpFileList.bin", ec))
+                fs::rename(keep / "DpFileList.bin", root, ec);
+            fs::remove(keep, ec);   // only if empty
+            return 0;
+        }
+
+        std::vector<uint8_t> out(std::max(biggest, records.size() * kRecord), 0);
+        for (size_t k = 0; k < records.size(); k++)
+        {
+            const uint32_t n = uint32_t(records.size() - k);
+            records[k][4] = uint8_t(n >> 24); records[k][5] = uint8_t(n >> 16);
+            records[k][6] = uint8_t(n >> 8);  records[k][7] = uint8_t(n);
+            std::memcpy(out.data() + k * kRecord, records[k].data(), kRecord);
+        }
+        std::vector<uint8_t> old;
+        if (std::ifstream in{ root, std::ios::binary }) old.assign(std::istreambuf_iterator<char>(in), {});
+        if (old != out)
+        {
+            std::ofstream o(root, std::ios::binary | std::ios::trunc);
+            o.write(reinterpret_cast<const char*>(out.data()), std::streamsize(out.size()));
+        }
+        {
+            std::ofstream m(marker, std::ios::binary | std::ios::trunc);
+            m.write(reinterpret_cast<const char*>(out.data()), std::streamsize(out.size()));
+        }
+        merged = usable;
+        report += "  DpFileList: merged " + std::to_string(usable) + " lists, " +
+                  std::to_string(records.size()) + " archive(s)\n";
+        LOGI("patches: merged %d DpFileList.bin into one with %zu archive(s)", usable, records.size());
+    }
+    catch (const std::exception& e) { LOGK("DpFileList/merge: aborted (%s)", e.what()); }
+    catch (...) { LOGK("DpFileList/merge: aborted (unknown error)"); }
+    return merged;
 }

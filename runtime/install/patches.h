@@ -50,6 +50,16 @@ namespace install
                           const std::filesystem::path& saves, std::string& report,
                           const RepairProgress& progress = {});
 
+    // Two or more mods that each ship a DpFileList.bin (the list of extra data
+    // packs the game loads) would otherwise have only one of them read -- the
+    // one at the mods root wins. This gathers every DpFileList.bin under `mods`
+    // (root and mod subfolders; content packages must already be unpacked by
+    // RepairModPackages), joins their archive records in path order, drops
+    // duplicate names, renumbers the slots and writes the result at the mods
+    // root, marked as generated so the next launch rebuilds it. With one list
+    // or none it undoes any earlier merge. Returns how many lists were merged.
+    int MergeDpFileLists(const std::filesystem::path& mods, std::string& report);
+
     // An Xbox 360 content package of any kind (CON, LIVE, PIRS), read into its
     // files by path ("folder/file" for nested ones). Exposed for tests.
     struct ContentPackage
