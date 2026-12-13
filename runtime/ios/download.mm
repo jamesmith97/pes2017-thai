@@ -756,8 +756,11 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLReques
     NSURL *targetDir;
     NSString *dirErrText;
     if (self.skipImageValidation) {
-        targetDir = [documents URLByAppendingPathComponent:@"Inbox" isDirectory:YES];
-        dirErrText = @"สร้างโฟลเดอร์ PES2017/Inbox ไม่สำเร็จ";
+        // NOT "Inbox": iOS reserves Documents/Inbox for inter-app "Open in"
+        // imports and forbids the app from creating or writing files there
+        // (NSFileWriteNoPermission). Use an app-owned folder instead.
+        targetDir = [documents URLByAppendingPathComponent:@"PatchInbox" isDirectory:YES];
+        dirErrText = @"สร้างโฟลเดอร์ PES2017/PatchInbox ไม่สำเร็จ";
         const char *ext = "bin";
         std::ifstream peek(location.path.UTF8String, std::ios::binary);
         char m[4] = {};

@@ -2068,13 +2068,16 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 - (void)installDownloadedPatch:(NSDictionary*)p fileURL:(NSURL*)fileURL
 {
     std::filesystem::path ext = std::filesystem::path(g_modsFolder).parent_path();
-    std::filesystem::path inbox = ext / "Inbox";
+    // NOT "Inbox": iOS reserves Documents/Inbox and forbids the app from writing
+    // there. download.mm patch mode lands the file in Documents/PatchInbox, so
+    // import from the same app-owned folder.
+    std::filesystem::path inbox = ext / "PatchInbox";
     std::filesystem::path savesP = ext / "saves";
     std::error_code ec; std::filesystem::create_directories(inbox, ec);
 
     NSFileManager* fm = NSFileManager.defaultManager;
     NSString* inboxPath = [NSString stringWithUTF8String:inbox.c_str()];
-    // The patch download already lands inside the Inbox (download.mm patch mode),
+    // The patch download already lands inside PatchInbox (download.mm patch mode),
     // so only move a file that came from somewhere else — never remove+move onto
     // itself, which would delete the download.
     if (![fileURL.path hasPrefix:[inboxPath stringByAppendingString:@"/"]]) {
