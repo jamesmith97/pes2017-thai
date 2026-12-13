@@ -763,7 +763,53 @@ int install::MergeDpFileLists(const fs::path& mods, std::string& report)
             }
         }
 
-        if (usable < 2)
+        // Text and font overrides (a Thai or other language patch ships its own
+        // dt20_<lang>_x36.cpk / dt11_x36.cpk) are read in place of the disc's,
+        // but the data packs in the list load after the disc and carry their
+        // own copies of the same text, so they hid the patch. List a hard link
+        // to each such archive last (slot 1, loaded last, wins) so it is on top.
+        // The link lives at the Mods root as "TOP <name>" (no extra space used).
+        std::vector<std::pair<fs::path, std::string>> tops;   // source, link name
+        {
+            auto isTextArchive = [&](const std::string& leaf) {
+                const std::string l = lower(leaf);
+                return l == "dt11_x36.cpk" ||
+                       (l.rfind("dt20_", 0) == 0 && l.size() > 9 && l.compare(l.size() - 4, 4, ".cpk") == 0);
+            };
+            std::vector<fs::path> found;
+            for (const auto& e : fs::directory_iterator(mods, ec))
+            {
+                const std::string leaf = e.path().filename().string();
+                if (leaf.empty() || leaf[0] == '.') continue;
+                if (e.is_regular_file(ec) && isTextArchive(leaf)) found.push_back(e.path());
+                else if (e.is_directory(ec))
+                    for (const auto& f : fs::directory_iterator(e.path(), ec))
+                        if (f.is_regular_file(ec) && isTextArchive(f.path().filename().string()))
+                            found.push_back(f.path());
+            }
+            std::sort(found.begin(), found.end());   // the root's copy first, as the game's lookup
+            std::set<std::string> seen;
+            for (const fs::path& f : found)
+            {
+                const std::string leaf = f.filename().string();
+                if (!seen.insert(lower(leaf)).second) continue;
+                const std::string link = "TOP " + leaf;
+                if (link.size() > 31) continue;
+                tops.emplace_back(f, link);
+            }
+        }
+        // Drop links from an earlier run that are no longer wanted.
+        for (const auto& e : fs::directory_iterator(mods, ec))
+        {
+            const std::string leaf = e.path().filename().string();
+            if (leaf.rfind("TOP ", 0) != 0) continue;
+            bool want = false;
+            for (const auto& t : tops) if (t.second == leaf) want = true;
+            if (!want) { std::error_code rec; fs::remove(e.path(), rec); }
+        }
+        const bool withTops = !tops.empty() && usable >= 1 && !records.empty();
+
+        if (usable < 2 && !withTops)
         {
             // Nothing to merge: undo an earlier merge and put a parked root list back.
             if (ours) { fs::remove(root, ec); fs::remove(marker, ec); }
@@ -771,6 +817,35 @@ int install::MergeDpFileLists(const fs::path& mods, std::string& report)
                 fs::rename(keep / "DpFileList.bin", root, ec);
             fs::remove(keep, ec);   // only if empty
             return 0;
+        }
+
+        int onTop = 0;
+        if (withTops)
+        {
+            const std::array<uint8_t, kRecord> pattern = records.front();
+            for (const auto& [src, link] : tops)
+            {
+                const fs::path at = mods / link;
+                std::error_code lec;
+                bool same = fs::exists(at, lec) && fs::equivalent(at, src, lec);
+                if (!same)
+                {
+                    fs::remove(at, lec);
+                    lec.clear();
+                    fs::create_hard_link(src, at, lec);
+                    if (lec) { lec.clear(); fs::copy_file(src, at, fs::copy_options::overwrite_existing, lec); }
+                    if (lec) { LOGK("DpFileList/merge: could not place %s (%s)", link.c_str(), lec.message().c_str()); continue; }
+                }
+                const std::string key = lower(link);
+                if (!names.insert(key).second) continue;
+                if (records.size() >= kMaxRecords) { report += "  DpFileList: no room for " + link + "\n"; continue; }
+                std::array<uint8_t, kRecord> rec = pattern;
+                std::memset(rec.data() + 16, 0, kRecord - 16);
+                std::memcpy(rec.data() + 16, link.data(), link.size());
+                records.push_back(rec);
+                onTop++;
+                LOGI("patches: %s goes above the data packs as %s", src.filename().string().c_str(), link.c_str());
+            }
         }
 
         std::vector<uint8_t> out(std::max(biggest, records.size() * kRecord), 0);
@@ -794,7 +869,8 @@ int install::MergeDpFileLists(const fs::path& mods, std::string& report)
         }
         merged = usable;
         report += "  DpFileList: merged " + std::to_string(usable) + " lists, " +
-                  std::to_string(records.size()) + " archive(s)\n";
+                  std::to_string(records.size()) + " archive(s)" +
+                  (onTop ? ", " + std::to_string(onTop) + " text patch(es) on top" : "") + "\n";
         LOGI("patches: merged %d DpFileList.bin into one with %zu archive(s)", usable, records.size());
     }
     catch (const std::exception& e) { LOGK("DpFileList/merge: aborted (%s)", e.what()); }
