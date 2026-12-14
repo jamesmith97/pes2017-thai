@@ -2100,10 +2100,27 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     return @[
         @{ @"id": @"thai", @"name": @"แพทช์ภาษาไทย",
            @"desc": @"เมนู ชื่อทีม และข้อความในเกมเป็นภาษาไทย",
-           @"url": @"https://pixeldrain.com/api/file/EEoYPrzc" },
+           // GitHub release assets: no download cap or captcha (Pixeldrain answered 403).
+           @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/patch-thai/pes17.zip" },
         @{ @"id": @"kits", @"name": @"แพทช์ เสื้อ ทีม ตราสโมสร",
            @"desc": @"ชุดแข่ง โลโก้ และตราสโมสร",
            @"url": @"https://pixeldrain.com/api/file/c7Zyys54" },
+        // About 6 GB, one file per download (GitHub names "Version Kits.cpk" as
+        // "Version.Kits.cpk"; each lands under the name DpFileList.bin asks for).
+        @{ @"id": @"dlc1718", @"name": @"แพทช์ DLC 17/18 (สนาม ป้าย ชุด หน้า รองเท้า · 6 GB)",
+           @"desc": @"สนาม ป้ายโฆษณา ชุดแข่ง หน้านักเตะ รองเท้า",
+           @"files": @[
+               @{ @"name": @"DpFileList.bin", @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/patch-dlc-1718/DpFileList.bin" },
+               @{ @"name": @"dt80_100U_x36.cpk", @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/patch-dlc-1718/dt80_100U_x36.cpk" },
+               @{ @"name": @"dt80_200U_x36.cpk", @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/patch-dlc-1718/dt80_200U_x36.cpk" },
+               @{ @"name": @"dt80_300U_x36.cpk", @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/patch-dlc-1718/dt80_300U_x36.cpk" },
+               @{ @"name": @"Version Adboard.cpk", @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/patch-dlc-1718/Version.Adboard.cpk" },
+               @{ @"name": @"Version Boots.cpk", @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/patch-dlc-1718/Version.Boots.cpk" },
+               @{ @"name": @"Version Kits.cpk", @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/patch-dlc-1718/Version.Kits.cpk" },
+               @{ @"name": @"Version Stadium.cpk", @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/patch-dlc-1718/Version.Stadium.cpk" },
+               @{ @"name": @"Version Faces 1.cpk", @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/patch-dlc-1718/Version.Faces.1.cpk" },
+               @{ @"name": @"Version Faces 2.cpk", @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/patch-dlc-1718/Version.Faces.2.cpk" },
+           ] },
     ];
 }
 
