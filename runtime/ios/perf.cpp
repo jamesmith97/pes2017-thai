@@ -133,9 +133,15 @@ void android::perf::ApplyMemoryDefaults()
     }
     LOGI("perf: %u MB of RAM, %u MB allowed to this app; textures %s MB, arena %u MB",
          totalMB, allowedMB, std::getenv("PES17_TEXTURE_BUDGET_MB"), arenaMB);
-    if (allowedMB < 3500)
-        LOGW("perf: under 3.5 GB allowed -- the app was probably installed without the"
-             " increased-memory-limit entitlement (Sideloadly drops it)");
+    // An absolute 3.5 GB threshold mislabels 4 GB devices even when the
+    // increased-memory entitlement is present. Compare the process allowance
+    // with physical RAM instead; this remains a runtime heuristic, not a
+    // direct read of the signed entitlement.
+    if (totalMB > 0 && allowedMB * 100u < totalMB * 68u)
+        LOGW("perf: low memory allowance (%u/%u MB, %.1f%% of RAM); "
+             "increased-memory-limit may be unavailable. Check the signing app "
+             "and its entitlement options",
+             allowedMB, totalMB, 100.0 * allowedMB / totalMB);
 }
 
 void android::perf::RestoreMemory()
