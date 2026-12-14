@@ -159,7 +159,7 @@ namespace
 
     bool InMods(const fs::path& path)
     {
-        for (auto& part : path.parent_path()) if (Lower(part.string()) == "mods") return true;
+        for (const auto& part : path.parent_path()) if (Lower(part.string()) == "mods") return true;
         if (const char* dir = env::Text("PES17_MOD_DIR"))
         {
             const std::string p = path.string(), d = dir;
