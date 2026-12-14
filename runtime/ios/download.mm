@@ -694,8 +694,32 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLReques
         return;
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
-        [self finish:nil digest:nil error:[self error:3 text:
-            [NSString stringWithFormat:@"เซิร์ฟเวอร์ตอบกลับ HTTP %ld", (long)response.statusCode]]];
+        // The refusal's own reason (Pixeldrain answers JSON with "value" and
+        // "message", e.g. a file rate-limited until a captcha is solved).
+        NSString *reason = nil;
+        NSFileHandle *fh = [NSFileHandle fileHandleForReadingFromURL:location error:nil];
+        NSData *body = [fh readDataOfLength:4096];
+        [fh closeFile];
+        if (body.length) {
+            id json = [NSJSONSerialization JSONObjectWithData:body options:0 error:nil];
+            if ([json isKindOfClass:NSDictionary.class]) {
+                id value = json[@"value"], message = json[@"message"];
+                reason = [NSString stringWithFormat:@"%@%@%@",
+                    [value isKindOfClass:NSString.class] ? value : @"",
+                    ([value isKindOfClass:NSString.class] && [message isKindOfClass:NSString.class]) ? @": " : @"",
+                    [message isKindOfClass:NSString.class] ? message : @""];
+            }
+        }
+        LOGW("download: HTTP %ld from %s%s%s", (long)response.statusCode,
+             response.URL.host.UTF8String ?: "?", reason.length ? " -- " : "", reason.UTF8String ?: "");
+        NSString *text = [NSString stringWithFormat:@"เซิร์ฟเวอร์ตอบกลับ HTTP %ld", (long)response.statusCode];
+        const BOOL pixeldrain = [response.URL.host.lowercaseString hasSuffix:@"pixeldrain.com"];
+        if (pixeldrain && (response.statusCode == 403 || response.statusCode == 429))
+            text = [text stringByAppendingString:
+                @"\n\nPixeldrain จำกัดการโหลดไฟล์นี้ชั่วคราว (มักเพราะมีคนโหลดเยอะหรือโหลดจากเน็ตเดียวกันหลายรอบ) "
+                 "ลองใหม่ภายหลัง หรือเปิดลิงก์ใน Safari ยืนยันตัวตนแล้วโหลดเอง แล้วเอาไฟล์ใส่โฟลเดอร์ Inbox ของเกม"];
+        if (reason.length) text = [text stringByAppendingFormat:@"\n(%@)", reason];
+        [self finish:nil digest:nil error:[self error:3 text:text]];
         return;
     }
     // Sniff the XDVDFS volume descriptor before hashing or exposing the file

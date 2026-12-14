@@ -14,6 +14,7 @@
 // the game once default.xex is there.
 #if defined(PES17_ANDROID) && defined(PES17_IOS)
 #import <UIKit/UIKit.h>
+#import <AVFoundation/AVFoundation.h>
 #import <QuartzCore/QuartzCore.h>
 #import <GameController/GameController.h>
 #import <WebKit/WebKit.h>
@@ -429,7 +430,7 @@ namespace
                                @"brightness": @"normal", @"ball_size": @"1", @"show_fps": @YES, @"fps_top_right": @NO, @"hud_fps_size": @13, @"hud_thermal_thickness": @5,
                                @"hud_scale": @"0.75", @"hud_alpha": @"0.7",
                                @"opacity": @"0.8", @"set_piece_button": @YES, @"pause_on_leave": @YES,
-                               @"finder": @NO, @"auto_labels": @YES, @"dynamic_res": @NO, @"crowd": @YES, @"quality_preset": @"medium",
+                               @"finder": @NO, @"auto_labels": @YES, @"dynamic_res": @NO, @"crowd": @YES, @"launcher_music": @YES, @"quality_preset": @"medium",
                                @"ring_always": @YES, @"stick_fixed": @NO, @"my_team": @"home", @"button_type": @"type1" }];
 
         // Individual Settings.bundle controls are authoritative. Do not apply a
@@ -1378,6 +1379,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     UIView* _tvNote;        // shown on the phone while the game is on the TV
     bool _onTV;             // an external display is driving the game
     PESQuickBall* _ball;    // floating quick-control ball
+    AVAudioPlayer* _launcherMusic; // background song on the launcher (Documents/Music)
     bool _ballShown;        // last tick's ball visibility, to bring to front only on change
     bool _wasRepairing;     // last tick's patch-unpack state, to resume start when it ends
     UIButton* _updateButton;      // manual "check for update" button on the launcher
@@ -1971,6 +1973,74 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     button.layer.shadowOffset = CGSizeMake(0, 5);
     button.titleLabel.font = [UIFont systemFontOfSize:20 weight:UIFontWeightHeavy];
     button.adjustsImageWhenHighlighted = NO;
+}
+
+// --- Launcher background music ----------------------------------------------
+// The first song in Documents/Music (PES2017/Music in Files: mp3, m4a, aac,
+// wav), looped quietly while the launcher is up; it fades out when the game
+// starts. Nothing is bundled: the player brings the song. Setting launcher_music.
+- (NSURL*)launcherSongURL
+{
+    NSURL* docs = [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
+    NSURL* folder = [docs URLByAppendingPathComponent:@"Music" isDirectory:YES];
+    [NSFileManager.defaultManager createDirectoryAtURL:folder withIntermediateDirectories:YES attributes:nil error:nil];
+    NSURL* readme = [folder URLByAppendingPathComponent:@"README.txt"];
+    if (![NSFileManager.defaultManager fileExistsAtPath:readme.path])
+        [@"ใส่ไฟล์เพลง (.mp3 .m4a .aac .wav) ในโฟลเดอร์นี้ เพื่อเล่นเป็นเพลงพื้นหลังหน้าเมนู (เล่นเพลงแรกตามชื่อไฟล์)\n"
+          "Put a song (.mp3 .m4a .aac .wav) here to play it behind the launcher (the first by name).\n"
+            writeToURL:readme atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    NSArray<NSURL*>* items = [NSFileManager.defaultManager contentsOfDirectoryAtURL:folder
+        includingPropertiesForKeys:nil options:NSDirectoryEnumerationSkipsHiddenFiles error:nil];
+    NSArray<NSURL*>* sorted = [items sortedArrayUsingComparator:^NSComparisonResult(NSURL* a, NSURL* b) {
+        return [a.lastPathComponent localizedStandardCompare:b.lastPathComponent];
+    }];
+    for (NSURL* url in sorted)
+    {
+        NSString* ext = url.pathExtension.lowercaseString;
+        if ([@[@"mp3", @"m4a", @"aac", @"wav", @"caf", @"aiff"] containsObject:ext]) return url;
+    }
+    return nil;
+}
+
+- (void)startLauncherMusic
+{
+    if (g_started.load() || _launcherMusic.playing) return;
+    NSUserDefaults* d = NSUserDefaults.standardUserDefaults;
+    if ([d objectForKey:@"launcher_music"] && ![d boolForKey:@"launcher_music"]) return;
+    NSURL* song = [self launcherSongURL];
+    if (!song) return;
+    // Ambient: mixes with other apps and follows the silent switch.
+    [[AVAudioSession sharedInstance] setCategory:AVAudioSessionCategoryAmbient error:nil];
+    [[AVAudioSession sharedInstance] setActive:YES error:nil];
+    NSError* error = nil;
+    _launcherMusic = [[AVAudioPlayer alloc] initWithContentsOfURL:song error:&error];
+    if (!_launcherMusic) { LOGW("ios: launcher music %s: %s", song.lastPathComponent.UTF8String, error.localizedDescription.UTF8String ?: "?"); return; }
+    _launcherMusic.numberOfLoops = -1;
+    _launcherMusic.volume = 0.0f;
+    [_launcherMusic play];
+    [_launcherMusic setVolume:0.5f fadeDuration:1.5];
+    LOGI("ios: launcher music %s", song.lastPathComponent.UTF8String);
+}
+
+- (void)stopLauncherMusic
+{
+    AVAudioPlayer* player = _launcherMusic;
+    _launcherMusic = nil;
+    if (!player.playing) return;
+    [player setVolume:0.0f fadeDuration:0.6];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, int64_t(0.65 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [player stop];
+    });
+}
+
+- (void)launcherMusicSettingChanged
+{
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NSUserDefaults* d = NSUserDefaults.standardUserDefaults;
+        const BOOL on = ![d objectForKey:@"launcher_music"] || [d boolForKey:@"launcher_music"];
+        if (!on) [self stopLauncherMusic];
+        else if (!g_started.load()) [self startLauncherMusic];
+    });
 }
 
 - (void)playGame
@@ -2674,6 +2744,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
                 @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]},
             @{@"key":@"crowd", @"title":@"ผู้ชมในสนาม", @"options":@[
                 @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด · เพิ่มประสิทธิภาพ", @"value":@NO}]},
+            @{@"key":@"launcher_music", @"title":@"เพลงหน้าเมนู (โฟลเดอร์ Music)", @"options":@[
+                @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]},
             @{@"key":@"aniso", @"title":@"Texture filtering", @"options":@[
                 @{@"title":@"4×", @"value":@"4"}, @{@"title":@"8×", @"value":@"8"},
                 @{@"title":@"16×", @"value":@"16"}]},
@@ -2885,6 +2957,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
                 @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]},
             @{@"key":@"crowd", @"title":@"ผู้ชมในสนาม", @"options":@[
                 @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด · เพิ่มประสิทธิภาพ", @"value":@NO}]},
+            @{@"key":@"launcher_music", @"title":@"เพลงหน้าเมนู (โฟลเดอร์ Music)", @"options":@[
+                @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]},
             @{@"key":@"aniso", @"title":@"Texture filtering", @"options":@[
                 @{@"title":@"4×", @"value":@"4"}, @{@"title":@"8×", @"value":@"8"},
                 @{@"title":@"16×", @"value":@"16"}]},
@@ -3147,6 +3221,9 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     }
     if (@available(iOS 15.0, *)) _tick.preferredFrameRateRange = CAFrameRateRangeMake(60, 60, 60);
     [_tick addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+    [self startLauncherMusic];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(launcherMusicSettingChanged)
+                                               name:NSUserDefaultsDidChangeNotification object:nil];
     [self startWhenFilesAreThere];
     [self checkForUpdateOnce];
 }
@@ -3443,6 +3520,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         _waitForFiles = nil;
         _status.text = ios::l10n::Tr(ios::l10n::msg::kLoading);
         _status.hidden = NO;
+        [self stopLauncherMusic];
         if (!g_started.exchange(true))
         {
             _statusGone = false;
