@@ -2102,9 +2102,6 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
            @"desc": @"เมนู ชื่อทีม และข้อความในเกมเป็นภาษาไทย",
            // GitHub release assets: no download cap or captcha (Pixeldrain answered 403).
            @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/patch-thai/pes17.zip" },
-        @{ @"id": @"kits", @"name": @"แพทช์ เสื้อ ทีม ตราสโมสร",
-           @"desc": @"ชุดแข่ง โลโก้ และตราสโมสร",
-           @"url": @"https://pixeldrain.com/api/file/c7Zyys54" },
         // About 6 GB, one file per download (GitHub names "Version Kits.cpk" as
         // "Version.Kits.cpk"; each lands under the name DpFileList.bin asks for).
         @{ @"id": @"dlc1718", @"name": @"แพทช์ DLC 17/18 (สนาม ป้าย ชุด หน้า รองเท้า · 6 GB)",
