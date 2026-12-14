@@ -773,8 +773,10 @@ int install::MergeDpFileLists(const fs::path& mods, std::string& report)
         {
             auto isTextArchive = [&](const std::string& leaf) {
                 const std::string l = lower(leaf);
-                return l == "dt11_x36.cpk" ||
-                       (l.rfind("dt20_", 0) == 0 && l.size() > 9 && l.compare(l.size() - 4, 4, ".cpk") == 0);
+                // dt20 only: the text is all a language patch needs on top
+                // (confirmed on device); a 161 MB dt11 listed as a data pack
+                // made a match load hang.
+                return (l.rfind("dt20_", 0) == 0 && l.size() > 9 && l.compare(l.size() - 4, 4, ".cpk") == 0);
             };
             std::vector<fs::path> found;
             for (const auto& e : fs::directory_iterator(mods, ec))
