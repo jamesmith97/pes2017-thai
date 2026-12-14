@@ -2245,8 +2245,9 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     // Full-screen catalogue: long Thai patch names wrap instead of being cut off
     // by the narrow UIAlertController action sheet.
     UIViewController* page = [UIViewController new];
-    page.modalPresentationStyle = UIModalPresentationFullScreen;
+    page.modalPresentationStyle = UIModalPresentationOverFullScreen;
     page.modalTransitionStyle = UIModalTransitionStyleCrossDissolve;
+    page.view.opaque = YES;
     page.view.backgroundColor = [UIColor colorWithRed:0.025 green:0.035 blue:0.065 alpha:1];
     UIStackView* root = [UIStackView new];
     root.axis = UILayoutConstraintAxisVertical; root.spacing = 12; root.translatesAutoresizingMaskIntoConstraints = NO;
@@ -2317,8 +2318,9 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         return;
     }
     UIViewController* page = [UIViewController new];
-    page.modalPresentationStyle = UIModalPresentationFullScreen;
+    page.modalPresentationStyle = UIModalPresentationOverFullScreen;
     page.modalTransitionStyle = UIModalTransitionStyleCrossDissolve;
+    page.view.opaque = YES;
     page.view.backgroundColor = [UIColor colorWithRed:0.025 green:0.035 blue:0.065 alpha:1];
     UIStackView* root = [UIStackView new]; root.axis = UILayoutConstraintAxisVertical; root.spacing = 12;
     root.translatesAutoresizingMaskIntoConstraints = NO; [page.view addSubview:root];
