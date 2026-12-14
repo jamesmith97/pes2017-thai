@@ -139,7 +139,10 @@ namespace
             return fallback;
         }
 
-        bool Read(uint32_t start, uint32_t blocks, bool consecutive, std::vector<uint8_t>& out) const
+        // `padded`, when given, lets a package that ends early be read anyway: each
+        // block past the end of the file is read as zeros and counted there.
+        bool Read(uint32_t start, uint32_t blocks, bool consecutive, std::vector<uint8_t>& out,
+                  uint32_t* padded = nullptr) const
         {
             out.clear();
             out.reserve(size_t(blocks) * kBlock);
@@ -147,6 +150,15 @@ namespace
             for (uint32_t i = 0; i < blocks; i++)
             {
                 const uint64_t at = Offset(block);
+                if (!Have(at, kBlock) && padded)
+                {
+                    const size_t have = at < d.size() ? size_t(d.size() - at) : 0;
+                    out.insert(out.end(), d.begin() + (have ? at : 0), d.begin() + (have ? at + have : 0));
+                    out.insert(out.end(), size_t(kBlock - have), uint8_t(0));
+                    ++*padded;
+                    if (i + 1 < blocks) block = consecutive ? block + 1 : Next(block);
+                    continue;
+                }
                 if (!Have(at, kBlock)) return false;
                 out.insert(out.end(), d.begin() + at, d.begin() + at + kBlock);
                 if (i + 1 < blocks) block = consecutive ? block + 1 : Next(block);
@@ -497,6 +509,9 @@ namespace
             report += "  saves/" + name + "/" + path + " (" + std::to_string(data.size()) + " bytes)\n";
         }
         WriteSaveRecord(target, name, package.contentType, package.displayName);
+        if (package.paddedBlocks)
+            report += "  WARNING: the package ends " + std::to_string(package.paddedBlocks * 4) +
+                      " KB early (cut short); the missing part was filled with zeros\n";
         char line[160];
         std::snprintf(line, sizeof line, "  %s package, type %u, title %08X, \"%s\" -> saves/%s\n",
                       package.magic.c_str(), package.contentType, package.titleId,
@@ -601,10 +616,26 @@ bool install::ReadContentPackage(const std::vector<uint8_t>& bytes, ContentPacka
     std::vector<PackageFile> files;
     if (!ListPackage(Bytes{ bytes.data(), bytes.size() }, s, out, files, error)) return false;
     out.files.clear();
+    out.paddedBlocks = 0;
+    // A save (not a package of archives) that ends a few blocks early -- seen in
+    // option files passed around online, the package cut at its last full block
+    // -- is read with the missing tail as zeros, and says so (paddedBlocks).
+    bool archives = !files.empty();
+    for (const PackageFile& f : files)
+    {
+        std::string lower = f.path;
+        for (char& c : lower) c = char(std::tolower(uint8_t(c)));
+        const std::string leaf = fs::path(lower).filename().string();
+        if (!(leaf == "dpfilelist.bin" || (leaf.size() > 4 && leaf.compare(leaf.size() - 4, 4, ".cpk") == 0))) archives = false;
+    }
+    constexpr uint32_t kMaxPadded = 8;
     for (const PackageFile& f : files)
     {
         std::vector<uint8_t> data;
-        if (f.size && (!s.Read(f.start, f.blocks, f.consecutive, data) || data.size() < f.size))
+        uint32_t padded = 0;
+        const bool read = f.size && s.Read(f.start, f.blocks, f.consecutive, data, archives ? nullptr : &padded);
+        if (read && padded) out.paddedBlocks += padded;
+        if (f.size && (!read || data.size() < f.size || out.paddedBlocks > kMaxPadded))
         {
             // Say how big the package should be: a save that was cut short on the way
             // (a download or a copy that stopped early) is the usual cause.

@@ -72,6 +72,7 @@ namespace install
         uint32_t titleId = 0;
         std::u16string displayName;
         std::map<std::string, std::vector<uint8_t>> files;
+        uint32_t paddedBlocks = 0;          // blocks past the end of a cut-short save, read as zeros
     };
     bool ReadContentPackage(const std::vector<uint8_t>& bytes, ContentPackage& out, std::string& error);
 }

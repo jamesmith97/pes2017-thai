@@ -2177,6 +2177,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
                 if (savedN.length) {
                     NSString* msg = [NSString stringWithFormat:@"%@\nเซฟเดิม (ถ้ามี) เก็บไว้เป็น .bak\nเปิดเกมได้เลย", savedN];
                     if (otherN.length) msg = [msg stringByAppendingFormat:@"\n\nไฟล์อื่นลง Mods:\n%@", otherN];
+                    if ([reportN containsString:@"cut short"])
+                        msg = [msg stringByAppendingString:@"\n\n⚠️ ไฟล์เซฟไม่ครบ (ขาดท้ายไฟล์) แอพเติมส่วนที่ขาดให้แล้ว ถ้าเกมบอกว่าเซฟเสีย ให้หาไฟล์ที่ครบมาใส่ใหม่"];
                     [self patchAlert:@"ติดตั้งไฟล์เซฟแล้ว ✓" message:msg];
                 } else if (imported > 0) {
                     [self patchAlert:@"ไม่พบไฟล์เซฟ"
