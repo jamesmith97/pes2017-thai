@@ -346,8 +346,10 @@ bool ios::remote::DownloadToFile(NSURL* url, NSDictionary<NSString*, NSString*>*
 
     // Eight connections: a free file host throttles hard per connection, so
     // parallel ranges are what saturates the link (same reason as the installer).
-    // Four, not eight: Pixeldrain answered 403 once a fifth range was open.
-    constexpr int kWorkers = 4;
+    // Four on other hosts: Pixeldrain answered 403 once a fifth range was open.
+    // GitHub release assets (the patch store's own files) take all eight.
+    NSString* host = url.host.lowercaseString ?: @"";
+    const int kWorkers = ([host isEqualToString:@"github.com"] || [host hasSuffix:@".githubusercontent.com"]) ? 8 : 4;
     dispatch_group_t group = dispatch_group_create();
     dispatch_queue_t q = dispatch_get_global_queue(QOS_CLASS_UTILITY, 0);
     for (int w = 0; w < kWorkers; w++)

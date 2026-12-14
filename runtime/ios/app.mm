@@ -2282,6 +2282,10 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     __block CFAbsoluteTime lastT = CFAbsoluteTimeGetCurrent();
     __block uint64_t lastB = 0;
     NSDictionary* pc = p;
+    // As many ranges as DownloadToFile opens for this host (remote_image.mm).
+    NSString* streamHost = url.host.lowercaseString ?: @"";
+    const int streams = ([streamHost isEqualToString:@"github.com"] ||
+                         [streamHost hasSuffix:@".githubusercontent.com"]) ? 8 : 4;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
         std::string why;
         bool ok = ios::remote::DownloadToFile(url, @{}, tmpPath, cancel.get(),
@@ -2296,10 +2300,10 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
                     NSString* tot = [NSByteCountFormatter stringFromByteCount:int64_t(total) countStyle:NSByteCountFormatterCountStyleFile];
                     double pct = total ? 100.0 * double(received) / double(total) : 0;
                     if (speed > 0)
-                        prog.message = [NSString stringWithFormat:@"%.0f%% · %@ / %@ · %.1f MB/s (4 สาย)",
-                            pct, got, tot, speed / 1048576.0];
+                        prog.message = [NSString stringWithFormat:@"%.0f%% · %@ / %@ · %.1f MB/s (%d สาย)",
+                            pct, got, tot, speed / 1048576.0, streams];
                     else
-                        prog.message = [NSString stringWithFormat:@"%.0f%% · %@ / %@ (4 สาย)", pct, got, tot];
+                        prog.message = [NSString stringWithFormat:@"%.0f%% · %@ / %@ (%d สาย)", pct, got, tot, streams];
                 });
             }, why);
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -2366,6 +2370,10 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     __block CFAbsoluteTime lastT = CFAbsoluteTimeGetCurrent();
     __block uint64_t lastB = 0;
     NSDictionary* pc = p;
+    // As many ranges as DownloadToFile opens for this host (remote_image.mm).
+    NSString* streamHost = url.host.lowercaseString ?: @"";
+    const int streams = ([streamHost isEqualToString:@"github.com"] ||
+                         [streamHost hasSuffix:@".githubusercontent.com"]) ? 8 : 4;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
         std::string why;
         bool ok = ios::remote::DownloadToFile(url, @{}, tmpPath, cancel.get(),
@@ -2380,8 +2388,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
                     NSString* tot = [NSByteCountFormatter stringFromByteCount:int64_t(total) countStyle:NSByteCountFormatterCountStyleFile];
                     double pct = total ? 100.0 * double(received) / double(total) : 0;
                     prog.message = speed > 0
-                        ? [NSString stringWithFormat:@"%.0f%% · %@ / %@ · %.1f MB/s", pct, got, tot, speed / 1048576.0]
-                        : [NSString stringWithFormat:@"%.0f%% · %@ / %@", pct, got, tot];
+                        ? [NSString stringWithFormat:@"%.0f%% · %@ / %@ · %.1f MB/s (%d สาย)", pct, got, tot, speed / 1048576.0, streams]
+                        : [NSString stringWithFormat:@"%.0f%% · %@ / %@ (%d สาย)", pct, got, tot, streams];
                 });
             }, why);
         dispatch_async(dispatch_get_main_queue(), ^{
