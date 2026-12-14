@@ -2171,6 +2171,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         }
         NSString* savedN = [NSString stringWithUTF8String:saved.c_str()] ?: @"";
         NSString* otherN = [NSString stringWithUTF8String:other.c_str()] ?: @"";
+        NSString* reportN = [NSString stringWithUTF8String:report.substr(0, 600).c_str()] ?: @"";
         dispatch_async(dispatch_get_main_queue(), ^{
             [inst dismissViewControllerAnimated:YES completion:^{
                 if (savedN.length) {
@@ -2181,7 +2182,10 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
                     [self patchAlert:@"ไม่พบไฟล์เซฟ"
                         message:[NSString stringWithFormat:@"ไฟล์ที่เลือกถูกลงใน Mods แทน:\n%@\nไฟล์เซฟต้องชื่อ EDIT00000000 หรือเป็นแพ็กเกจเซฟ Xbox 360", otherN]];
                 } else {
-                    [self patchAlert:@"ติดตั้งไม่สำเร็จ" message:@"ดูรายละเอียดใน PES2017/SaveInbox/imported.txt"];
+                    NSString* why = reportN.length ? reportN : @"ดูรายละเอียดใน PES2017/SaveInbox/imported.txt";
+                    if ([reportN containsString:@"cut short"])
+                        why = [@"ไฟล์ไม่ครบ (น่าจะโหลดหรือคัดลอกมาไม่สุด) ลองโหลดไฟล์ใหม่อีกครั้ง\n\n" stringByAppendingString:reportN];
+                    [self patchAlert:@"ติดตั้งไม่สำเร็จ" message:why];
                 }
             }];
         });

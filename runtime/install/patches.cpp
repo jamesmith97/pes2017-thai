@@ -606,7 +606,13 @@ bool install::ReadContentPackage(const std::vector<uint8_t>& bytes, ContentPacka
         std::vector<uint8_t> data;
         if (f.size && (!s.Read(f.start, f.blocks, f.consecutive, data) || data.size() < f.size))
         {
-            error = f.path + " in it is cut short";
+            // Say how big the package should be: a save that was cut short on the way
+            // (a download or a copy that stopped early) is the usual cause.
+            uint64_t need = 0;
+            for (const PackageFile& g : files)
+                if (g.blocks) need = std::max<uint64_t>(need, s.Offset(g.start + g.blocks - 1) + kBlock);
+            error = f.path + " in it is cut short (the file is " + std::to_string(bytes.size()) +
+                    " bytes, it needs " + std::to_string(need) + ")";
             return false;
         }
         data.resize(f.size);
