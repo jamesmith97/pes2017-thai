@@ -1166,6 +1166,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 @interface PESQuickBall : UIView
 @property(nonatomic, copy) void (^onHudToggle)(BOOL on);
 @property(nonatomic, copy) void (^onControlOpacity)(CGFloat a);
+@property(nonatomic, copy) void (^onHudOpacity)(CGFloat a);
 @end
 
 @implementation PESQuickBall {
@@ -1260,7 +1261,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     if (!parent) return;
     NSUserDefaults* d = NSUserDefaults.standardUserDefaults;
 
-    const CGFloat W = 250, H = 182, pad = 14;
+    const CGFloat W = 250, H = 230, pad = 14;
     UIView* p = [[UIView alloc] initWithFrame:CGRectMake(0, 0, W, H)];
     p.backgroundColor = [UIColor colorWithWhite:0.05 alpha:0.96];
     p.layer.cornerRadius = 16;
@@ -1302,6 +1303,16 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     s2.frame = CGRectMake(pad, 146, W - pad * 2, 24);
     [p addSubview:s2];
 
+    // HUD opacity (the same "hud_alpha" as Settings -> ความทึบ HUD)
+    UILabel* c3 = [self caption:@"ความทึบ HUD"];
+    c3.frame = CGRectMake(pad, 174, W - pad * 2, 18);
+    [p addSubview:c3];
+    double hudA = [d objectForKey:@"hud_alpha"] ? [d doubleForKey:@"hud_alpha"] : 0.7;
+    if (!std::isfinite(hudA)) hudA = 0.7;
+    UISlider* s3 = [self sliderValue:std::clamp<CGFloat>(hudA, 0.2, 1.0) action:@selector(hudOpacityChanged:)];
+    s3.frame = CGRectMake(pad, 194, W - pad * 2, 24);
+    [p addSubview:s3];
+
     // Place the panel beside the ball, clamped to the parent.
     CGFloat px = self.frame.origin.x + self.frame.size.width + 8;
     if (px + W > parent.bounds.size.width) px = self.frame.origin.x - W - 8;
@@ -1322,6 +1333,11 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 }
 - (void)ballOpacityChanged:(UISlider*)s {
     [self applyBallOpacity:s.value];
+}
+- (void)hudOpacityChanged:(UISlider*)s {
+    // Stored as text, like the Settings page's choices ("0.7").
+    [NSUserDefaults.standardUserDefaults setObject:[NSString stringWithFormat:@"%.2f", s.value] forKey:@"hud_alpha"];
+    if (self.onHudOpacity) self.onHudOpacity(s.value);
 }
 @end
 
@@ -1680,6 +1696,9 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _ball.hidden = YES;
     _ball.onControlOpacity = ^(CGFloat a) {
         PESViewController* s = weakSelf; if (s) [s->_touch setControlOpacity:a];
+    };
+    _ball.onHudOpacity = ^(CGFloat) {
+        PESViewController* s = weakSelf; if (s) [s->_thermalHUD applySettings];
     };
     _ball.onHudToggle = ^(BOOL on) {
         PESViewController* s = weakSelf; if (s) s->_thermalHUD.hidden = !(on && g_started.load());
