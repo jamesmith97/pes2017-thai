@@ -22,6 +22,12 @@
 #include <iterator>
 #include <set>
 #include <vector>
+#if !defined(_WIN32)
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 #ifdef PES17_IOS
 #include <zlib.h>   // the iOS SDK ships zlib; used to unzip dropped .zip patches
@@ -70,9 +76,21 @@ namespace
     constexpr uint64_t kBlock = 0x1000;
     constexpr uint64_t kPerTable = 0xAA;    // blocks one hash table covers
 
+    // The bytes of a package: a vector's, or a mapped file's (a 1.9 GB faces
+    // pack is mapped, not read, so it never has to fit in memory).
+    struct Bytes
+    {
+        const uint8_t* p = nullptr;
+        size_t n = 0;
+        uint8_t operator[](size_t i) const { return p[i]; }
+        size_t size() const { return n; }
+        const uint8_t* data() const { return p; }
+        const uint8_t* begin() const { return p; }
+    };
+
     struct Stfs
     {
-        const std::vector<uint8_t>& d;
+        Bytes d;
         uint64_t headerBase = 0;            // the header, rounded up to a block
         uint32_t shift = 0;                 // 0: tables once (read-only); 1: twice (CON)
 
@@ -411,92 +429,197 @@ namespace
     }
 }
 
-bool install::ReadContentPackage(const std::vector<uint8_t>& bytes, ContentPackage& out, std::string& error)
+namespace
 {
-    if (bytes.size() < 0xA000)
-    {
-        error = "too small to be a content package";
-        return false;
-    }
-    out.magic.assign(reinterpret_cast<const char*>(bytes.data()), 4);
-    if (out.magic != "CON " && out.magic != "LIVE" && out.magic != "PIRS")
-    {
-        error = "not an Xbox 360 content package";
-        return false;
-    }
-    Stfs s{ bytes };
-    const uint32_t headerSize = s.Be32(0x340);
-    s.headerBase = (uint64_t(headerSize) + 0xFFF) & ~uint64_t(0xFFF);
-    const bool readOnly = (bytes[0x37B] & 1) != 0 || (s.headerBase & 0xF000) == 0xB000;
-    s.shift = readOnly ? 0 : 1;
-    out.contentType = s.Be32(0x344);
-    out.titleId = s.Be32(0x360);
-    out.displayName.clear();
-    for (size_t at = 0x411; at + 1 < 0x411 + 0x80; at += 2)
-    {
-        const char16_t c = char16_t(bytes[at] << 8 | bytes[at + 1]);
-        if (!c) break;
-        out.displayName += c;
-    }
+    struct PackageFile { std::string path; bool consecutive; uint32_t blocks, start, size; };
 
-    const uint32_t tableBlocks = uint32_t(bytes[0x37C]) | uint32_t(bytes[0x37D]) << 8;
-    std::vector<uint8_t> table;
-    if (!tableBlocks || !s.Read(s.Le24(0x37E), tableBlocks, false, table))
+    // The header and file table of a package: its kind, title, name, and where
+    // each file's blocks are. `s` is set up to read them.
+    bool ListPackage(Bytes bytes, Stfs& s, install::ContentPackage& out, std::vector<PackageFile>& files,
+                     std::string& error)
     {
-        error = "its file table is cut short";
-        return false;
-    }
-
-    // Entries: 0x40 bytes each, a name, flags (0x80 a folder, 0x40 its blocks in
-    // a row, the low six bits the name's length), and the folder it is in.
-    struct Entry { std::string name; bool folder; bool consecutive; uint32_t blocks, start, size; uint16_t parent; };
-    std::vector<Entry> entries;
-    for (size_t at = 0; at + 0x40 <= table.size() && table[at]; at += 0x40)
-    {
-        const uint8_t flags = table[at + 0x28];
-        Entry e;
-        e.name.assign(reinterpret_cast<const char*>(&table[at]), std::min<size_t>(flags & 0x3F, 0x28));
-        e.folder = (flags & 0x80) != 0;
-        e.consecutive = (flags & 0x40) != 0;
-        e.blocks = uint32_t(table[at + 0x29]) | uint32_t(table[at + 0x2A]) << 8 | uint32_t(table[at + 0x2B]) << 16;
-        e.start = uint32_t(table[at + 0x2F]) | uint32_t(table[at + 0x30]) << 8 | uint32_t(table[at + 0x31]) << 16;
-        e.parent = uint16_t(table[at + 0x32] << 8 | table[at + 0x33]);
-        e.size = uint32_t(table[at + 0x34]) << 24 | uint32_t(table[at + 0x35]) << 16 |
-                 uint32_t(table[at + 0x36]) << 8 | table[at + 0x37];
-        entries.push_back(e);
-    }
-    auto pathOf = [&](size_t index) {
-        std::string path = entries[index].name;
-        std::set<size_t> seen{ index };
-        for (uint16_t p = entries[index].parent; p != 0xFFFF && p < entries.size() && !seen.count(p); p = entries[p].parent)
+        if (bytes.size() < 0xA000)
         {
-            seen.insert(p);
-            path = entries[p].name + "/" + path;
-        }
-        return path;
-    };
-    out.files.clear();
-    for (size_t i = 0; i < entries.size(); i++)
-    {
-        const Entry& e = entries[i];
-        if (e.folder) continue;
-        const std::string path = pathOf(i);
-        if (path.find("..") != std::string::npos) { error = "a file in it has an unsafe name"; return false; }
-        std::vector<uint8_t> data;
-        if (e.size && (!s.Read(e.start, e.blocks, e.consecutive, data) || data.size() < e.size))
-        {
-            error = path + " in it is cut short";
+            error = "too small to be a content package";
             return false;
         }
-        data.resize(e.size);
-        out.files[path] = std::move(data);
+        out.magic.assign(reinterpret_cast<const char*>(bytes.data()), 4);
+        if (out.magic != "CON " && out.magic != "LIVE" && out.magic != "PIRS")
+        {
+            error = "not an Xbox 360 content package";
+            return false;
+        }
+        s.d = bytes;
+        const uint32_t headerSize = s.Be32(0x340);
+        s.headerBase = (uint64_t(headerSize) + 0xFFF) & ~uint64_t(0xFFF);
+        const bool readOnly = (bytes[0x37B] & 1) != 0 || (s.headerBase & 0xF000) == 0xB000;
+        s.shift = readOnly ? 0 : 1;
+        out.contentType = s.Be32(0x344);
+        out.titleId = s.Be32(0x360);
+        out.displayName.clear();
+        for (size_t at = 0x411; at + 1 < 0x411 + 0x80; at += 2)
+        {
+            const char16_t c = char16_t(bytes[at] << 8 | bytes[at + 1]);
+            if (!c) break;
+            out.displayName += c;
+        }
+
+        const uint32_t tableBlocks = uint32_t(bytes[0x37C]) | uint32_t(bytes[0x37D]) << 8;
+        std::vector<uint8_t> table;
+        if (!tableBlocks || !s.Read(s.Le24(0x37E), tableBlocks, false, table))
+        {
+            error = "its file table is cut short";
+            return false;
+        }
+
+        // Entries: 0x40 bytes each, a name, flags (0x80 a folder, 0x40 its blocks in
+        // a row, the low six bits the name's length), and the folder it is in.
+        struct Entry { std::string name; bool folder; bool consecutive; uint32_t blocks, start, size; uint16_t parent; };
+        std::vector<Entry> entries;
+        for (size_t at = 0; at + 0x40 <= table.size() && table[at]; at += 0x40)
+        {
+            const uint8_t flags = table[at + 0x28];
+            Entry e;
+            e.name.assign(reinterpret_cast<const char*>(&table[at]), std::min<size_t>(flags & 0x3F, 0x28));
+            e.folder = (flags & 0x80) != 0;
+            e.consecutive = (flags & 0x40) != 0;
+            e.blocks = uint32_t(table[at + 0x29]) | uint32_t(table[at + 0x2A]) << 8 | uint32_t(table[at + 0x2B]) << 16;
+            e.start = uint32_t(table[at + 0x2F]) | uint32_t(table[at + 0x30]) << 8 | uint32_t(table[at + 0x31]) << 16;
+            e.parent = uint16_t(table[at + 0x32] << 8 | table[at + 0x33]);
+            e.size = uint32_t(table[at + 0x34]) << 24 | uint32_t(table[at + 0x35]) << 16 |
+                     uint32_t(table[at + 0x36]) << 8 | table[at + 0x37];
+            entries.push_back(e);
+        }
+        auto pathOf = [&](size_t index) {
+            std::string path = entries[index].name;
+            std::set<size_t> seen{ index };
+            for (uint16_t p = entries[index].parent; p != 0xFFFF && p < entries.size() && !seen.count(p); p = entries[p].parent)
+            {
+                seen.insert(p);
+                path = entries[p].name + "/" + path;
+            }
+            return path;
+        };
+        files.clear();
+        for (size_t i = 0; i < entries.size(); i++)
+        {
+            const Entry& e = entries[i];
+            if (e.folder) continue;
+            const std::string path = pathOf(i);
+            if (path.find("..") != std::string::npos) { error = "a file in it has an unsafe name"; return false; }
+            files.push_back({ path, e.consecutive, e.blocks, e.start, e.size });
+        }
+        if (files.empty())
+        {
+            error = "it holds no files";
+            return false;
+        }
+        return true;
     }
-    if (out.files.empty())
+}
+
+bool install::ReadContentPackage(const std::vector<uint8_t>& bytes, ContentPackage& out, std::string& error)
+{
+    Stfs s{};
+    std::vector<PackageFile> files;
+    if (!ListPackage(Bytes{ bytes.data(), bytes.size() }, s, out, files, error)) return false;
+    out.files.clear();
+    for (const PackageFile& f : files)
     {
-        error = "it holds no files";
-        return false;
+        std::vector<uint8_t> data;
+        if (f.size && (!s.Read(f.start, f.blocks, f.consecutive, data) || data.size() < f.size))
+        {
+            error = f.path + " in it is cut short";
+            return false;
+        }
+        data.resize(f.size);
+        out.files[f.path] = std::move(data);
     }
     return true;
+}
+
+namespace
+{
+    // A big package of archives (a 1.7-1.9 GB "Version Faces" pack) unpacked
+    // without holding it in memory: the file is mapped (clean file pages the
+    // system can drop) and each archive is written out block by block. Only
+    // for packages whose every file belongs in mods; false leaves it alone.
+    bool StreamArchivePackage(const fs::path& file, const fs::path& mods, std::string& report)
+    {
+#if defined(_WIN32)
+        (void)file; (void)mods; report += "  too big to unpack on this platform\n";
+        return false;
+#else
+        const int fd = ::open(file.c_str(), O_RDONLY);
+        if (fd < 0) { report += "  could not open it\n"; return false; }
+        struct stat st{};
+        if (::fstat(fd, &st) != 0 || st.st_size <= 0) { ::close(fd); report += "  could not size it\n"; return false; }
+        const size_t n = size_t(st.st_size);
+        void* map = ::mmap(nullptr, n, PROT_READ, MAP_PRIVATE, fd, 0);
+        ::close(fd);
+        if (map == MAP_FAILED) { report += "  could not map it\n"; return false; }
+        struct Unmap { void* p; size_t n; ~Unmap() { ::munmap(p, n); } } unmap{ map, n };
+
+        Stfs s{};
+        install::ContentPackage meta;
+        std::vector<PackageFile> files;
+        std::string error;
+        if (!ListPackage(Bytes{ static_cast<const uint8_t*>(map), n }, s, meta, files, error))
+        {
+            report += "  not a readable content package: " + error + "\n";
+            return false;
+        }
+        for (const PackageFile& f : files)
+            if (!BelongsInMods(f.path)) { report += "  holds " + f.path + ", not only archives; left as-is\n"; return false; }
+
+        // Room for the archives beside the package (it is removed afterwards).
+        uint64_t need = 0;
+        for (const PackageFile& f : files) need += f.size;
+        std::error_code ec;
+        const fs::space_info space = fs::space(mods, ec);
+        if (!ec && space.available < need + (256ull << 20))
+        {
+            report += "  needs " + std::to_string(need >> 20) + " MB free to unpack, " +
+                      std::to_string(space.available >> 20) + " MB free; left as-is\n";
+            LOGK("DpFileList/repair: %s needs %llu MB free to unpack; left as-is", file.filename().string().c_str(),
+                 (unsigned long long)(need >> 20));
+            return false;
+        }
+
+        std::vector<fs::path> written;
+        for (const PackageFile& f : files)
+        {
+            const fs::path out = mods / fs::path(f.path).filename();
+            fs::path part = out; part += ".unpacking";
+            std::ofstream o(part, std::ios::binary | std::ios::trunc);
+            uint32_t block = f.start;
+            uint64_t left = f.size;
+            bool ok = bool(o);
+            for (uint32_t i = 0; ok && i < f.blocks && left; i++)
+            {
+                const uint64_t at = s.Offset(block);
+                if (!s.Have(at, kBlock)) { ok = false; break; }
+                const uint64_t take = std::min<uint64_t>(left, kBlock);
+                o.write(reinterpret_cast<const char*>(s.d.data() + at), std::streamsize(take));
+                left -= take;
+                if (i + 1 < f.blocks) block = f.consecutive ? block + 1 : s.Next(block);
+            }
+            o.close();
+            if (!ok || left || !o)
+            {
+                fs::remove(part, ec);
+                for (const fs::path& w : written) fs::remove(w, ec);
+                report += "  " + f.path + " in it is cut short\n";
+                return false;
+            }
+            fs::rename(part, out, ec);
+            written.push_back(out);
+            report += "  mods/" + fs::path(f.path).filename().string() + " (" + std::to_string(f.size) + " bytes)\n";
+        }
+        report += "  " + meta.magic + " package of archives -> mods/ (streamed)\n";
+        return true;
+#endif
+    }
 }
 
 int install::ImportPatches(const PatchFolders& folders, std::string& report)
@@ -628,7 +751,7 @@ int install::RepairModPackages(const fs::path& mods, const fs::path& saves, std:
         std::error_code ec;
         if (!fs::exists(mods, ec)) return 0;
         // Collect first: unpacking mutates the tree, so we don't iterate it live.
-        std::vector<fs::path> packages;
+        std::vector<fs::path> packages, big;
         for (auto it = fs::recursive_directory_iterator(mods, ec);
              !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
         {
@@ -638,16 +761,26 @@ int install::RepairModPackages(const fs::path& mods, const fs::path& saves, std:
             const uintmax_t bytes = fs::file_size(it->path(), ec);
             if (ec) { ec.clear(); continue; }
             if (!LooksLikePackage(it->path())) continue;   // only reads the first 4 bytes
-            if (bytes > kMaxRepairBytes)
-            {
-                LOGK("DpFileList/repair: %s is a %llu-byte content package; beyond the repair limit, left as-is",
-                     leaf.c_str(), (unsigned long long)bytes);
-                continue;
-            }
-            packages.push_back(it->path());
+            if (bytes > kMaxRepairBytes) big.push_back(it->path());
+            else packages.push_back(it->path());
         }
-        const int total = int(packages.size());
+        const int total = int(packages.size() + big.size());
         int index = 0;
+        // Past what fits in memory: mapped and written out block by block.
+        for (const fs::path& pkg : big)
+        {
+            if (progress) progress(index, total, pkg.filename().string());
+            index++;
+            std::string one;
+            if (StreamArchivePackage(pkg, pkg.parent_path(), one))
+            {
+                if (fs::exists(pkg, ec) && LooksLikePackage(pkg)) fs::remove(pkg, ec);
+                report += "repaired " + fs::relative(pkg, mods, ec).generic_string() + ":\n" + one;
+                repaired++;
+            }
+            else
+                LOGK("DpFileList/repair: %s left as-is:\n%s", pkg.filename().string().c_str(), one.c_str());
+        }
         for (const fs::path& pkg : packages)
         {
             if (progress) progress(index, total, pkg.filename().string());
