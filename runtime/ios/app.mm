@@ -2344,7 +2344,11 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     [download.heightAnchor constraintGreaterThanOrEqualToConstant:92].active = YES;
     NSDictionary* savePatch = @{
         @"id": @"save-option-file", @"name": @"เซฟ / Option File (EDIT00000000)",
-        @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/Save-PatchDLC/EDIT00000000"
+        // Keep the original save filename: ImportPatches derives the save slot
+        // from EDIT00000000 and installs the raw file as saves/EDIT00000000/data.bin.
+        @"files": @[
+            @{ @"name": @"EDIT00000000", @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/Save-PatchDLC/EDIT00000000" }
+        ]
     };
     [download addAction:[UIAction actionWithHandler:^(__kindof UIAction* action) {
         [page dismissViewControllerAnimated:YES completion:^{ [self startPatchDownload:savePatch]; }];
