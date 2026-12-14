@@ -3390,7 +3390,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     }
 
     UIViewController* page = [UIViewController new];
-    page.modalPresentationStyle = UIModalPresentationFullScreen;
+    page.modalPresentationStyle = UIModalPresentationOverFullScreen;
+    page.modalTransitionStyle = UIModalTransitionStyleCrossDissolve;
     page.view.backgroundColor = UIColor.systemGroupedBackgroundColor;
     const CGFloat shortSide = MIN(self.view.bounds.size.width, self.view.bounds.size.height);
     const CGFloat uiScale = MIN(1.12, MAX(0.86, shortSide / 390.0)); _settingsController = page;
@@ -3491,7 +3492,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 - (void)showLauncherSettingChoice:(NSDictionary*)item category:(NSString*)category
 {
     UIViewController* page = [UIViewController new];
-    page.modalPresentationStyle = UIModalPresentationFullScreen;
+    page.modalPresentationStyle = UIModalPresentationOverFullScreen;
+    page.modalTransitionStyle = UIModalTransitionStyleCrossDissolve;
     page.view.backgroundColor = UIColor.systemGroupedBackgroundColor;
     const CGFloat shortSide = MIN(self.view.bounds.size.width, self.view.bounds.size.height);
     const CGFloat uiScale = MIN(1.12, MAX(0.86, shortSide / 390.0));
