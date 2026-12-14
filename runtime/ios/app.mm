@@ -2240,6 +2240,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 
 - (void)startPatchDownload:(NSDictionary*)p
 {
+    if ([p[@"files"] isKindOfClass:NSArray.class]) { [self startPatchFiles:p index:0]; return; }
     NSURL* url = [NSURL URLWithString:p[@"url"]];
     if (!url) { [self patchAlert:@"ลิงก์ไม่ถูกต้อง" message:p[@"name"]]; return; }
     if (!_downloadManager) _downloadManager = [PESDownloadManager sharedManager];
@@ -2298,6 +2299,98 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
                     [self startPatchDownloadSingle:pc];
                 }];
             }
+        });
+    });
+}
+
+// A patch made of several files (a big one: each .cpk is its own download, as
+// hosts cap a file at 2 GB and the in-app unzip has no zip64). Catalog entry:
+// @"files": @[ @{ @"name": @"Version Kits.cpk", @"url": @"https://..." }, ... ].
+// Each lands in PatchInbox under its own name -- DpFileList.bin asks for the
+// archives by name -- one after another. A file already there is a finished
+// earlier download (the name is only given once a download completes), so an
+// interrupted patch resumes with the next file. The import runs once at the end.
+- (void)startPatchFiles:(NSDictionary*)p index:(NSUInteger)index
+{
+    NSArray<NSDictionary*>* files = p[@"files"];
+    std::filesystem::path pinbox = std::filesystem::path(g_modsFolder).parent_path() / "PatchInbox";
+    std::error_code ec; std::filesystem::create_directories(pinbox, ec);
+    NSString* inboxPath = [NSString stringWithUTF8String:pinbox.c_str()];
+    NSFileManager* fm = NSFileManager.defaultManager;
+    while (index < files.count &&
+           [fm fileExistsAtPath:[inboxPath stringByAppendingPathComponent:files[index][@"name"]]])
+        index++;
+    if (index >= files.count) {
+        NSString* first = [inboxPath stringByAppendingPathComponent:files.firstObject[@"name"]];
+        [self installDownloadedPatch:p fileURL:[NSURL fileURLWithPath:first]];
+        return;
+    }
+    NSDictionary* f = files[index];
+    NSURL* url = [NSURL URLWithString:f[@"url"]];
+    NSString* name = f[@"name"];
+    if (!url || name.length == 0 || [name containsString:@"/"]) {
+        [self patchAlert:@"ลิงก์ไม่ถูกต้อง" message:name ?: p[@"name"]];
+        return;
+    }
+    if (!_downloadManager) _downloadManager = [PESDownloadManager sharedManager];
+    NSString* finalPath = [inboxPath stringByAppendingPathComponent:name];
+    NSString* tmpPath = [finalPath stringByAppendingString:@".part"];
+    [fm removeItemAtPath:tmpPath error:nil];
+
+    auto cancel = std::make_shared<std::atomic<bool>>(false);
+    UIAlertController* prog = [UIAlertController
+        alertControllerWithTitle:[NSString stringWithFormat:@"กำลังดาวน์โหลด %@\nไฟล์ %lu/%lu · %@",
+            p[@"name"], (unsigned long)(index + 1), (unsigned long)files.count, name]
+        message:@"เริ่มดาวน์โหลด…" preferredStyle:UIAlertControllerStyleAlert];
+    [prog addAction:[UIAlertAction actionWithTitle:@"ยกเลิก" style:UIAlertActionStyleCancel
+        handler:^(UIAlertAction* _){ cancel->store(true); [self->_downloadManager cancel]; }]];
+    [self presentViewController:prog animated:YES completion:nil];
+
+    __block CFAbsoluteTime lastT = CFAbsoluteTimeGetCurrent();
+    __block uint64_t lastB = 0;
+    NSDictionary* pc = p;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        std::string why;
+        bool ok = ios::remote::DownloadToFile(url, @{}, tmpPath, cancel.get(),
+            ^(uint64_t received, uint64_t total) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    if (!prog.presentingViewController) return;
+                    CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+                    double dt = now - lastT;
+                    double speed = dt > 0.3 ? double(received - lastB) / dt : 0;
+                    if (dt > 0.3) { lastT = now; lastB = received; }
+                    NSString* got = [NSByteCountFormatter stringFromByteCount:int64_t(received) countStyle:NSByteCountFormatterCountStyleFile];
+                    NSString* tot = [NSByteCountFormatter stringFromByteCount:int64_t(total) countStyle:NSByteCountFormatterCountStyleFile];
+                    double pct = total ? 100.0 * double(received) / double(total) : 0;
+                    prog.message = speed > 0
+                        ? [NSString stringWithFormat:@"%.0f%% · %@ / %@ · %.1f MB/s", pct, got, tot, speed / 1048576.0]
+                        : [NSString stringWithFormat:@"%.0f%% · %@ / %@", pct, got, tot];
+                });
+            }, why);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (cancel->load()) {
+                [NSFileManager.defaultManager removeItemAtPath:tmpPath error:nil];
+                [prog dismissViewControllerAnimated:YES completion:nil];
+                return;
+            }
+            NSError* mvErr = nil;
+            if (ok) {
+                [NSFileManager.defaultManager removeItemAtPath:finalPath error:nil];
+                ok = [NSFileManager.defaultManager moveItemAtPath:tmpPath toPath:finalPath error:&mvErr];
+            }
+            if (!ok) {
+                LOGW("patch-store: %s failed: %s", name.UTF8String, why.c_str());
+                [NSFileManager.defaultManager removeItemAtPath:tmpPath error:nil];
+                [prog dismissViewControllerAnimated:YES completion:^{
+                    [self patchAlert:@"ดาวน์โหลดไม่สำเร็จ"
+                        message:[NSString stringWithFormat:@"%@\n%s\n\nกดโหลดแพทช์นี้อีกครั้ง จะต่อจากไฟล์ที่ค้าง ไฟล์ที่เสร็จแล้วไม่ต้องโหลดใหม่",
+                                 name, why.c_str()]];
+                }];
+                return;
+            }
+            [prog dismissViewControllerAnimated:YES completion:^{
+                [self startPatchFiles:pc index:index + 1];
+            }];
         });
     });
 }
