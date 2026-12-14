@@ -1520,7 +1520,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 
     _saveButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [_saveButton setTitle:@"💾  เซฟ" forState:UIControlStateNormal];
-    [_saveButton addTarget:self action:@selector(chooseSaves) forControlEvents:UIControlEventTouchUpInside];
+    [_saveButton addTarget:self action:@selector(showSaveStore) forControlEvents:UIControlEventTouchUpInside];
     [self styleLauncherButton:_saveButton primary:NO];
     [_launcher addSubview:_saveButton];
 
@@ -2118,6 +2118,14 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
                @{ @"name": @"Version Faces 1.cpk", @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/patch-dlc-1718/Version.Faces.1.cpk" },
                @{ @"name": @"Version Faces 2.cpk", @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/patch-dlc-1718/Version.Faces.2.cpk" },
            ] },
+        // Small club crest / team-logo patch from the Patch-recomp release.
+        @{ @"id": @"team-logos", @"name": @"แพทช์โลโก้ทีม / ตราสโมสร",
+           @"desc": @"เพิ่มตราสโมสรและโลโก้ทีม · 3 ไฟล์ CPK",
+           @"files": @[
+               @{ @"name": @"dt10_x36.cpk", @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/Patch-recomp/dt10_x36.cpk" },
+               @{ @"name": @"dt15_x36.cpk", @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/Patch-recomp/dt15_x36.cpk" },
+               @{ @"name": @"dt34_x36.cpk", @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/Patch-recomp/dt34_x36.cpk" },
+           ] },
     ];
 }
 
@@ -2231,25 +2239,133 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 {
     if (!self.isViewLoaded || !self.view.window || self.presentedViewController) return;
     if (_downloadManager.isRunning || g_installing.load()) {
+        [self patchAlert:@"กำลังดาวน์โหลดอื่นอยู่" message:@"รอให้การดาวน์โหลด/ติดตั้งที่ค้างอยู่เสร็จก่อนนะครับ"];
+        return;
+    }
+    // Full-screen catalogue: long Thai patch names wrap instead of being cut off
+    // by the narrow UIAlertController action sheet.
+    UIViewController* page = [UIViewController new];
+    page.modalPresentationStyle = UIModalPresentationFullScreen;
+    page.modalTransitionStyle = UIModalTransitionStyleCrossDissolve;
+    page.view.backgroundColor = [UIColor colorWithRed:0.025 green:0.035 blue:0.065 alpha:1];
+    UIStackView* root = [UIStackView new];
+    root.axis = UILayoutConstraintAxisVertical; root.spacing = 12; root.translatesAutoresizingMaskIntoConstraints = NO;
+    [page.view addSubview:root];
+    [NSLayoutConstraint activateConstraints:@[
+        [root.leadingAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.leadingAnchor constant:18],
+        [root.trailingAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.trailingAnchor constant:-18],
+        [root.topAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.topAnchor constant:18],
+        [root.bottomAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.bottomAnchor constant:-14]
+    ]];
+    UILabel* title = [UILabel new]; title.text = @"คลังดาวน์โหลดแพทช์";
+    title.textColor = UIColor.whiteColor; title.font = [UIFont systemFontOfSize:25 weight:UIFontWeightBold];
+    [root addArrangedSubview:title];
+    UILabel* hint = [UILabel new]; hint.text = @"เลือกแพทช์ที่ต้องการ ระบบจะดาวน์โหลดและติดตั้งให้อัตโนมัติ";
+    hint.textColor = [UIColor colorWithWhite:0.78 alpha:1]; hint.font = [UIFont systemFontOfSize:14];
+    hint.numberOfLines = 0; [root addArrangedSubview:hint];
+    UIScrollView* scroll = [UIScrollView new]; scroll.alwaysBounceVertical = YES; scroll.translatesAutoresizingMaskIntoConstraints = NO;
+    [root addArrangedSubview:scroll];
+    UIStackView* rows = [UIStackView new]; rows.axis = UILayoutConstraintAxisVertical; rows.spacing = 10;
+    rows.translatesAutoresizingMaskIntoConstraints = NO; [scroll addSubview:rows];
+    [NSLayoutConstraint activateConstraints:@[
+        [rows.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor],
+        [rows.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor],
+        [rows.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor],
+        [rows.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor],
+        [rows.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor]
+    ]];
+    NSUserDefaults* ud = NSUserDefaults.standardUserDefaults;
+    for (NSDictionary* patch in [self patchCatalog]) {
+        NSString* key = [@"installed_patch_" stringByAppendingString:patch[@"id"]];
+        BOOL installed = [ud boolForKey:key];
+        NSString* prefix = installed ? @"✓  ติดตั้งแล้ว · โหลดซ้ำได้" : @"⬇  ดาวน์โหลดและติดตั้ง";
+        NSString* text = [NSString stringWithFormat:@"%@\n%@\n%@", prefix, patch[@"name"], patch[@"desc"] ?: @""];
+        UIButton* button = [UIButton buttonWithType:UIButtonTypeSystem];
+        button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+        button.titleLabel.numberOfLines = 0; button.titleLabel.lineBreakMode = NSLineBreakByWordWrapping;
+        button.titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
+        button.contentEdgeInsets = UIEdgeInsetsMake(14, 16, 14, 16);
+        button.backgroundColor = [UIColor colorWithRed:0.08 green:0.12 blue:0.20 alpha:1];
+        button.layer.cornerRadius = 13; button.layer.borderWidth = 1;
+        button.layer.borderColor = [UIColor colorWithRed:0.15 green:0.48 blue:0.78 alpha:0.85].CGColor;
+        [button setTitle:text forState:UIControlStateNormal]; [button setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+        [button addAction:[UIAction actionWithHandler:^(__kindof UIAction* action) {
+            [page dismissViewControllerAnimated:YES completion:^{ [self startPatchDownload:patch]; }];
+        }] forControlEvents:UIControlEventTouchUpInside];
+        [rows addArrangedSubview:button]; [button.heightAnchor constraintGreaterThanOrEqualToConstant:76].active = YES;
+    }
+    UIButton* close = [UIButton buttonWithType:UIButtonTypeSystem];
+    [close setTitle:@"ปิด" forState:UIControlStateNormal]; [close setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+    close.backgroundColor = [UIColor colorWithRed:0.45 green:0.06 blue:0.08 alpha:1]; close.layer.cornerRadius = 11;
+    [close.heightAnchor constraintEqualToConstant:48].active = YES;
+    [close addAction:[UIAction actionWithHandler:^(__kindof UIAction* action) {
+        [page dismissViewControllerAnimated:YES completion:nil];
+    }] forControlEvents:UIControlEventTouchUpInside];
+    [root addArrangedSubview:close];
+    [self presentViewController:page animated:YES completion:nil];
+}
+
+- (void)showSaveStore
+{
+    if (!self.isViewLoaded || !self.view.window || self.presentedViewController) return;
+    if (g_started.load()) {
+        [self patchAlert:@"เกมกำลังเล่นอยู่" message:@"ปิดเกมให้สนิทแล้วเปิดแอพใหม่ ก่อนติดตั้งไฟล์เซฟนะครับ"];
+        return;
+    }
+    if (_downloadManager.isRunning || g_installing.load()) {
         [self patchAlert:@"กำลังดาวน์โหลดอื่นอยู่" message:@"รอให้ดาวน์โหลด/ติดตั้งที่ค้างอยู่เสร็จก่อนนะครับ"];
         return;
     }
-    UIAlertController* sheet = [UIAlertController alertControllerWithTitle:@"ดาวน์โหลดแพทช์"
-        message:@"เลือกแพทช์ที่จะดาวน์โหลด ระบบจะติดตั้งให้เอง" preferredStyle:UIAlertControllerStyleActionSheet];
-    NSUserDefaults* ud = NSUserDefaults.standardUserDefaults;
-    for (NSDictionary* p in [self patchCatalog]) {
-        NSString* key = [@"installed_patch_" stringByAppendingString:p[@"id"]];
-        BOOL installed = [ud boolForKey:key];
-        NSString* title = installed
-            ? [NSString stringWithFormat:@"✓ %@ (ติดตั้งแล้ว · โหลดซ้ำได้)", p[@"name"]]
-            : [NSString stringWithFormat:@"⬇ %@", p[@"name"]];
-        [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault
-            handler:^(UIAlertAction* _){ [self startPatchDownload:p]; }]];
-    }
-    [sheet addAction:[UIAlertAction actionWithTitle:@"ปิด" style:UIAlertActionStyleCancel handler:nil]];
-    sheet.popoverPresentationController.sourceView = _patchStoreButton;
-    sheet.popoverPresentationController.sourceRect = _patchStoreButton.bounds;
-    [self presentViewController:sheet animated:YES completion:nil];
+    UIViewController* page = [UIViewController new];
+    page.modalPresentationStyle = UIModalPresentationFullScreen;
+    page.modalTransitionStyle = UIModalTransitionStyleCrossDissolve;
+    page.view.backgroundColor = [UIColor colorWithRed:0.025 green:0.035 blue:0.065 alpha:1];
+    UIStackView* root = [UIStackView new]; root.axis = UILayoutConstraintAxisVertical; root.spacing = 12;
+    root.translatesAutoresizingMaskIntoConstraints = NO; [page.view addSubview:root];
+    [NSLayoutConstraint activateConstraints:@[
+        [root.leadingAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.leadingAnchor constant:20],
+        [root.trailingAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.trailingAnchor constant:-20],
+        [root.centerYAnchor constraintEqualToAnchor:page.view.centerYAnchor]
+    ]];
+    UILabel* title = [UILabel new]; title.text = @"ดาวน์โหลด / ติดตั้งไฟล์เซฟ";
+    title.textColor = UIColor.whiteColor; title.font = [UIFont systemFontOfSize:24 weight:UIFontWeightBold];
+    [root addArrangedSubview:title];
+    UILabel* detail = [UILabel new]; detail.text = @"ไฟล์เซฟ Option File สำหรับ PES 2017 จะติดตั้งลงโฟลเดอร์ saves อัตโนมัติ";
+    detail.textColor = [UIColor colorWithWhite:0.78 alpha:1]; detail.font = [UIFont systemFontOfSize:14];
+    detail.numberOfLines = 0; [root addArrangedSubview:detail];
+    UIButton* download = [UIButton buttonWithType:UIButtonTypeSystem];
+    download.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+    download.contentEdgeInsets = UIEdgeInsetsMake(16, 16, 16, 16); download.titleLabel.numberOfLines = 0;
+    download.titleLabel.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
+    [download setTitle:@"⬇  ดาวน์โหลดเซฟ / Option File\nEDIT00000000 · 5.2 MB\nดาวน์โหลดแล้วติดตั้งให้อัตโนมัติ" forState:UIControlStateNormal];
+    [download setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+    download.backgroundColor = [UIColor colorWithRed:0.08 green:0.12 blue:0.20 alpha:1]; download.layer.cornerRadius = 13;
+    download.layer.borderWidth = 1; download.layer.borderColor = [UIColor colorWithRed:0.15 green:0.48 blue:0.78 alpha:0.85].CGColor;
+    [download.heightAnchor constraintGreaterThanOrEqualToConstant:92].active = YES;
+    NSDictionary* savePatch = @{
+        @"id": @"save-option-file", @"name": @"เซฟ / Option File (EDIT00000000)",
+        @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/Save-PatchDLC/EDIT00000000"
+    };
+    [download addAction:[UIAction actionWithHandler:^(__kindof UIAction* action) {
+        [page dismissViewControllerAnimated:YES completion:^{ [self startPatchDownload:savePatch]; }];
+    }] forControlEvents:UIControlEventTouchUpInside];
+    [root addArrangedSubview:download];
+    UIButton* local = [UIButton buttonWithType:UIButtonTypeSystem];
+    [local setTitle:@"เลือกไฟล์เซฟจากแอป Files" forState:UIControlStateNormal];
+    [local setTitleColor:UIColor.whiteColor forState:UIControlStateNormal]; local.backgroundColor = [UIColor colorWithWhite:0.22 alpha:1];
+    local.layer.cornerRadius = 11; [local.heightAnchor constraintEqualToConstant:48].active = YES;
+    [local addAction:[UIAction actionWithHandler:^(__kindof UIAction* action) {
+        [page dismissViewControllerAnimated:YES completion:^{ [self chooseSaves]; }];
+    }] forControlEvents:UIControlEventTouchUpInside];
+    [root addArrangedSubview:local];
+    UIButton* close = [UIButton buttonWithType:UIButtonTypeSystem];
+    [close setTitle:@"ปิด" forState:UIControlStateNormal]; [close setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+    [close.heightAnchor constraintEqualToConstant:44].active = YES;
+    [close addAction:[UIAction actionWithHandler:^(__kindof UIAction* action) {
+        [page dismissViewControllerAnimated:YES completion:nil];
+    }] forControlEvents:UIControlEventTouchUpInside];
+    [root addArrangedSubview:close];
+    [self presentViewController:page animated:YES completion:nil];
 }
 
 - (void)startPatchDownload:(NSDictionary*)p
@@ -3061,7 +3177,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 - (void)showLauncherSettings
 {
     UIViewController* page = [UIViewController new];
-    page.modalPresentationStyle = UIModalPresentationFullScreen;
+    page.modalPresentationStyle = UIModalPresentationOverFullScreen;
+    page.modalTransitionStyle = UIModalTransitionStyleCrossDissolve;
     page.view.backgroundColor = UIColor.systemGroupedBackgroundColor;
     const CGFloat scale = MIN(1.12, MAX(0.86, MIN(self.view.bounds.size.width, self.view.bounds.size.height) / 390.0));
     _settingsController = page;
