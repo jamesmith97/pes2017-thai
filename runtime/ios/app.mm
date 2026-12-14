@@ -3887,6 +3887,18 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     MakeFolder(g_downloadsFolder);
     MakeFolder(g_modsFolder);
     MakeFolder(g_logsFolder);
+    // The skip list shipped in the app (mod-pack entries that hang a match,
+    // cpk_watch.cpp) goes into Mods/skip.txt when there is none: one the player
+    // put there or edited is never replaced.
+    if (NSString* bundled = [NSBundle.mainBundle pathForResource:@"skip" ofType:@"txt"]) {
+        NSString* dest = [NSString stringWithUTF8String:(g_modsFolder + "/skip.txt").c_str()];
+        NSFileManager* sfm = NSFileManager.defaultManager;
+        if (![sfm fileExistsAtPath:dest]) {
+            NSError* skipError = nil;
+            if ([sfm copyItemAtPath:bundled toPath:dest error:&skipError]) LOGI("ios: installed Mods/skip.txt from the app");
+            else LOGW("ios: could not install Mods/skip.txt: %s", skipError.localizedDescription.UTF8String);
+        }
+    }
     // The game reads the mod overlay from PES17_MOD_DIR (files.cpp ModDir); without
     // this it fell back to Game/mods while every import wrote to PES2017/Mods, so no
     // patch ever applied. Point the overlay at the folder the imports fill.

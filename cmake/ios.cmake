@@ -81,6 +81,12 @@ else()
     message(FATAL_ERROR "iOS launcher poster is missing: ${PES17_IOS_LAUNCHER_POSTER}")
 endif()
 
+# The default list of mod-pack entries to skip (cpk_watch.cpp), copied into
+# Documents/Mods/skip.txt at launch when the player has none there.
+set(PES17_IOS_SKIP_LIST "${CMAKE_SOURCE_DIR}/runtime/ios/skip.txt")
+set_source_files_properties("${PES17_IOS_SKIP_LIST}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+target_sources(pes17 PRIVATE "${PES17_IOS_SKIP_LIST}")
+
 set_target_properties(pes17 PROPERTIES
     OUTPUT_NAME "PES2017"
     MACOSX_BUNDLE TRUE
