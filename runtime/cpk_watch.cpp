@@ -168,17 +168,37 @@ namespace
         return false;
     }
 
-    std::vector<std::string> SkipList(const std::string& archive)
+    std::vector<std::string> SkipList(const fs::path& path)
     {
+        const std::string archive = path.filename().string();
         std::vector<std::string> lines;
         for (const char* const* s = kBuiltInSkips; *s; s++) lines.push_back(*s);
-        fs::path dir;
-        if (const char* d = env::Text("PES17_MOD_DIR")) dir = d;
-        if (!dir.empty())
+        // skip.txt in the Mods folder, and in the archive's own folder when a
+        // pack sits in a subfolder of Mods (the player drops it next to the pack).
+        // Any skip*.txt counts: a download saved twice becomes "skip (1).txt".
+        std::vector<fs::path> dirs;
+        if (const char* d = env::Text("PES17_MOD_DIR")) dirs.push_back(fs::path(d));
+        if (dirs.empty() || path.parent_path().lexically_normal() != dirs[0].lexically_normal())
+            dirs.push_back(path.parent_path());
+        std::vector<fs::path> files;
+        for (auto& dir : dirs)
         {
-            std::ifstream in(dir / "skip.txt");
+            std::error_code ec;
+            for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec))
+            {
+                const std::string name = Lower(it->path().filename().string());
+                if (name.rfind("skip", 0) == 0 && name.size() >= 8 && name.compare(name.size() - 4, 4, ".txt") == 0
+                    && it->is_regular_file(ec))
+                    files.push_back(it->path());
+            }
+        }
+        for (auto& file : files)
+        {
+            std::ifstream in(file);
             std::string line;
-            while (std::getline(in, line)) lines.push_back(line);
+            int n = 0;
+            while (std::getline(in, line)) { lines.push_back(line); n++; }
+            LOGI("cpk: %s: read %d line(s) of %s", archive.c_str(), n, file.string().c_str());
         }
         std::vector<std::string> out;
         const std::string me = Lower(archive);
@@ -213,12 +233,13 @@ namespace
         return pattern == name;
     }
 
-    void ParseToc(const std::string& archive, Archive& a, uint8_t* toc, size_t avail)
+    void ParseToc(const fs::path& path, Archive& a, uint8_t* toc, size_t avail)
     {
+        const std::string archive = path.filename().string();
         if (avail < 16 || std::memcmp(toc, "TOC ", 4) != 0) return;
         Utf t;
         if (!t.Load(toc + 16, avail - 16)) { LOGW("cpk: %s: TOC not readable", archive.c_str()); return; }
-        const std::vector<std::string> skips = SkipList(archive);
+        const std::vector<std::string> skips = SkipList(path);
         const uint64_t base = std::min(a.tocOffset, a.contentOffset ? a.contentOffset : a.tocOffset);
         const int fileColumn = t.Column("FileName");
         std::map<uint32_t, int> shared;
@@ -281,7 +302,7 @@ namespace cpk_watch
         }
         if (a.hasHeader && a.tocOffset && from <= a.tocOffset && a.tocOffset + 16 < to)
         {
-            ParseToc(archive, a, data + (a.tocOffset - from), size_t(to - a.tocOffset));
+            ParseToc(path, a, data + (a.tocOffset - from), size_t(to - a.tocOffset));
             return;
         }
         if (!a.hasToc) return;
