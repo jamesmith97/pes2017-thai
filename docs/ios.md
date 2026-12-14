@@ -121,6 +121,13 @@ The Files app shows the app's Documents folder; nothing here needs a rebuild.
     file with player names, teams and kits) is unpacked into
     `saves/<its file name>/`. Keep the package's original file name: the game
     finds a save by it. A save already there is kept as `<name>.bak`.
+  - An **option file already taken out of its package** -- a file named
+    `EDIT00000000` (or `SYSTEM00000000`; any case, any extension), or a folder
+    of that name -- goes to `saves/EDIT00000000/data.bin`, the file the game
+    reads in its save packages. Older builds put such a file in `Mods/`; the
+    next launch moves it to `saves/`.
+  - The launcher's **💾 เซฟ** button does the same at once: pick the file (or a
+    `.zip` holding it) in Files and it is installed without restarting.
   - A **package of archives** (a CON/LIVE/PIRS whose files are all `.cpk`, or
     a `DpFileList.bin`: how Xbox 360 patches ship kits, stadiums and data
     packs) is unpacked into `game/mods/` instead, and the package is deleted.

@@ -295,6 +295,10 @@ namespace
     bool UnpackPackage(const fs::path& file, const fs::path& saves, const fs::path& mods,
                        std::string& report, bool& intoMods);
 
+    std::string SaveName(const fs::path& path);
+    bool InstallSaveFile(const fs::path& file, const fs::path& saves, const std::string& name,
+                         const std::string& inner, std::string& report);
+
     // A folder's files into game/mods, keeping their paths; existing ones are replaced.
     // A file that is itself an Xbox content package (CON/LIVE/PIRS) is unpacked, not
     // copied raw: Xbox 360 patches ship DpFileList.bin and some .cpk inside CON
@@ -311,6 +315,20 @@ namespace
         {
             const fs::path relative = fs::relative(file, from, ec);
             std::string error;
+            // An option file (EDIT00000000), already taken out of its package, or a
+            // folder named after the save holding it: a save, not a mod.
+            const std::string asSave = SaveName(file);
+            const std::string inSave = SaveName(file.parent_path());
+            if (!LooksLikePackage(file) && (!asSave.empty() || !inSave.empty()))
+            {
+                const bool named = !asSave.empty();
+                if (InstallSaveFile(file, saves, named ? asSave : inSave,
+                                    named ? "data.bin" : file.filename().string(), report))
+                {
+                    moved++;
+                    continue;
+                }
+            }
             if (LooksLikePackage(file))
             {
                 // Unpack into the same subfolder this file sits in, so the extracted
@@ -343,6 +361,86 @@ namespace
         return leaf == "dpfilelist.bin" || (leaf.size() > 4 && leaf.compare(leaf.size() - 4, 4, ".cpk") == 0);
     }
 
+    // The name the game saves under, when a file (or folder) carries one:
+    // EDIT00000000 (the edit / option file) or SYSTEM00000000, in any case, with
+    // or without an extension added on the way. Returned upper-case, the way the
+    // game asks for it (kernel/content.cpp); empty for anything else.
+    std::string SaveName(const fs::path& path)
+    {
+        std::string name = path.filename().string();
+        if (const size_t dot = name.find('.'); dot != std::string::npos && dot > 0) name.resize(dot);
+        for (char& c : name) c = char(std::toupper(uint8_t(c)));
+        for (const char* prefix : { "EDIT", "SYSTEM" })
+        {
+            const size_t n = std::strlen(prefix);
+            if (name.size() != n + 8 || name.compare(0, n, prefix) != 0) continue;
+            bool hex = true;
+            for (size_t i = n; i < name.size(); i++) hex = hex && std::isxdigit(uint8_t(name[i]));
+            if (hex) return name;
+        }
+        return {};
+    }
+
+    // The record the game lists saves by (kernel/content.cpp, ListContent):
+    // XCONTENT_DATA -- device, type, display name (UTF-16BE), file name.
+    void WriteSaveRecord(const fs::path& target, const std::string& name, uint32_t contentType,
+                         const std::u16string& displayName)
+    {
+        std::array<uint8_t, 0x134> record{};
+        auto be32 = [&](size_t at, uint32_t v) {
+            for (int i = 0; i < 4; i++) record[at + i] = uint8_t(v >> (24 - i * 8));
+        };
+        be32(0, 1);                                         // the save device (kernel.h, kSaveDeviceId)
+        be32(4, contentType ? contentType : 1);
+        for (size_t i = 0; i < displayName.size() && i < 127; i++)
+        {
+            record[8 + i * 2] = uint8_t(displayName[i] >> 8);
+            record[8 + i * 2 + 1] = uint8_t(displayName[i]);
+        }
+        std::memcpy(record.data() + 264, name.data(), std::min<size_t>(name.size(), 41));
+        std::ofstream(target / ".xcontent", std::ios::binary)
+            .write(reinterpret_cast<const char*>(record.data()), std::streamsize(record.size()));
+    }
+
+    // A save already there is kept as <name>.bak (one generation), once per import.
+    void BackUpSave(const fs::path& saves, const std::string& name, std::string& report)
+    {
+        std::error_code ec;
+        const fs::path target = saves / name;
+        if (!fs::exists(target, ec)) return;
+        fs::path backup = target;
+        backup += ".bak";
+        fs::remove_all(backup, ec);
+        fs::rename(target, backup, ec);
+        report += "  the save already there is kept as saves/" + name + ".bak\n";
+    }
+
+    // An option file taken out of its package (what PC save tools export, and what
+    // patch zips often ship): the bare data, no CON header. It becomes the package
+    // folder saves/<NAME>/ with the file inside as `inner` -- data.bin, the file the
+    // game reads and writes in its packages (it saves data.tmp, then renames it).
+    // A second file for a save (a folder named after it holding several) joins the
+    // first; the save is backed up only when the file would replace one.
+    bool InstallSaveFile(const fs::path& file, const fs::path& saves, const std::string& name,
+                         const std::string& inner, std::string& report)
+    {
+        std::error_code ec;
+        const fs::path target = saves / name;
+        if (fs::exists(target / inner, ec)) BackUpSave(saves, name, report);
+        fs::create_directories(target, ec);
+        std::string error;
+        if (!MoveInto(file, target / inner, error))
+        {
+            report += "  could not put it in saves/" + name + ": " + error + "\n";
+            return false;
+        }
+        if (!fs::exists(target / ".xcontent", ec))
+            WriteSaveRecord(target, name, 1, std::u16string(name.begin(), name.end()));
+        report += "  save file -> saves/" + name + "/" + inner + "\n";
+        LOGI("patches: save file %s -> saves/%s/%s", file.filename().string().c_str(), name.c_str(), inner.c_str());
+        return true;
+    }
+
     bool UnpackPackage(const fs::path& file, const fs::path& saves, const fs::path& mods, std::string& report,
                        bool& intoMods)
     {
@@ -364,6 +462,7 @@ namespace
         std::string name = file.filename().string();
         if (const size_t dot = name.find('.'); dot != std::string::npos && dot > 0) name.resize(dot);
         name = SafeName(name);
+        if (const std::string save = SaveName(name); !save.empty()) name = save;  // edit00000000 -> EDIT00000000
         std::error_code ec;
 
         // A package of archives (a patch's kits, stadiums, data packs) or of the
@@ -387,14 +486,7 @@ namespace
             return true;
         }
         const fs::path target = saves / name;
-        if (fs::exists(target, ec))
-        {
-            fs::path backup = target;
-            backup += ".bak";
-            fs::remove_all(backup, ec);
-            fs::rename(target, backup, ec);
-            report += "  the save already there is kept as saves/" + name + ".bak\n";
-        }
+        BackUpSave(saves, name, report);
         fs::create_directories(target, ec);
         for (const auto& [path, data] : package.files)
         {
@@ -404,22 +496,7 @@ namespace
             o.write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()));
             report += "  saves/" + name + "/" + path + " (" + std::to_string(data.size()) + " bytes)\n";
         }
-        // The record the game lists saves by (kernel/content.cpp, ListContent):
-        // XCONTENT_DATA -- device, type, display name (UTF-16BE), file name.
-        std::array<uint8_t, 0x134> record{};
-        auto be32 = [&](size_t at, uint32_t v) {
-            for (int i = 0; i < 4; i++) record[at + i] = uint8_t(v >> (24 - i * 8));
-        };
-        be32(0, 1);                                         // the save device (kernel.h, kSaveDeviceId)
-        be32(4, package.contentType ? package.contentType : 1);
-        for (size_t i = 0; i < package.displayName.size() && i < 127; i++)
-        {
-            record[8 + i * 2] = uint8_t(package.displayName[i] >> 8);
-            record[8 + i * 2 + 1] = uint8_t(package.displayName[i]);
-        }
-        std::memcpy(record.data() + 264, name.data(), std::min<size_t>(name.size(), 41));
-        std::ofstream(target / ".xcontent", std::ios::binary)
-            .write(reinterpret_cast<const char*>(record.data()), std::streamsize(record.size()));
+        WriteSaveRecord(target, name, package.contentType, package.displayName);
         char line[160];
         std::snprintf(line, sizeof line, "  %s package, type %u, title %08X, \"%s\" -> saves/%s\n",
                       package.magic.c_str(), package.contentType, package.titleId,
@@ -695,6 +772,11 @@ int install::ImportPatches(const PatchFolders& folders, std::string& report)
             if (ok && intoMods) fs::remove(item, ec);
             else if (ok && !MoveInto(item, done / name, error)) report += "  (could not move it to done/: " + error + ")\n";
         }
+        else if (const std::string save = SaveName(item); !save.empty())
+        {
+            // An option file already taken out of its package (EDIT00000000).
+            ok = InstallSaveFile(item, folders.saves, save, "data.bin", report);
+        }
         else
         {
             // A CPK archive that lost its extension on the way (download sites
@@ -750,6 +832,18 @@ int install::RepairModPackages(const fs::path& mods, const fs::path& saves, std:
     {
         std::error_code ec;
         if (!fs::exists(mods, ec)) return 0;
+        // Older builds filed a bare option file (EDIT00000000, no CON header) into
+        // mods, where the game never looks for it: move it to its save.
+        {
+            std::vector<fs::path> stray;
+            for (auto it = fs::recursive_directory_iterator(mods, ec);
+                 !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
+                if (it->is_regular_file(ec) && !SaveName(it->path()).empty() && !LooksLikePackage(it->path()))
+                    stray.push_back(it->path());
+            ec.clear();
+            for (const fs::path& file : stray)
+                if (InstallSaveFile(file, saves, SaveName(file), "data.bin", report)) repaired++;
+        }
         // Collect first: unpacking mutates the tree, so we don't iterate it live.
         std::vector<fs::path> packages, big;
         for (auto it = fs::recursive_directory_iterator(mods, ec);

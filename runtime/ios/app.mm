@@ -1361,6 +1361,8 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     UIButton* _modsButton;
     bool _playRequested;
     bool _pickingMods;
+    bool _pickingSaves;     // the document picker is choosing save / option files
+    UIButton* _saveButton;  // "install save file" button on the launcher
     UIButton* _filesButton;
     PESDownloadManager* _downloadManager;
     UIButton* _downloadControlsButton;
@@ -1499,6 +1501,12 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     [_patchStoreButton addTarget:self action:@selector(showPatchStore) forControlEvents:UIControlEventTouchUpInside];
     [self styleLauncherButton:_patchStoreButton primary:NO];
     [_launcher addSubview:_patchStoreButton];
+
+    _saveButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_saveButton setTitle:@"💾  เซฟ" forState:UIControlStateNormal];
+    [_saveButton addTarget:self action:@selector(chooseSaves) forControlEvents:UIControlEventTouchUpInside];
+    [self styleLauncherButton:_saveButton primary:NO];
+    [_launcher addSubview:_saveButton];
 
     _playButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [_playButton setTitle:@"▶  PLAY GAME" forState:UIControlStateNormal];
@@ -1801,7 +1809,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     const CGFloat menuH = MIN(compact ? 45.0 * scale : 58.0 * scale,
                               MAX(36.0 * scale, h * 0.105));
     const CGFloat gap = MAX(5.0 * scale, usableW * 0.010);
-    const CGFloat menuW = (usableW - gap * 5.0) / 6.0;
+    const CGFloat menuW = (usableW - gap * 6.0) / 7.0;
 
     _filesButton.frame = CGRectMake(edgeX, menuTop, menuW, menuH);
     _settingsButton.frame = CGRectMake(edgeX + (menuW + gap), menuTop, menuW, menuH);
@@ -1809,6 +1817,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _bugReportButton.frame = CGRectMake(edgeX + (menuW + gap) * 3.0, menuTop, menuW, menuH);
     _updateButton.frame = CGRectMake(edgeX + (menuW + gap) * 4.0, menuTop, menuW, menuH);
     _patchStoreButton.frame = CGRectMake(edgeX + (menuW + gap) * 5.0, menuTop, menuW, menuH);
+    _saveButton.frame = CGRectMake(edgeX + (menuW + gap) * 6.0, menuTop, menuW, menuH);
     const CGFloat panelTop = menuTop + menuH + 10.0 * scale;
     const CGFloat panelBottom = MAX(8.0 * scale, edgeBottom);
     const CGFloat panelH = MAX(118.0 * scale, h - panelTop - panelBottom);
@@ -2085,6 +2094,98 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         preferredStyle:UIAlertControllerStyleAlert];
     [a addAction:[UIAlertAction actionWithTitle:@"ตกลง" style:UIAlertActionStyleDefault handler:nil]];
     [self presentViewController:a animated:YES completion:nil];
+}
+
+// --- Save files: pick an option file (EDIT00000000, a CON package, or a .zip
+// holding one) in Files and install it into saves/ right away, through the same
+// import the Inbox uses (install::ImportPatches files it by name or by package).
+- (void)chooseSaves
+{
+    if (!self.isViewLoaded || !self.view.window || self.presentedViewController) return;
+    if (g_started.load()) {
+        [self patchAlert:@"เกมกำลังเล่นอยู่" message:@"ปิดเกมให้สนิทแล้วเปิดแอพใหม่ ก่อนติดตั้งไฟล์เซฟนะครับ"];
+        return;
+    }
+    if (_downloadManager.isRunning || g_installing.load()) {
+        [self patchAlert:@"กำลังดาวน์โหลดอื่นอยู่" message:@"รอให้ดาวน์โหลด/ติดตั้งที่ค้างอยู่เสร็จก่อนนะครับ"];
+        return;
+    }
+    _pickingSaves = true;
+    UIDocumentPickerViewController* picker = [[UIDocumentPickerViewController alloc]
+        initWithDocumentTypes:@[@"public.data", @"public.item"] inMode:UIDocumentPickerModeImport];
+    picker.delegate = self;
+    picker.allowsMultipleSelection = YES;
+    [self presentViewController:picker animated:YES completion:nil];
+}
+
+- (void)installPickedSaves:(NSArray<NSURL*>*)urls
+{
+    std::filesystem::path ext = std::filesystem::path(g_modsFolder).parent_path();
+    // A scratch inbox of its own, so nothing else waiting in PatchInbox or Inbox
+    // is swept in with the save.
+    std::filesystem::path inbox = ext / "SaveInbox";
+    std::filesystem::path savesP = ext / "saves";
+    std::error_code ec;
+    std::filesystem::create_directories(inbox, ec);
+    std::filesystem::create_directories(savesP, ec);
+    NSFileManager* fm = NSFileManager.defaultManager;
+    NSUInteger copied = 0;
+    for (NSURL* url in urls) {
+        BOOL scoped = [url startAccessingSecurityScopedResource];
+        NSString* dest = [NSString stringWithUTF8String:(inbox / url.lastPathComponent.UTF8String).c_str()];
+        [fm removeItemAtPath:dest error:nil];
+        NSError* err = nil;
+        if ([fm copyItemAtURL:url toURL:[NSURL fileURLWithPath:dest] error:&err]) copied++;
+        else LOGW("ios: could not copy save %s: %s", url.lastPathComponent.UTF8String,
+                  err.localizedDescription.UTF8String);
+        if (scoped) [url stopAccessingSecurityScopedResource];
+    }
+    if (!copied) { [self patchAlert:@"ติดตั้งไม่สำเร็จ" message:@"คัดลอกไฟล์ที่เลือกไม่ได้"]; return; }
+
+    UIAlertController* inst = [UIAlertController alertControllerWithTitle:@"กำลังติดตั้งไฟล์เซฟ…"
+        message:nil preferredStyle:UIAlertControllerStyleAlert];
+    [self presentViewController:inst animated:YES completion:nil];
+    const std::string inboxS = inbox.string(), modsS = g_modsFolder, savesS = savesP.string();
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        std::string report;
+        install::PatchFolders folders{ inboxS, modsS, savesS };
+        const int imported = install::ImportPatches(folders, report);
+        LOGI("saves: imported %d; report:\n%s", imported, report.c_str());
+        // What went where, one line per save folder written.
+        std::string saved, other;
+        size_t at = 0;
+        while (at < report.size()) {
+            size_t end = report.find('\n', at);
+            if (end == std::string::npos) end = report.size();
+            const std::string line = report.substr(at, end - at);
+            at = end + 1;
+            const size_t s = line.find("saves/");
+            if (s == std::string::npos || line.find(".bak") != std::string::npos) {
+                if (const size_t m = line.find("mods/"); m != std::string::npos)
+                    other += line.substr(m, line.find(' ', m) - m) + "\n";
+                continue;
+            }
+            std::string where = line.substr(s);
+            if (const size_t sp = where.find(' '); sp != std::string::npos) where.resize(sp);
+            if (saved.find(where) == std::string::npos) saved += where + "\n";
+        }
+        NSString* savedN = [NSString stringWithUTF8String:saved.c_str()] ?: @"";
+        NSString* otherN = [NSString stringWithUTF8String:other.c_str()] ?: @"";
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [inst dismissViewControllerAnimated:YES completion:^{
+                if (savedN.length) {
+                    NSString* msg = [NSString stringWithFormat:@"%@\nเซฟเดิม (ถ้ามี) เก็บไว้เป็น .bak\nเปิดเกมได้เลย", savedN];
+                    if (otherN.length) msg = [msg stringByAppendingFormat:@"\n\nไฟล์อื่นลง Mods:\n%@", otherN];
+                    [self patchAlert:@"ติดตั้งไฟล์เซฟแล้ว ✓" message:msg];
+                } else if (imported > 0) {
+                    [self patchAlert:@"ไม่พบไฟล์เซฟ"
+                        message:[NSString stringWithFormat:@"ไฟล์ที่เลือกถูกลงใน Mods แทน:\n%@\nไฟล์เซฟต้องชื่อ EDIT00000000 หรือเป็นแพ็กเกจเซฟ Xbox 360", otherN]];
+                } else {
+                    [self patchAlert:@"ติดตั้งไม่สำเร็จ" message:@"ดูรายละเอียดใน PES2017/SaveInbox/imported.txt"];
+                }
+            }];
+        });
+    });
 }
 
 - (void)showPatchStore
@@ -3411,6 +3512,13 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 
 - (void)documentPicker:(UIDocumentPickerViewController*)controller didPickDocumentsAtURLs:(NSArray<NSURL*>*)urls
 {
+    if (_pickingSaves)
+    {
+        _pickingSaves = false;
+        // The picker is still dismissing; present the progress alert after it.
+        dispatch_async(dispatch_get_main_queue(), ^{ [self installPickedSaves:urls]; });
+        return;
+    }
     if (_pickingMods)
     {
         _pickingMods = false;
@@ -3466,6 +3574,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 {
     // Reset the MOD-picker mode on cancellation. Otherwise the next ISO
     // selection is incorrectly routed through the MOD import branch.
+    _pickingSaves = false;
     if (_pickingMods) {
         _pickingMods = false;
         _status.text = @"ยกเลิกการเลือกไฟล์ MOD แล้ว";

@@ -7,6 +7,9 @@
 //                                    save, or a data pack) is unpacked into
 //                                    saves/<its name>/, with the .xcontent
 //                                    record the game lists saves by
+//   a file named EDIT00000000 /      a save already taken out of its package:
+//   SYSTEM00000000 (or a folder so   saves/<NAME>/data.bin, with the record
+//   named)                           the game lists saves by
 //   any other file                  goes into game/mods/, where it is read in
 //                                    place of the disc file of the same name
 //                                    (kernel/files.cpp; .cpk archives, mostly)
