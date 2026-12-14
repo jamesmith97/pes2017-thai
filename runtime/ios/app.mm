@@ -2374,11 +2374,12 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
                 return;
             }
             NSError* mvErr = nil;
-            if (ok) {
+            bool done = ok;  // `ok` is captured by the block, so read-only here
+            if (done) {
                 [NSFileManager.defaultManager removeItemAtPath:finalPath error:nil];
-                ok = [NSFileManager.defaultManager moveItemAtPath:tmpPath toPath:finalPath error:&mvErr];
+                done = [NSFileManager.defaultManager moveItemAtPath:tmpPath toPath:finalPath error:&mvErr];
             }
-            if (!ok) {
+            if (!done) {
                 LOGW("patch-store: %s failed: %s", name.UTF8String, why.c_str());
                 [NSFileManager.defaultManager removeItemAtPath:tmpPath error:nil];
                 [prog dismissViewControllerAnimated:YES completion:^{
