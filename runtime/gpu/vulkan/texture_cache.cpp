@@ -1654,7 +1654,14 @@ namespace
         // evict images not bound in recent frames (outside GPU ring depth).
         if (g.liveBytes > target)
         {
+            const uint64_t before = count;
             evictOldest(16);
+            // These images were bound too recently for SweepSets to have freed
+            // the cached descriptor sets that hold them, and a later draw would
+            // bind such a set and read a destroyed image (a GPU address fault,
+            // "device lost", after an iOS memory warning cut the budget). Drop
+            // every cached set; the retired ones are freed once unused.
+            if (count > before) RetireSets();
         }
 
         g.evicted += count;

@@ -154,7 +154,9 @@ void android::perf::TrimMemory(int level)
     const uint64_t budget = vk::textures::Budget();
     if (budget && !g_fullTextureBudget) g_fullTextureBudget = budget;
     if (level >= 15 && g_fullTextureBudget)
-        vk::textures::SetBudget(std::max<uint64_t>(g_fullTextureBudget / 4, 64ull << 20));
+        // Half, not a quarter: a quarter forced hundreds of MB of textures the
+        // match was still using out at once, and re-reading them churned.
+        vk::textures::SetBudget(std::max<uint64_t>(g_fullTextureBudget / 2, 64ull << 20));
     LOGW("perf: memory warning; the texture budget is now %llu MB, %u MB still allowed",
          (unsigned long long)(vk::textures::Budget() >> 20), AvailableMemoryMB());
 }
