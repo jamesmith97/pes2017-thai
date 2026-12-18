@@ -1,5 +1,7 @@
 # PES 2017 for iPhone
 
+> iOS conversion, launcher and Thai localisation by **JPCPhone** ([jamesmith97](https://github.com/jamesmith97)). Official builds come only from this repository. Forks and re-uploads must keep this credit and the LICENSE (GPL-3.0) and publish their source.
+
 **This is not a new port.** It is the existing **PES 2017 Android recompilation**
 ([dzakyraf/pes2017-recomp](https://github.com/dzakyraf/pes2017-recomp)) converted to run on iPhone. All the
 hard work — recompiling the Xbox 360 game to native code, the console runtime, the Vulkan renderer, audio,
